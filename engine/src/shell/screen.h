@@ -94,6 +94,10 @@ struct AppContext {
     // it under ctx.paths.videoDir() itself, so callers never touch a
     // filesystem path directly.
     std::function<void(const std::string& clipFilename)> playClip;
+    // Blocks for `seconds` of wall time while the music and SFX keep playing, drawing nothing. main() binds
+    // it; tests and headless paths leave it null (guard every call). BattleScreen::playCombatClips uses it to
+    // let a snapped retreat's Rout voice sound before the clips stop every sound (#300).
+    std::function<void(double seconds)> holdAudio;
 
     // Stage 5 Task 10: a fully-loaded battle set, staged here by whichever
     // screen loads it (ScenarioSelectScreen's START, main's --scenario)

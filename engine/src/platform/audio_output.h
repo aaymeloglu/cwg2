@@ -23,6 +23,7 @@ public:
 
     void queue(const uint8_t* data, size_t bytes);
     size_t queuedBytes() const;
+    void clearQueued();  // drops the audio queued but not yet played (SDL_ClearQueuedAudio)
     void pause(bool paused);
 
 private:

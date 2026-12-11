@@ -34,6 +34,7 @@
 #include "shell/music_player.h"
 #include "shell/prefs.h"
 #include "shell/save_file.h"
+#include "shell/sfx_player.h"
 #include "shell/screens/battle_screen.h"
 #include "shell/screens/battle_screen_test_api.h"
 #include "shell/screens/command_tent_screen.h"
@@ -1480,6 +1481,102 @@ TEST_CASE("Stage 7 Task 9: a real attack click plays the bridge-matched combat c
     REQUIRE(played.size() == 1);
     CHECK(played[0] == "Test.smk");
     CHECK(s.turnModalOpen());  // the clip callback returned BEFORE this modal opened (presentAttackResult's own order)
+}
+
+TEST_CASE("#300: the clip queue first holds for the longest of the snapped walks, a Range > 1 attack's fire and "
+          "impact, and an approach walk, then ends every sound [RE 45c3f3..45cb64 and 4909b5..490bc1 before "
+          "00404260; 00403aa0 403d37 -> 004af7b0]",
+          "[stage55]") {
+    Harness h;
+    SfxPlayer sfx(std::filesystem::path{});  // no device: voices are started through the test seam
+    h.ctx.sfx = &sfx;
+    std::vector<std::string> events;
+    std::vector<double> holds;
+    h.ctx.holdAudio = [&](double seconds) {
+        events.push_back("hold");
+        holds.push_back(seconds);
+        CHECK(sfx.activeForTest("Atk.wav"));  // the voices sound during the hold, not cut before it
+    };
+    h.ctx.playClip = [&](const std::string& name) {
+        events.push_back("clip " + name);
+        CHECK_FALSE(sfx.activeForTest("Atk.wav"));  // video-mode entry ended it
+    };
+    BattleScreen s(makeAdjacentAttackModel());
+    s.enter(h.ctx);
+    AttackResult r;
+    r.ok = true;
+    r.attackerIdx = 0;
+    r.defenderIdx = 1;
+    r.defenderCasualties = 1;
+    r.attackerHexIdAtStart = 505;
+    r.defenderHexIdAtStart = 506;
+
+    // A two-hex retreat move and a three-hex flight: the hold is the longer walk, since the port starts both
+    // voices in one frame.
+    r.retreatMoves = {RetreatMove{1, {507, 508}}};
+    r.routFlights = {RoutFlight{1, RoutExit::kFled, 508, 511, 511, {509, 510, 511}}};
+    sfx.startForTest("Atk.wav", {1, 2, 3}, /*loop=*/false);  // the Attack voice finalizeAttack started
+    s.presentAttackResult(h.ctx, r);
+    REQUIRE(events.size() >= 2);
+    CHECK(events[0] == "hold");
+    REQUIRE(holds.size() == 1);
+    CHECK(holds[0] == 3 * kMoveStepSeconds);
+    CHECK(events[1].rfind("clip ", 0) == 0);
+    // The retreat move the longer walk.
+    holds.clear();
+    r.retreatMoves = {RetreatMove{1, {507, 508, 509, 510}}};
+    sfx.startForTest("Atk.wav", {1, 2, 3}, /*loop=*/false);
+    s.presentAttackResult(h.ctx, r);
+    REQUIRE(holds.size() == 1);
+    CHECK(holds[0] == 4 * kMoveStepSeconds);
+
+    // No walk: no hold, and the clip queue still ends the Attack voice.
+    events.clear();
+    holds.clear();
+    r.retreatMoves.clear();
+    r.routFlights.clear();
+    sfx.startForTest("Atk.wav", {1, 2, 3}, /*loop=*/false);
+    s.presentAttackResult(h.ctx, r);
+    REQUIRE_FALSE(events.empty());
+    CHECK(events[0].rfind("clip ", 0) == 0);
+    CHECK(holds.empty());
+
+    // A Range > 1 attack: 00490430's Attack voice, 300 ms, impact, 300 ms (4909b5..490bc1) come before
+    // 0048e740's clips.
+    r.dispatch = CombatDispatch::kRangedMutual;
+    sfx.startForTest("Atk.wav", {1, 2, 3}, /*loop=*/false);
+    s.presentAttackResult(h.ctx, r);
+    REQUIRE(holds.size() == 1);
+    CHECK(holds[0] == kRangedFireSeconds);
+    CHECK(kRangedFireSeconds == 0.6);
+    r.dispatch = CombatDispatch::kMelee;
+
+    // An approach walk still in flight (#299): its remaining bound. A fresh screen, as the result modals
+    // above are still open.
+    {
+        BattleScreen w(makeAdjacentAttackModel());
+        w.enter(h.ctx);
+        w.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        REQUIRE(*w.model().selectedUnit == 0);
+        REQUIRE(w.devIssueMove(5, 3).ok);  // 505 -> 503: two steps
+        REQUIRE(w.moveAnimating());
+        holds.clear();
+        sfx.startForTest("Atk.wav", {1, 2, 3}, /*loop=*/false);
+        w.presentAttackResult(h.ctx, r);
+        REQUIRE(holds.size() == 1);
+        CHECK(holds[0] == 2 * kMoveStepSeconds);
+    }
+
+    // Clips off: 00404260 enters no video mode, so nothing waits and nothing is stopped.
+    Prefs prefs;
+    prefs.videoClips = false;
+    h.ctx.prefs = &prefs;
+    events.clear();
+    r.retreatMoves = {RetreatMove{1, {507, 508}}};
+    sfx.startForTest("Atk.wav", {1, 2, 3}, /*loop=*/false);
+    s.presentAttackResult(h.ctx, r);
+    CHECK(events.empty());
+    CHECK(sfx.activeForTest("Atk.wav"));
 }
 
 TEST_CASE("Stage 7 Task 9: Prefs::videoClips==false suppresses every clip -- sounds+modal only "

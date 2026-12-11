@@ -196,6 +196,13 @@ time standing in for the animated walk, whose per-hex time is 15-16 frames x the
 `[0x5f3df3]` ms (`004c4d00`; the slider is #296). A walk of no stepped hex only stops. Coordinator
 ruling, Stage 53: loop plus stop, and this bound. Pins: `re/export/stage53-evidence/pins-s53-move.md`.
 
+**Every start ends the same row first (Stage 55, #298).** `004af510` calls `004af5f0(row)` (`4af544..4af545`)
+after its gates and before `audio_LoadWavIntoSlot`, for any loop count. A row never sounds twice at once:
+two attacks back to back restart the Attack voice. Port: `SfxPlayer::start`, the slot step shared by
+`play` and `playLooped`, calls `stop(name)` first. Port bound: voices are keyed by filename, and 21 files are
+shared by several SOUNDFX.TXT rows (`Art_Rs.wav` 8 rows, `HQ_Mv.wav` 4, `Bot_At.wav` 3, ...), so a start of one
+such row also ends a copy of another. Pins: `re/export/stage55-evidence/pins-s55-audio.md`.
+
 **`FUN_004b79b0`'s predicate** (gates the move/rout voice above) — read
 directly from its own decompiled body, not the `alive/selectable` framing
 orders.md/sweep.tsv use for its OTHER call sites: `if DAT_005f3dfb==0 return
@@ -514,8 +521,19 @@ exact contract the port must mirror:
 - Loads `vidfram1.lbm` (a bezel/frame graphic) into palette slots `0xd6..0xf6`
   and composites it onto the (now grayscaled) background before creating the
   `SmackerWinClass` window.
-- `audio_PauseMusic` + `audio_StopSfxAll` on enter; `audio_ResumeMusic` on
-  exit.
+- `audio_PauseMusic` + `audio_StopSfxAll` on enter (`403d32`, `403d37`; `004af7b0` jumps to
+  `004af630`, which ends all 4 slots); `audio_ResumeMusic` on exit, which restarts no sample. So the Attack
+  voice is cut as the clip queue starts, and the walks inside the wrapper (retreat moves, flights) finish,
+  Rout voice and all, before it. For a Range > 1 attack `00490430` (from `00416c10`, 416c89) plays the
+  Attack voice, waits 300 ms (`00485680`), plays the shell impact, waits 300 ms (4909b5..490bc1), and a second
+  pair on a Yes to the counter-battery question 0x6b (`[0x4f9ee4]`, 490f9b..4911c7), all before `0048e740`'s
+  tail. `00404260` enters video mode only when clips are on, but before it tests the queue count; an empty
+  queue is unreachable with the shipped VIDEO.TXT and WEAPON.TXT. Port (Stage 55, #300):
+  `BattleScreen::playCombatClips`, when a clip will play, holds (`AppContext::holdAudio`, the audio pumping,
+  nothing drawn) for the longest of the snapped walks' bound, 0.6 s for a Range > 1 attack (no 0x6b in the
+  port, #11) and an approach walk still in flight, then `SfxPlayer::stopAll`, then the clips. Port bounds: the
+  impact voice starts with the Attack voice, the shell sprite is not drawn, and a left press or an advance key
+  during the hold stays queued and skips the first clip. Pins: `re/export/stage55-evidence/pins-s55-audio.md`.
 
 **`video_PlaySmkFile` (`00403d50`) — render position and click-skip**: the
 clip plays at its **native resolution, centered, unscaled** —

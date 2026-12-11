@@ -854,12 +854,14 @@ private:
     // FUN_004b7660's scroll for `hexId` (the formula centerCameraOnFirstPlayerUnit uses).
     void centerCameraOnHex(int hexId);
     // 00497760's flights (Stage 44): per RoutExit::kFled entry, the camera on the unit (004b7660) and, when
-    // the executor ran, its walk (presentFleeWalk). Removals present nothing.
-    void presentRoutFlights(const std::vector<RoutFlight>& flights);
+    // the executor ran, its walk (presentFleeWalk). Removals present nothing. Returns the longest walk's
+    // time (presentFleeWalk's), 0 when none walked.
+    double presentRoutFlights(const std::vector<RoutFlight>& flights);
     // A walk 0045c1e0 runs with fleeing_unit 1 (a retreat move or a flight), which the port snaps: the Rout
     // walk voice for the stepped hexes (45c3f3; #262) and the per-step re-centre on each stepped hex that is
-    // off screen (45c68b / 45c829; #260).
-    void presentFleeWalk(int unitIdx, const std::vector<int>& hexes);
+    // off screen (45c68b / 45c829; #260). Returns the walk's time, its stepped hexes x kMoveStepSeconds (the
+    // voice's bound).
+    double presentFleeWalk(int unitIdx, const std::vector<int>& hexes);
     // Ends the M order's walk (004af080 at 45cb64): stops its voice and drops the animation. The walk's
     // end, Undo, the board exit and a battle re-entry come through here; a screen destroyed mid-walk relies
     // on the voice's finite bound (startWalkVoice).
@@ -882,7 +884,12 @@ private:
     // (headless/tests -- the seam's own null-safe contract, screen.h's
     // citation) -- every call site must still be reachable without a
     // renderer for the existing headless test suite to stay green.
-    void playCombatClips(AppContext& ctx, const AttackResult& result);
+    // `holdSeconds` is how long the original sounds before the wrapper tail's video_PlayQueuedClips (00404260):
+    // the longest snapped walk (presentFleeWalk), 00490430's fire-and-impact delays for a Range > 1 attack
+    // (kRangedFireSeconds), an approach walk still in flight. When a clip will play the port first holds that
+    // long with the audio pumping (ctx.holdAudio), then ends every sound, as video_EnterVideoMode does (403d37,
+    // audio_StopSfxAll), before the first clip (#300).
+    void playCombatClips(AppContext& ctx, const AttackResult& result, double holdSeconds);
 
     BattleModel model_;
     // Stage 9 Task 4: see BattleScreenTestApi::currentSaveNameForTest --
