@@ -15,11 +15,11 @@ F = "[stage56]"
 
 MUTANTS = {
     # #307: 44cc41 / 44cc9e test ai_IsAutoPlayEnabled() == 0
-    "voice-every-seat": (F, [(BATTLE, "    if (humanHalf) input_.playUnitVoice(", "    input_.playUnitVoice(")]),
-    "charge-reset-every-seat": (F, [(BATTLE, "    if (humanHalf) input_.resetCharge(", "    input_.resetCharge(")]),
-    "half-inverted": (F, [(BATTLE, "const bool humanHalf = !aiControlsCurrentSide();", "const bool humanHalf = aiControlsCurrentSide();")]),
-    "rest-no-voice": (F, [(BATTLE, "    if (humanHalf) input_.playUnitVoice(unitIdx, SoundFxAction::kRest);", "")]),
-    "rest-no-charge-reset": (F, [(BATTLE, "    if (humanHalf) input_.resetCharge(model_.state.currentSide);", "")]),
+    "voice-every-seat": (F, [(INPUT, "    if (humanHalf) playUnitVoice(", "    playUnitVoice(")]),
+    "charge-reset-every-seat": (F, [(INPUT, "    if (humanHalf) resetCharge(", "    resetCharge(")]),
+    "half-inverted": (F, [(INPUT, "const bool humanHalf = !model_.state.aiControlled[", "const bool humanHalf = model_.state.aiControlled[")]),
+    "rest-no-voice": (F, [(INPUT, "    if (humanHalf) playUnitVoice(unitIdx, SoundFxAction::kRest);", "")]),
+    "rest-no-charge-reset": (F, [(INPUT, "    if (humanHalf) resetCharge(model_.state.currentSide);", "")]),
     # 0044cda0 has no autoplay test: the computer's Dig In keeps its voice
     "digin-voice-gated": (F, [(INPUT, "    playUnitVoice(unitIdx, SoundFxAction::kDigin);",
         "    if (!model_.state.aiControlled[size_t(model_.state.currentSide)]) playUnitVoice(unitIdx, SoundFxAction::kDigin);")]),

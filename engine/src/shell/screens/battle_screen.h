@@ -311,7 +311,7 @@ public:
     // The computer's Rest (AiTurnDriver; ai.md's Rest arm, tier 0x411): the 'R' command without the
     // ladder, which a computer half never opens (FUN_00483e50's silent auto-answer). `tier` is the
     // caller's (kFull for the AI).
-    OrderResult devIssueRest(AppContext& /*ctx*/, SupplyTier tier) { return issueRest(tier); }
+    OrderResult devIssueRest(AppContext& /*ctx*/, SupplyTier tier) { return input_.issueRest(tier); }
     // The bulk end-turn resupply pass, applied DIRECTLY -- the SAME
     // endTurnBulkResupply call endTurn()'s own modal confirm-handler makes,
     // without ever building/showing that modal. AiTurnDriver's own
@@ -683,18 +683,9 @@ private:
     // `order` is kRest or kDigIn. PendingResupply also names the end turn's bulk ladder (pendingResupply_).
     enum class PendingResupply { kNone, kRest, kDigIn, kBulk };
     void orderWithResupply(PendingResupply order);
-    // The order itself at `tier`: Dig In through input_.issueDigIn, Rest through issueRest. A refused
+    // The order itself at `tier`: Dig In through input_.issueDigIn, Rest through input_.issueRest. A refused
     // Rest (only an unaffordable tier: the button pre-checked) shows its hint.
     void applyResupplyOrder(PendingResupply order, SupplyTier tier);
-    // The 'R' command `input_ApplyRestCommand` (0044cbf0) on the selected unit, for the button and the
-    // computer alike: rules::applyRest (004bb760; CLEARS undo_ on success), then the order's tail
-    // (closeOrder, 44ccc4: every seat). The voice (audio_PlayUnitSfx(unit, 6), 44cc41..44cc51) and the
-    // select-and-sync that resets Charge (004175e0 at 44ccaf, then the 300 ms pause 00485680) each test
-    // ai_IsAutoPlayEnabled() == 0 (004c0a10), so a computer half's Rest has neither (#307). Their other
-    // conjuncts hold for both callers: 004b79b0 (visible; every unit, in the port's no-fog model) and the
-    // command's third word == 0 (0044c330's flag: 0 from the button, 004bb17e, and the AI, 47712e/4771ad;
-    // only the idle-unit sweep's 4c024c passes 1, and the port's sweepIdleUnitsForAutoRest has no voice).
-    OrderResult issueRest(SupplyTier tier);
     // The ladder for `order`: input_.prepareRestModal() validates the selection and computes the
     // pool/ladder; this wraps them in the shared ResupplyModal widget (also endTurn's bulk ladder).
     // No-op if no own-side unit is selected.

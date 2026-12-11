@@ -502,6 +502,8 @@ TEST_CASE("#307 [RE 0044cbf0 44cc41 / 44cc9e, 0044cda0]: a computer half's Rest 
         BattleScreenTestApi::setSupplyPoolForTest(s, 0, 10000);
         clickConfedModeIcon(s, h.ctx);  // selects unit 0 and sets the row (the human's gesture)
         REQUIRE(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
+        // In play the computer's Rest order selects first (00476e60 case 5 -> 004175e0), which resets Charge
+        // before the handler runs; this case tests the handler (0044cbf0) alone.
         BattleScreenTestApi::setAiSide(s, 0, computerHalf);
         BattleScreenTestApi::modelForTest(s).state.units[0].mp = 5;  // the type's full MP (004bb500, #272)
         REQUIRE(s.devIssueRest(h.ctx, SupplyTier::kFull).ok);

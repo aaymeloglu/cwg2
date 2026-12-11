@@ -67,3 +67,21 @@ his brigade back (free arm); Smith's relink is a self hit. Wood ends healthy, f1
 nothing and in no pool. Being f18 keeps him referenced, so tier 5 never frees him: benched for the campaign.
 The 17th IL is not vacant (Smith holds it), contrary to #201's "leaves that org vacant" for this case; where the
 battle-end vacate (#189) emptied the f18 org, the vacancy fill gives it to someone else (e.g. 20025's org 20016).
+
+## Review item: does Rest, Dig In or Formation change a stat9 input after its own store? (#103)
+
+`00467860`'s inputs (port `refreshUnitMorale`): stat7/8/10/11, the leader blend, men/origMen, the own-hex
+terrain Morale term (TERRFX row by terrain, class and **formation**, `00414c40` reads `+0xb0`), historyStat.
+
+- **Rest** `004bb760`: the buff, then the store `4bb859`; after it only MP. `0044cbf0` then credits history
+  (`00467c80(unit, 99999, 0, 0xf)`, `44cc74`), which #42 has not ported, so the port's store is final today.
+  When #42 lands: the original's re-store is the tail `004175e0` at `44ccaf`, human half only (autoplay gate).
+- **Dig In** `004bc690`: the store `4bc76b`; the dug-in flag and MP are not inputs. Its history credit (kind
+  `0xe`) is #42's too. No difference today.
+- **Formation** `0045dc00`: the store `45de1e..45de2c` runs BEFORE the flip (`45de30..45de4f`), then the tail
+  `45dee7 call 004175e0(-1, unit)` with no autoplay test. `004175e0` is `0044a790(-1, unit, 0)` then
+  `0042af20` (`4175f6`, `4175fe`), and `0044a790` repaints the unit's panel synchronously (`44a8a0 call
+  0049de60`), whose draw stores a refreshed stat9 (`49d31b` / `49c6e3`) with the NEW formation. The port
+  refreshes only at the pre-flip point (`applyFormationToggle`) and `issueFormationToggle` does not
+  re-store. TERRFX Morale differs between formations for 93 of 289 terrain x class keys, so stat9 can differ
+  until the next store. **Yes: To file.**

@@ -1838,23 +1838,7 @@ void BattleScreen::applyResupplyOrder(PendingResupply order, SupplyTier tier) {
         return;
     }
     if (!model_.selectedUnit) return;
-    if (const OrderResult r = issueRest(tier); !r.ok) input_.rejectHint(r.reason, "");
-}
-
-OrderResult BattleScreen::issueRest(SupplyTier tier) {
-    if (!model_.selectedUnit) return OrderResult{false, ""};
-    const int unitIdx = *model_.selectedUnit;
-    // Stage 9 Task 11: the real Prefs::difficulty and turn-schedule day-phase boost.
-    const OrderResult r = applyRest(model_.state, unitIdx, unitTypes_, model_.set.map, tileInfo_, terrFx_, transFx_,
-                                    weapons_, tier, input_.statRollInputsForRules(), &undo_);
-    if (!r.ok) return r;
-    hud_.setUndoEnabled(!undo_.empty());
-    const bool humanHalf = !aiControlsCurrentSide();      // ai_IsAutoPlayEnabled() == 0 (004c0a10)
-    if (humanHalf) input_.resetCharge(model_.state.currentSide);  // 44ccaf: 004175e0 -> 0042af20
-    input_.recomputeMoveRange();                                  // MP just zeroed
-    if (humanHalf) input_.playUnitVoice(unitIdx, SoundFxAction::kRest);  // 44cc51: Action 6 = Rest
-    input_.closeOrder(unitIdx);                                           // 44ccc4: the tail
-    return r;
+    if (const OrderResult r = input_.issueRest(tier); !r.ok) input_.rejectHint(r.reason, "");
 }
 
 void BattleScreen::openUnitResupplyModal(PendingResupply order) {
