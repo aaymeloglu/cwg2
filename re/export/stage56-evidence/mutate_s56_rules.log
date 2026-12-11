@@ -1,0 +1,9 @@
+== 2026-12-10 18:46 at 6529193: every mutant
+baseline [stage56]: 2 test cases pass
+voice-every-seat: killed by charge_screen_test.cpp
+charge-reset-every-seat: killed by charge_screen_test.cpp
+half-inverted: killed by charge_screen_test.cpp
+rest-no-voice: killed by charge_screen_test.cpp
+rest-no-charge-reset: killed by charge_screen_test.cpp
+digin-voice-gated: killed by charge_screen_test.cpp
+org-first-wins: killed by battle_state_test.cpp
