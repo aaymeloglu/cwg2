@@ -6,6 +6,7 @@
 
 #include "rules/combat.h"    // hexDistance
 #include "rules/movement.h"  // hexNeighbors
+#include "rules/orders.h"    // terrainAllowsDigIn
 
 namespace cwg2 {
 
@@ -49,6 +50,23 @@ bool hexHasLiveEnemy(const BattleState& state, int hexId, int mySide) {
 }
 
 }  // namespace
+
+std::optional<int> nearestHexInRange(const std::unordered_map<int, int>& range, int toHex, int minDist,
+                                     int maxDist, int tieHex) {
+    int best = -1, bestDist = INT_MAX, bestTie = INT_MAX;
+    for (const auto& [hex, cost] : range) {
+        (void)cost;
+        const int d = hexDistance(hex, toHex);
+        if (d < minDist || d > maxDist) continue;
+        const int t = hexDistance(hex, tieHex);
+        if (d < bestDist || (d == bestDist && (t < bestTie || (t == bestTie && hex < best)))) {
+            bestDist = d;
+            bestTie = t;
+            best = hex;
+        }
+    }
+    return best >= 0 ? std::optional<int>(best) : std::nullopt;
+}
 
 bool AiTurnDriver::tick(AppContext& ctx) {
     // Mid-half pause: an attack-result modal (retreat notice/leader-death
@@ -182,7 +200,18 @@ void AiTurnDriver::dispatchOrder(AppContext& ctx, const AiOrder& order) {
     }
 
     const BattleState& state = screen_.model().state;
-    if (!liveUnit(state, order.unitNum)) return;
+    const BattleUnit* unit = liveUnit(state, order.unitNum);
+    if (!unit) return;
+
+    // #116: an order for a unit routed when it runs becomes order 0x47 (ai_DrlExecuteOrder 475c36,
+    // ai_DrlRedirectOrder 436274: both gates sit ahead of every move, attack, rest and dig-in; the 0x49
+    // terminator is the only order past them). The funnel's case 0x47 selects the unit (47727c) and clicks
+    // its Rally (0047b6f0 -> input_HandleUnitActionClick 00417d20). The computer's Rally is not ported
+    // (#302): the unit is selected and does nothing else.
+    if (isRouted(*unit)) {
+        screen_.aiSelectUnit(order.unitNum);
+        return;
+    }
 
     switch (order.action) {
         case AiAction::kNoop:
@@ -249,15 +278,29 @@ void AiTurnDriver::dispatchOrder(AppContext& ctx, const AiOrder& order) {
 }
 
 void AiTurnDriver::dispatchDigIn(AppContext& ctx, const AiOrder& order) {
-    (void)ctx;
     if (!screen_.aiSelectUnit(order.unitNum)) return;
-    const OrderResult r = screen_.devIssueDigIn();
-    if (!r.ok) {
-        // 0x71 RETRY analog [RE ai.md: "non-Drl dig-in (action 4) only:
-        // re-trace as 0x48 then re-issue action 4 again"] -- one bounded
-        // re-attempt, not an unbounded loop.
-        screen_.devIssueDigIn();
+    issueDigInOrder(ctx, order.unitNum);
+}
+
+void AiTurnDriver::issueDigInOrder(AppContext& ctx, int unitIdx) {
+    const BattleUnit* unit = liveUnit(screen_.model().state, unitIdx);
+    if (!unit) return;
+    if (unit->dugIn) {  // 00475b00 case 4, dugInFlags != 0: re-traced as action 5
+        screen_.devIssueRest(ctx, SupplyTier::kFull);
+        return;
     }
+    if (screen_.devIssueDigIn().ok) return;
+    // 004bbf30 -> 'D' with works flag 1 is #87's. It cannot pass here: 004bb9d0 returns 004bbf30's result for
+    // class 2, and 004bbf30 refuses every other class.
+    const bool otherFormationDigs =
+        mapCtx_.map && mapCtx_.tileInfo && mapCtx_.terrFx && mapCtx_.transFx &&
+        terrainAllowsDigIn(*unit, unit->formation == 1 ? 0 : 1, unitTypes_, *mapCtx_.map, *mapCtx_.tileInfo,
+                           *mapCtx_.terrFx, *mapCtx_.transFx);  // 47702e..47709b
+    // checkFormationToggle inside carries UNITTYPE +0x4c (476fff) and 0045d9c0's MP and cost tests (4770a5),
+    // but not 0045db30's routed refusal (+0xac == 2): the chain relies on dispatchOrder's #116 gate having
+    // already turned a routed unit's order into a select.
+    if (otherFormationDigs && screen_.devIssueFormationToggle().ok) return;
+    screen_.devIssueRest(ctx, SupplyTier::kFull);
 }
 
 void AiTurnDriver::dispatchRest(AppContext& ctx, const AiOrder& order) {
@@ -332,17 +375,17 @@ void AiTurnDriver::dispatchMoveOrAttack(AppContext& ctx, const AiOrder& order, i
             if (r.ok) return;
         }
         if (tryAdjacentAttack(ctx, unitIdx, targetHex)) return;
-        if (tryRelocate(ctx, unitIdx)) return;
-        if (screen_.aiSelectUnit(unitIdx)) screen_.devIssueDigIn();
+        if (tryRelocate(ctx, unitIdx, targetHex)) return;
+        if (screen_.aiSelectUnit(unitIdx)) issueDigInOrder(ctx, unitIdx);
         return;
     }
 
     // Not an attack target -- move toward it (the "shared move/attack tail"'s
     // OTHER half, ai.md's own "walk toward the target" framing).
     if (issueMove(targetHex / 100, targetHex % 100).ok) return;
-    if (const std::optional<int> step = closestReachableHexToward(targetHex))
+    if (const std::optional<int> step = closestReachableHexToward(targetHex, unit->hexId))
         if (issueMove(*step / 100, *step % 100).ok) return;
-    if (screen_.aiSelectUnit(unitIdx)) screen_.devIssueDigIn();
+    if (screen_.aiSelectUnit(unitIdx)) issueDigInOrder(ctx, unitIdx);
 }
 
 bool AiTurnDriver::tryAdjacentAttack(AppContext& ctx, int unitIdx, int targetHex) {
@@ -372,7 +415,7 @@ bool AiTurnDriver::tryAdjacentAttack(AppContext& ctx, int unitIdx, int targetHex
     return false;
 }
 
-bool AiTurnDriver::tryRelocate(AppContext& ctx, int unitIdx) {
+bool AiTurnDriver::tryRelocate(AppContext& ctx, int unitIdx, int targetHex) {
     (void)ctx;
     const BattleState& state = screen_.model().state;
     const BattleUnit* unit = liveUnit(state, unitIdx);
@@ -380,23 +423,14 @@ bool AiTurnDriver::tryRelocate(AppContext& ctx, int unitIdx) {
     const int fromHex = unit->hexId;
     if (!screen_.aiSelectUnit(unitIdx)) return false;
     const auto* range = screen_.devMoveRangePtr();
-    if (!range || range->empty()) return false;
+    if (!range) return false;
 
-    // Ring outward, radius 1 then 2 [RE ai.md 0x75: "rings outward (1-2
-    // hexes) for a free legal hex"].
-    for (int radius = 1; radius <= 2; ++radius) {
-        int best = -1, bestDist = INT_MAX;
-        for (const auto& [hex, cost] : *range) {
-            (void)cost;
-            const int d = hexDistance(fromHex, hex);
-            if (d != 0 && d <= radius && d < bestDist) {
-                bestDist = d;
-                best = hex;
-            }
-        }
-        if (best >= 0) return issueMove(best / 100, best % 100).ok;
-    }
-    return false;
+    // A port stand-in with no live counterpart: on this path the original walks toward the target through
+    // 00498000 or queues a Dig-In (00476e60 case 3, 00476e60.c:296-357; #230), and the executor's 0x75
+    // relocation (004780d0) is dead (ai.md 0x75 row). Moves to the nearest reachable hex 1 or 2 hexes out;
+    // ties to the one nearest the order's target, then the lowest hex id (nearestHexInRange, #267).
+    const std::optional<int> best = nearestHexInRange(*range, fromHex, 1, 2, targetHex);
+    return best && issueMove(*best / 100, *best % 100).ok;
 }
 
 OrderResult AiTurnDriver::issueMove(int col, int row) {
@@ -442,19 +476,11 @@ int AiTurnDriver::resolveMoveAdjacentTarget(int unitIdx, int targetHex) const {
     return best >= 0 ? best : targetHex;
 }
 
-std::optional<int> AiTurnDriver::closestReachableHexToward(int targetHex) const {
+std::optional<int> AiTurnDriver::closestReachableHexToward(int targetHex, int fromHex) const {
     const auto* range = screen_.devMoveRangePtr();
-    if (!range || range->empty()) return std::nullopt;
-    int best = -1, bestDist = INT_MAX;
-    for (const auto& [hex, cost] : *range) {
-        (void)cost;
-        const int d = hexDistance(hex, targetHex);
-        if (d < bestDist) {
-            bestDist = d;
-            best = hex;
-        }
-    }
-    return best >= 0 ? std::optional<int>(best) : std::nullopt;
+    if (!range) return std::nullopt;
+    // Ties to the hex nearest the unit's own, then the lowest hex id (nearestHexInRange, #267).
+    return nearestHexInRange(*range, targetHex, 0, INT_MAX, fromHex);
 }
 
 void AiTurnDriver::dismissIncomingHandoverModal(AppContext& ctx) {

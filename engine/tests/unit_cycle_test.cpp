@@ -24,7 +24,9 @@
 
 using namespace cwg2;
 using cwg2::test::Harness;
+using cwg2::test::clickMenuItem;
 using cwg2::test::installMenuFont;
+using cwg2::test::pressDigIn;
 using cwg2::test::pressHudButton;
 using cwg2::test::typeOrderKey;
 using cwg2::test::makeSet;
@@ -108,22 +110,7 @@ std::pair<int, int> centredScroll(const BattleScreen& s, int hexId) {
 std::pair<int, int> scrollOf(const BattleScreen& s) { return {s.camera()->scrollCol(), s.camera()->scrollRow()}; }
 
 // Clicks the Game Controls entry for `cmd` through the shown menu bar.
-void clickMenu(BattleScreen& s, Harness& h, int cmd) {
-    if (!s.menuBar().barVisible()) REQUIRE(pressHudButton(s, h.ctx, BattleHud::kMenuButtonIndex));
-    const MenuBar& bar = s.menuBar();
-    for (int col = 0; col < int(bar.columns().size()); ++col) {
-        const auto& entries = bar.columns()[size_t(col)].entries;
-        for (int i = 0; i < int(entries.size()); ++i) {
-            if (entries[size_t(i)].command != cmd) continue;
-            const Rect head = bar.headerRect(col);
-            s.handleEvent(h.ctx, UiEvent::mouseDown(head.x + head.w / 2, head.y + head.h / 2));
-            const Rect r = bar.entryRect(col, i);
-            s.handleEvent(h.ctx, UiEvent::mouseDown(r.x + r.w / 2, r.y + r.h / 2));
-            return;
-        }
-    }
-    FAIL("no menu entry for the command");
-}
+void clickMenu(BattleScreen& s, Harness& h, int cmd) { REQUIRE(clickMenuItem(s, h.ctx, cmd)); }
 
 bool done(BattleScreen& s, int unitIdx) {
     for (const UnitCycle::Entry& e : BattleScreenTestApi::unitCycleForTest(s).entries())
@@ -430,7 +417,7 @@ TEST_CASE("the Formation, Dig In and Rest tails flag a spent unit", "[stage45][t
     CHECK(done(s, kA));
 
     REQUIRE(press(s, h, "=") == std::vector<int>{kD});
-    REQUIRE(pressHudButton(s, h.ctx, BattleHud::kDigInButtonIndex));
+    REQUIRE(pressDigIn(s, h.ctx));
     REQUIRE(st.units[kD].dugIn);
     CHECK(done(s, kD));
 
@@ -727,14 +714,14 @@ TEST_CASE("#165 with Auto-Select off, a spent unit is flagged and stays selected
     ManualHarness h;
     BattleScreen s(cycleModel());
     enterPastModal(s, h);
-    REQUIRE(pressHudButton(s, h.ctx, BattleHud::kDigInButtonIndex));
+    REQUIRE(pressDigIn(s, h.ctx));
     REQUIRE(s.model().state.units[kA].dugIn);
     s.update(h.ctx, 0.01);
     CHECK(selected(s) == kA);
     CHECK(done(s, kA));
     h.prefs.autoSelectNextUnit = true;  // the option is read at each order's tail
     REQUIRE(press(s, h, "=") == std::vector<int>{kD});
-    REQUIRE(pressHudButton(s, h.ctx, BattleHud::kDigInButtonIndex));
+    REQUIRE(pressDigIn(s, h.ctx));
     CHECK(selected(s) == kC);
 }
 
@@ -793,7 +780,7 @@ TEST_CASE("#165 the option ships off: with no prefs in the context a spent unit 
     REQUIRE_FALSE(Prefs{}.autoSelectNextUnit);
     BattleScreen s(cycleModel());
     enterPastModal(s, h);
-    REQUIRE(pressHudButton(s, h.ctx, BattleHud::kDigInButtonIndex));
+    REQUIRE(pressDigIn(s, h.ctx));
     s.update(h.ctx, 0.01);
     CHECK(selected(s) == kA);
     CHECK(done(s, kA));

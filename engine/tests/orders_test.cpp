@@ -490,7 +490,7 @@ TEST_CASE("applyDigIn sets dugIn, zeroes MP, and clears the undo stack") {
 
     // These tests assert supply/MP/undo/cost, not the Task 15 stat buff (covered by its own tests below).
     const OrderResult r =
-        applyDigIn(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons, kBeginnerNoLog,
+        applyDigIn(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons, SupplyTier::kFull, kBeginnerNoLog,
                    &undo);
     REQUIRE(r.ok);
     CHECK(st.units[0].dugIn);
@@ -514,7 +514,7 @@ TEST_CASE("applyDigIn rejects on terrain where Dig In? is 0, no state change") {
     st.supplyPool[0] = 10000;
 
     const OrderResult r =
-        applyDigIn(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons, kBeginnerNoLog, nullptr);
+        applyDigIn(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons, SupplyTier::kFull, kBeginnerNoLog, nullptr);
     CHECK_FALSE(r.ok);
     CHECK_FALSE(st.units[0].dugIn);
     CHECK(st.units[0].mp == 18);
@@ -535,7 +535,7 @@ TEST_CASE("applyDigIn still digs in (entrenchment) even when the pool can't affo
     st.supplyPool[0] = 0;  // empty pool -- can't afford anything
 
     const OrderResult r =
-        applyDigIn(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons, kBeginnerNoLog, nullptr);
+        applyDigIn(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons, SupplyTier::kFull, kBeginnerNoLog, nullptr);
     REQUIRE(r.ok);
     CHECK(st.units[0].dugIn);
     CHECK(st.units[0].mp == 0);
@@ -557,7 +557,7 @@ TEST_CASE("applyDigIn refuses when ONE folded row's Dig In? is 0, even though th
     st.supplyPool[0] = 10000;
 
     const OrderResult r = applyDigIn(st, 0, unitTypes, fx.map, fx.tileInfo, fx.terrFx, fx.transFx, weapons,
-                                     kBeginnerNoLog, nullptr);
+                                     SupplyTier::kFull, kBeginnerNoLog, nullptr);
     CHECK_FALSE(r.ok);
     CHECK_FALSE(st.units[0].dugIn);
     CHECK(st.units[0].mp == 18);
@@ -577,7 +577,7 @@ TEST_CASE("applyDigIn allows dig-in when BOTH folded rows' Dig In? are nonzero")
     st.supplyPool[0] = 10000;
 
     const OrderResult r = applyDigIn(st, 0, unitTypes, fx.map, fx.tileInfo, fx.terrFx, fx.transFx, weapons,
-                                     kBeginnerNoLog, nullptr);
+                                     SupplyTier::kFull, kBeginnerNoLog, nullptr);
     REQUIRE(r.ok);
     CHECK(st.units[0].dugIn);
 }
@@ -600,7 +600,7 @@ TEST_CASE("applyDigIn refuses when the hex's terrain mask doesn't resolve to any
     st.supplyPool[0] = 10000;
 
     const OrderResult r = applyDigIn(st, 0, unitTypes, map, emptyTileInfo, terrFx, transFx, weapons,
-                                     kBeginnerNoLog, nullptr);
+                                     SupplyTier::kFull, kBeginnerNoLog, nullptr);
     CHECK_FALSE(r.ok);
     CHECK_FALSE(st.units[0].dugIn);
     CHECK(st.units[0].mp == 18);
@@ -775,6 +775,158 @@ TEST_CASE("applyRest refuses when the hex's terrain mask doesn't resolve to any 
 }
 
 // ---- Resupply ladder preview ----
+
+// ---- #272: the Dig In and Rest pre-checks (004bb9d0 / 004bb500 and their silent twins) ----
+
+namespace {
+struct DigInRestFixture {
+    SpreadTable unitTypes = makeUnitTypes();
+    SpreadTable weapons = makeWeapons();
+    ScenarioMap map = makeUniformMap(3, 3);
+    TileInfoTable tileInfo = makeUniformTileInfo();
+    TerrFxTable terrFx;
+    TransFxTable transFx = makeUniformTransFx();
+    BattleState st;
+    explicit DigInRestFixture(int digIn = 1, int rest = 1) : terrFx(makeTerrFx(3, digIn, rest)) {
+        ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 9001, 501, /*supply=*/4)}, unitTypes, weapons);
+        st = buildBattleState(set);
+        st.supplyPool[0] = 10000;
+        REQUIRE(st.units[0].mp == 18);  // the type's full MP
+    }
+    OrderResult digIn() { return checkDigIn(st, 0, unitTypes, map, tileInfo, terrFx, transFx); }
+    OrderResult rest() { return checkRest(st, 0, unitTypes, map, tileInfo, terrFx, transFx); }
+};
+}  // namespace
+
+TEST_CASE("#272 [RE 004bb9d0, 004bb8b0]: Dig In refuses a routed unit, a dug-in unit, terrain with Dig In? 0, "
+          "MP 0 and MP short of the type's full MP; it passes at full MP", "[stage54]") {
+    {
+        DigInRestFixture f;
+        CHECK(f.digIn().ok);
+    }
+    {
+        DigInRestFixture f;
+        f.st.units[0].outcomeCode = kOutcomeRouted;  // roster +0xac == 2
+        CHECK_FALSE(f.digIn().ok);
+    }
+    {
+        DigInRestFixture f;
+        f.st.units[0].dugIn = true;  // +0xd0 != 0
+        CHECK_FALSE(f.digIn().ok);
+    }
+    {
+        DigInRestFixture f(/*digIn=*/0);
+        CHECK_FALSE(f.digIn().ok);
+    }
+    {
+        DigInRestFixture f;
+        f.st.units[0].mp = 0;
+        CHECK_FALSE(f.digIn().ok);
+    }
+    for (const int mp : {17, 19}) {  // `!=`: neither short nor over the type's MP passes
+        CAPTURE(mp);
+        DigInRestFixture f;
+        f.st.units[0].mp = mp;
+        CHECK_FALSE(f.digIn().ok);
+    }
+}
+
+TEST_CASE("#272 [RE 004bb500, 004bb690]: Rest refuses a routed unit, terrain with Rest 0, MP 0 and MP short "
+          "of full; a dug-in unit may rest", "[stage54]") {
+    {
+        DigInRestFixture f;
+        CHECK(f.rest().ok);
+        f.st.units[0].dugIn = true;  // 004bb500 has no dug-in test
+        CHECK(f.rest().ok);
+    }
+    {
+        DigInRestFixture f;
+        f.st.units[0].outcomeCode = kOutcomeRouted;
+        CHECK_FALSE(f.rest().ok);
+    }
+    {
+        DigInRestFixture f(/*digIn=*/1, /*rest=*/0);
+        CHECK_FALSE(f.rest().ok);
+    }
+    {
+        DigInRestFixture f;
+        f.st.units[0].mp = 0;
+        CHECK_FALSE(f.rest().ok);
+    }
+    {
+        DigInRestFixture f;
+        f.st.units[0].mp = 12;
+        CHECK_FALSE(f.rest().ok);
+    }
+}
+
+TEST_CASE("#272 [RE 0044cda0 -> 004bb9d0, 0044cbf0 -> 004bb690]: the appliers re-ask the gate; a brigade that "
+          "has moved can neither dig in nor rest, and nothing changes", "[stage54]") {
+    DigInRestFixture f;
+    f.st.units[0].mp = 16;  // moved one hex
+    const BattleUnit before = f.st.units[0];
+    UndoStack undo;
+    UndoEntry stale;
+    stale.unitIdx = 0;
+    stale.before = before;
+    undo.push(stale);
+    CHECK_FALSE(applyDigIn(f.st, 0, f.unitTypes, f.map, f.tileInfo, f.terrFx, f.transFx, f.weapons, SupplyTier::kFull, kBeginnerNoLog,
+                           &undo).ok);
+    CHECK_FALSE(applyRest(f.st, 0, f.unitTypes, f.map, f.tileInfo, f.terrFx, f.transFx, f.weapons,
+                          SupplyTier::kFull, kBeginnerNoLog, &undo).ok);
+    CHECK_FALSE(f.st.units[0].dugIn);
+    CHECK(f.st.units[0].mp == 16);
+    CHECK(f.st.units[0].supply == before.supply);
+    CHECK(f.st.units[0].stat7 == before.stat7);
+    CHECK(f.st.supplyPool[0] == 10000);
+    CHECK_FALSE(undo.empty());  // a refusal leaves the undo stack alone
+}
+
+// ---- #281: the Dig In / Rest ladder is asked below Full Supply + 2; tier No consumes nothing ----
+
+TEST_CASE("#281 [RE 004bad20 4baf75..4bafa8, 4bb11c..4bb145]: the buttons ask the ladder while supply is below "
+          "the weapon's Full Supply + 2", "[stage54]") {
+    const WeaponSupplyInfo weapon{/*fullSupply=*/8, /*supplyCost=*/5};
+    BattleUnit unit;
+    for (const auto& [supply, asked] : {std::pair{0, true}, {8, true}, {9, true}, {10, false}, {12, false}}) {
+        CAPTURE(supply);
+        unit.supply = supply;
+        CHECK(resupplyLadderAsked(unit, weapon) == asked);
+    }
+}
+
+TEST_CASE("#281 [RE 004bdc60]: Dig In and Rest at tier No (0x414) leave supply and the pool alone, at, below and "
+          "above capacity", "[stage54]") {
+    for (const int supply : {3, 8, 10}) {
+        for (const bool digIn : {true, false}) {
+            CAPTURE(supply, digIn);
+            DigInRestFixture f;
+            f.st.units[0].supply = supply;
+            const OrderResult r =
+                digIn ? applyDigIn(f.st, 0, f.unitTypes, f.map, f.tileInfo, f.terrFx, f.transFx, f.weapons,
+                                   SupplyTier::kNo, kBeginnerNoLog, nullptr)
+                      : applyRest(f.st, 0, f.unitTypes, f.map, f.tileInfo, f.terrFx, f.transFx, f.weapons,
+                                  SupplyTier::kNo, kBeginnerNoLog, nullptr);
+            REQUIRE(r.ok);
+            CHECK(f.st.units[0].supply == supply);
+            CHECK(f.st.supplyPool[0] == 10000);
+            CHECK(f.st.units[0].mp == 0);
+            CHECK(f.st.units[0].dugIn == digIn);
+        }
+    }
+}
+
+TEST_CASE("#281 [RE 004bc690 -> 004bdc60]: Dig In consumes the tier it is given", "[stage54]") {
+    DigInRestFixture f;  // supply 4 of 8
+    REQUIRE(applyDigIn(f.st, 0, f.unitTypes, f.map, f.tileInfo, f.terrFx, f.transFx, f.weapons, SupplyTier::kHalf,
+                       kBeginnerNoLog, nullptr).ok);
+    CHECK(f.st.units[0].supply == 4);  // Half's target is capacity/2 = 4: nothing to buy
+    DigInRestFixture g;
+    REQUIRE(applyDigIn(g.st, 0, g.unitTypes, g.map, g.tileInfo, g.terrFx, g.transFx, g.weapons, SupplyTier::kFull,
+                       kBeginnerNoLog, nullptr).ok);
+    CHECK(g.st.units[0].supply == 8);
+    CHECK(g.st.supplyPool[0] < 10000);
+}
 
 TEST_CASE("resupplyLadder: Half/Qrtr cost 0 once current supply already meets that threshold "
          "(gameplay.md's own 'Half Supply - 0' / 'Qrtr Supply - 0' observation)") {
@@ -974,8 +1126,8 @@ TEST_CASE("applyRest: EXACTLY 2 same-side neighbors + a Full request prices at H
     CHECK(spent == (5 * 4 * strength) / 8);
 }
 
-TEST_CASE("applyRest: EXACTLY 2 same-side neighbors + a No-Supply request still PRICES at "
-         "No Supply's own (free) rate but GRANTS Half's target -- the mirror asymmetry") {
+TEST_CASE("applyRest: a No-Supply request grants nothing, even with EXACTLY 2 same-side neighbors "
+          "[RE 004bdc60 skips 0x414; 004bda70's raise to Half is unreachable]", "[stage54]") {
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
     const ScenarioMap map = makeUniformMap(5, 5);
@@ -996,12 +1148,7 @@ TEST_CASE("applyRest: EXACTLY 2 same-side neighbors + a No-Supply request still 
     const OrderResult r = applyRest(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons,
                                     SupplyTier::kNo, kBeginnerNoLog, nullptr);
     REQUIRE(r.ok);
-    // GRANTED Half's own target (capacity>>1 = 4) even though No Supply was
-    // requested -- resolveGrantTier's own citation: `0x412 < param_2` is
-    // true for No(0x414), raising the grant floor to Half when congested.
-    CHECK(st.units[0].supply == 4);
-    // PRICED at No Supply's own rate (deficit forced to 0 -- resolvePriceTier
-    // never re-checks Qrtr/No against the congestion cap) -- free.
+    CHECK(st.units[0].supply == 0);
     CHECK(st.supplyPool[0] == 10000);
 }
 
@@ -1094,7 +1241,7 @@ TEST_CASE("applyDigIn: buffs stat7/stat8 from the O-digin/H-digin columns -- a D
 
     // f(3, 65) = 3.
     const OrderResult r =
-        applyDigIn(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons, kBeginnerNoLog,
+        applyDigIn(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons, SupplyTier::kFull, kBeginnerNoLog,
                    nullptr);
     REQUIRE(r.ok);
     CHECK(st.units[0].dugIn);
@@ -1164,7 +1311,7 @@ TEST_CASE("#56 applyRest / applyDigIn: flag 1, so the difficulty-2 +15 applies w
         DecrementLog log;
         const StatRollInputs rolls{/*difficulty=*/2, /*timeOfDayBonus=*/0, &log};
         const OrderResult r =
-            digIn ? applyDigIn(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons, rolls, nullptr)
+            digIn ? applyDigIn(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons, SupplyTier::kFull, rolls, nullptr)
                   : applyRest(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons, SupplyTier::kFull, rolls,
                               nullptr);
         REQUIRE(r.ok);

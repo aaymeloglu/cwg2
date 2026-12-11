@@ -7,6 +7,10 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <climits>
+#include <optional>
+#include <unordered_map>
+#include <vector>
 #include <string>
 
 #include "combat_invariants.h"
@@ -664,13 +668,10 @@ TEST_CASE("rejection follow-up: an attack with no reachable target relocates or 
     assertStateInvariants(before, s.model().state);
 }
 
-TEST_CASE("rejection follow-up: a Dig-In rejection is handled without corrupting state "
-          "[RE ai.md g_AiOrderResult 0x71]") {
-    // TERRFX.TXT's own Dig In? column is 1 (legal) everywhere in this
-    // fixture, so a genuine rejection needs a different cause -- an
-    // out-of-bounds unitNum exercises dispatchDigIn's own defensive path
-    // (the same code the 0x71 retry sits behind) without needing a
-    // terrain-level rejection this fixture can't otherwise produce.
+TEST_CASE("rejection follow-up: a second Dig-In order for a dug-in unit is handled without corrupting state "
+          "[RE 00475b00 case 4]") {
+    // The second order finds the unit dug in and becomes Rest (00475b00 case 4). The 0x71 retry this
+    // test once covered belongs to the non-Drl executor, which battles never run (ai.md, Half-turn pacing).
     Harness h;
     BattleScreen s(makeCombatModel());
     s.enter(h.ctx);
@@ -682,8 +683,7 @@ TEST_CASE("rejection follow-up: a Dig-In rejection is handled without corrupting
     AiOrder digIn;
     digIn.unitNum = 0;
     digIn.action = AiAction::kDigIn;
-    plan.orders = {digIn, digIn};  // two Dig-In orders for the same unit -- the second is a real no-op
-                                    // once the first succeeds, exercising the "already handled" path.
+    plan.orders = {digIn, digIn};  // the second asks Rest, which the first's spent MP refuses
     AiOrder term;
     term.action = AiAction::kTerminator;
     plan.orders.push_back(term);
@@ -750,26 +750,13 @@ TEST_CASE("rejection follow-up: a limbered artillery unit's ranged attack order 
     // ever calling devIssueAttack here too -- either gate alone would
     // already make this pass).
     CHECK_FALSE(s.turnModalOpen());
-    // Wave 8 Task S: the dispatch-tick hint (str-664 "Opponent Issuing
-    // Orders") fires unconditionally for EVERY dispatched order. Per the
-    // citation just above, devIssueAttack/rejectHint() are never reached AT
-    // ALL for the attack itself (the pre-filter skips straight past it) --
-    // but this fixture's own fallback chain still reaches a REAL rejection
-    // downstream: tryAdjacentAttack finds no other enemy, tryRelocate finds
-    // nowhere to go (limbered artillery, no move range fixture-wide), so
-    // the driver falls through to devIssueDigIn() -- which THIS unit's own
-    // limbered (formation 0) state genuinely rejects ("Cannot dig in
-    // here"). That rejection funnels through the SAME rejectHint() this
-    // whole test class exists to check (battle_screen_input.cpp's own
-    // citation on why it gates ALL FOUR order lanes, not just attack) --
-    // so this assertion genuinely re-verifies Wave 8 Task R's own
-    // guarantee: str-664 survives as the LAST value only because
-    // rejectHint() stayed silent for that Dig-In rejection too. Confirmed
-    // by deliberately breaking rejectHint()'s own AI-controlled gate during
-    // review: this assertion catches it (fails with "Cannot dig in here"
-    // instead), the sibling Attack-MP-cost test below does NOT (its own
-    // fallback chain never reaches a rejection at all -- see its own
-    // citation).
+    // Wave 8 Task S: the dispatch-tick hint (str-664 "Opponent Issuing Orders") fires for every
+    // dispatched order. The attack itself never reaches devIssueAttack (the pre-filter above skips it);
+    // tryAdjacentAttack and tryRelocate find nothing, so the driver gives its Dig In order, and the
+    // limbered piece's Dig In, formation change and Rest are refused by their pre-checks, which are
+    // silent (#272) whoever is acting. So str-664 is still the last hint. A broken AI gate in
+    // rejectHint is caught by "the AI's Dig In fallback after a failed move" instead, whose refused
+    // move does reach rejectHint.
     CHECK(s.hud().messageText() == "Opponent Issuing Orders");
 
     int ticks = 1;
@@ -777,7 +764,7 @@ TEST_CASE("rejection follow-up: a limbered artillery unit's ranged attack order 
     // Well under kMaxAiOrders (5200) -- a genuine "no hang", not merely
     // "eventually rescued by the defensive cap" (Test #849's own citation).
     // This 2-order plan (attack, terminator) plus a small fallback-chain
-    // budget (tryAdjacentAttack/tryRelocate/devIssueDigIn, all inline within
+    // budget (tryAdjacentAttack/tryRelocate/issueDigInOrder, all inline within
     // ONE tick per ai_turn_driver.cpp's own citation) never approaches that
     // cap if the driver isn't stuck retrying the same rejected order.
     CHECK(ticks < 20);
@@ -1326,4 +1313,196 @@ TEST_CASE("production wiring: AiTurnDriver threads a REAL AiMapContext into "
     // `(kAttack, vpHex)` -- confirmed by actually reverting and re-running.
     CHECK(it->action == AiAction::kAttack);
     CHECK(it->targetHex == vpHex);
+}
+
+TEST_CASE("#267: the driver's move fallbacks break distance ties toward a second hex, then by the lowest hex "
+          "id, whatever the range's insertion order or bucket count",
+          "[stage54]") {
+    // PRep2 turn 1 (Stage 51's trace): unit 19 at 5758 relocates one hex; 5858, 5857, 5757 and 5657 tie.
+    const std::vector<int> tied = {5858, 5857, 5757, 5657};
+    const std::vector<int> farther = {5956, 6058, 5556};  // three out
+    for (const bool reversed : {false, true}) {
+        for (const size_t buckets : {size_t(1), size_t(7), size_t(64), size_t(1024)}) {
+            std::unordered_map<int, int> range;
+            range.rehash(buckets);
+            std::vector<int> all = tied;
+            all.insert(all.end(), farther.begin(), farther.end());
+            all.push_back(5758);  // the unit's own hex
+            if (reversed) std::reverse(all.begin(), all.end());
+            for (const int h : all) range[h] = 3;
+            // tryRelocate: 1 or 2 hexes from the unit's own hex, ties toward the attack's target.
+            // Toward 6256 (the trace's target) 5858 and 5857 are both 4 away: the lower id, 5857.
+            CHECK(nearestHexInRange(range, 5758, 1, 2, 6256) == std::optional<int>(5857));
+            CHECK(nearestHexInRange(range, 5758, 1, 2, 5258) == std::optional<int>(5657));  // 4; the others 5, 6
+            CHECK(nearestHexInRange(range, 5758, 1, 2, 5755) == std::optional<int>(5757));  // 2; the others 3, 4
+            // closestReachableHexToward: nearest the target at any distance; the own hex wins outright.
+            CHECK(nearestHexInRange(range, 5758, 0, INT_MAX, 5758) == std::optional<int>(5758));
+        }
+    }
+    // closestReachableHexToward's tie goes to the hex nearest the unit's own: 5757 and 5556 are both 2 from
+    // 5755, but 5757 is 1 from the unit at 5758 and 5556 is 3 (the lower id would pick 5556).
+    CHECK(nearestHexInRange({{5556, 1}, {5757, 1}}, 5755, 0, INT_MAX, 5758) == std::optional<int>(5757));
+    CHECK(nearestHexInRange({{5757, 1}, {5556, 1}}, 5755, 0, INT_MAX, 5758) == std::optional<int>(5757));
+    // Out-of-band and empty ranges give nothing: the unit's own hex, or a hex three out, is no relocation.
+    CHECK_FALSE(nearestHexInRange({{5758, 0}}, 5758, 1, 2, 6256));
+    REQUIRE(hexDistance(5758, 6058) == 3);
+    CHECK_FALSE(nearestHexInRange({{5758, 0}, {6058, 0}}, 5758, 1, 2, 6256));
+    CHECK(nearestHexInRange({{6058, 0}}, 5758, 0, INT_MAX, 5758) == std::optional<int>(6058));
+    CHECK_FALSE(nearestHexInRange({}, 5758, 0, INT_MAX, 5758));
+}
+
+TEST_CASE("#116: every computer order for a routed unit does nothing but select it (475c36 / 436274 -> order "
+          "0x47); the same orders act for a unit that is not routed",
+          "[stage54]") {
+    struct Snap {
+        int hexId, mp, supply, formation, men, enemyMen;
+        bool dugIn, fired;
+        bool operator==(const Snap&) const = default;
+    };
+    const auto snap = [](const BattleState& st) {
+        const BattleUnit& u = st.units[0];
+        return Snap{u.hexId, u.mp, u.supply, u.formation, u.men, st.units[2].men, u.dugIn, u.fired};
+    };
+    for (const int action : {AiAction::kAttack, AiAction::kDigIn, AiAction::kRest, AiAction::kMoveToScoredHex}) {
+        for (const bool routed : {false, true}) {
+            CAPTURE(action, routed);
+            Harness h;
+            BattleModel combat = makeCombatModel();
+            combat.state.units[0].outcomeCode = routed ? kOutcomeRouted : 0;
+            BattleScreen s(std::move(combat));
+            s.enter(h.ctx);
+            dismissEnterModal(s, h.ctx);
+            BattleScreenTestApi::modelForTest(s).selectedUnit = 1;  // so the order's own selection shows
+            Deps deps(h.ctx.paths);
+            AiTurnDriver driver = makeDriver(s, deps);
+            AiPlan plan;
+            AiOrder order;
+            order.unitNum = 0;
+            order.action = action;
+            // The attack goes at the adjacent Union unit; the move at a hex two out, inside one half's MP.
+            order.targetHex = action == AiAction::kAttack ? s.model().state.units[2].hexId : 5 * 100 + 3;
+            order.groupIndex = 0;
+            AiOrder term;
+            term.action = AiAction::kTerminator;
+            plan.orders = {order, term};
+            driver.setPlanForTest(plan);
+            const Snap before = snap(s.model().state);
+            REQUIRE(driver.tick(h.ctx));  // the order, not yet the terminator
+            CHECK(s.model().selectedUnit == std::optional<int>(0));
+            if (routed) {
+                CHECK(snap(s.model().state) == before);
+                CHECK_FALSE(s.turnModalOpen());
+            } else if (action != AiAction::kRest) {  // this board's Rest is refused anyway (nothing to draw on)
+                CHECK_FALSE(snap(s.model().state) == before);  // the fixture's order does act
+            }
+        }
+    }
+}
+
+
+namespace {
+
+// TERRFX.TXT for the AI Dig In chain: Grass, class 1, with Dig In? per formation and one Move cost for both.
+std::string digInTerrFx(int digInFormation0, int digInFormation1, int move = 1) {
+    std::string text =
+        " ID\tName\tClass\tFormation\tDescription\tContig?\tMove\tForm\tAttack\tFlee\tDig In?\tRest\t"
+        "Prepared\tNatural\tO-Move \tH-Move\tMorale\tO-Form\tH-Form\tO-digin\tH-digin\tO-Rest\tH-Rest\t"
+        "O-Attack\tH-Attack\tO-Defend\tH-Defend\tName\tDescription\r\n";
+    for (const int formation : {0, 1}) {
+        text += "1\tGrass\t1\t" + std::to_string(formation) + "\tTest\t0\t" + std::to_string(move) + "\t3\t0\t3\t" +
+                std::to_string(formation == 0 ? digInFormation0 : digInFormation1) +
+                "\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n";
+    }
+    return text;
+}
+
+// Runs one AI order for Confederate unit 0 (formation 0, 5 MP) through a fresh driver, and stops there: the
+// half's end would rest an unmoved unit anyway (004c00b0).
+struct DigInChainRun {
+    Harness h;
+    BattleScreen s;
+    explicit DigInChainRun(const std::string& terrFx, bool dugIn = false)
+        : h(terrFx), s(makeCombatModel()) {
+        s.enter(h.ctx);
+        dismissEnterModal(s, h.ctx);
+        BattleScreenTestApi::modelForTest(s).state.units[0].dugIn = dugIn;
+        REQUIRE(s.model().state.units[0].formation == 0);
+    }
+    const BattleUnit& unit() { return s.model().state.units[0]; }
+    void run(const AiOrder& order) {
+        Deps deps(h.ctx.paths);
+        AiTurnDriver driver = makeDriver(s, deps);
+        AiPlan plan;
+        AiOrder term;
+        term.action = AiAction::kTerminator;
+        plan.orders = {order, term};
+        driver.setPlanForTest(plan);
+        driver.tick(h.ctx);
+    }
+    void runDigIn() {
+        AiOrder digIn;
+        digIn.unitNum = 0;
+        digIn.action = AiAction::kDigIn;
+        run(digIn);
+    }
+};
+
+}  // namespace
+
+TEST_CASE("an AI Dig In order the terrain refuses changes formation when the other formation may dig in "
+          "[RE 00476e60 case 4, 476fe8..4770f1]", "[stage54][ai]") {
+    DigInChainRun r(digInTerrFx(/*formation 0*/ 0, /*formation 1*/ 1));
+    r.runDigIn();
+    CHECK(r.unit().formation == 1);
+    CHECK_FALSE(r.unit().dugIn);
+}
+
+TEST_CASE("an AI Dig In order neither formation may carry out rests at Full instead "
+          "[RE 00476e60 case 4, 4770fc]", "[stage54][ai]") {
+    DigInChainRun r(digInTerrFx(0, 0));
+    BattleState& state = BattleScreenTestApi::modelForTest(r.s).state;
+    state.units[0].supply = 3;
+    state.supplyPool[0] = 1000;
+    r.runDigIn();
+    CHECK(r.unit().formation == 0);
+    CHECK_FALSE(r.unit().dugIn);
+    CHECK(r.unit().mp == 0);
+    CHECK(r.unit().supply == 8);  // Full Supply, the 0x411 tier
+}
+
+TEST_CASE("an AI Dig In order for a dug-in unit rests, without trying the formation change "
+          "[RE 00475b00 case 4]", "[stage54][ai]") {
+    DigInChainRun r(digInTerrFx(0, 1), /*dugIn=*/true);
+    r.runDigIn();
+    CHECK(r.unit().formation == 0);
+    CHECK(r.unit().dugIn);
+    CHECK(r.unit().mp == 0);
+}
+
+TEST_CASE("the AI's Dig In fallback after a failed move runs the same chain "
+          "[RE 00476e60 477574]", "[stage54][ai]") {
+    // Move costs more than the unit has, so neither the move nor a step toward the target can go.
+    DigInChainRun r(digInTerrFx(0, 1, /*move=*/99));
+    AiOrder atk;
+    atk.unitNum = 0;
+    atk.action = AiAction::kAttack;
+    atk.targetHex = 19 * 100 + 19;  // empty: the move branch
+    r.run(atk);
+    CHECK(r.unit().formation == 1);
+    CHECK_FALSE(r.unit().dugIn);
+    // The refused move went through rejectHint, which stays silent on the computer's half.
+    CHECK(r.s.hud().messageText() == "Enemy Troops Moving");
+}
+
+TEST_CASE("the move tail's Dig In order for a dug-in unit rests: the queued action-4 order passes through "
+          "the executor [RE 00475740, 00475b00 case 4, 477574]", "[stage54][ai]") {
+    DigInChainRun r(digInTerrFx(0, 1, /*move=*/99), /*dugIn=*/true);
+    AiOrder atk;
+    atk.unitNum = 0;
+    atk.action = AiAction::kAttack;
+    atk.targetHex = 19 * 100 + 19;
+    r.run(atk);
+    CHECK(r.unit().formation == 0);
+    CHECK(r.unit().dugIn);
+    CHECK(r.unit().mp == 0);
 }

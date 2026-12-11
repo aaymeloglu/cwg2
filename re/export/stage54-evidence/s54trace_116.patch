@@ -1,0 +1,47 @@
+# Temporary trace instrumentation for attribute_s54_ai_116.py (git apply on top of 39784fa; lines marked S54TRACE; not for merge). CWG2_S54_TRACE prints a ROUTED line for every computer order of a routed unit the driver sees; CWG2_S54_OLD116 restores the pre-#116 behaviour (the planner drops a routed unit's move orders, the driver runs its other orders).
+diff --git a/engine/src/rules/ai_planner.cpp b/engine/src/rules/ai_planner.cpp
+index a85273b..536e625 100644
+--- a/engine/src/rules/ai_planner.cpp
++++ b/engine/src/rules/ai_planner.cpp
+@@ -1,3 +1,4 @@
++#include <cstdlib>  // S54TRACE
+ #include "rules/ai_planner.h"
+ 
+ #include <algorithm>
+@@ -535,6 +536,10 @@ void emitForGroup(const BattleState& state, AiGroup& g, int groupIndex, const Sp
+         if (!order) continue;
+         // A routed unit's order is emitted like any other; the driver turns it into order 0x47 when it
+         // runs (#116, ai_turn_driver.cpp dispatchOrder).
++        if (std::getenv("CWG2_S54_OLD116") && isRouted(state.units[size_t(unitIdx)]) &&  // S54TRACE
++            (order->action == AiAction::kMoveToCombatLine || order->action == AiAction::kMoveToScoredHex ||  // S54TRACE
++             order->action == AiAction::kMoveAdjacent))  // S54TRACE
++            continue;  // S54TRACE
+         orders.push_back(*order);
+     }
+ }
+diff --git a/engine/src/shell/screens/ai_turn_driver.cpp b/engine/src/shell/screens/ai_turn_driver.cpp
+index 0898e02..4fdac1b 100644
+--- a/engine/src/shell/screens/ai_turn_driver.cpp
++++ b/engine/src/shell/screens/ai_turn_driver.cpp
+@@ -1,6 +1,8 @@
+ #include "shell/screens/ai_turn_driver.h"
+ 
+ #include <climits>
++#include <cstdio>  // S54TRACE
++#include <cstdlib>  // S54TRACE
+ #include <iostream>
+ #include <vector>
+ 
+@@ -208,8 +210,12 @@ void AiTurnDriver::dispatchOrder(AppContext& ctx, const AiOrder& order) {
+     // its Rally (0047b6f0 -> input_HandleUnitActionClick 00417d20). The computer's Rally is not ported
+     // (#302): the unit is selected and does nothing else.
+     if (isRouted(*unit)) {
++        static const bool kOld116 = std::getenv("CWG2_S54_OLD116") != nullptr;  // S54TRACE
++        if (std::getenv("CWG2_S54_TRACE")) std::fprintf(stderr, "ROUTED t%d s%d u%d action=0x%x hex=%d target=%d\n", state.turn, state.currentSide, order.unitNum, order.action, unit->hexId, order.targetHex);  // S54TRACE
++        if (!kOld116) {  // S54TRACE
+         screen_.aiSelectUnit(order.unitNum);
+         return;
++        }  // S54TRACE
+     }
+ 
+     switch (order.action) {

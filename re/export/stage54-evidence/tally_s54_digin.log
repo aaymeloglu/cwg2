@@ -1,0 +1,10 @@
+# every campaign x side, the AI's Dig In / Rest applies by gate result (count, order, result)
+220850 REST -> ok
+45192 DIGIN -> Already dug in
+28102 DIGIN -> Cannot dig in here
+8029 DIGIN -> ok
+1320 DIGIN -> Cannot dig in while routed
+ 696 REST -> Cannot rest here
+ 482 REST -> Cannot rest while routed
+# of which Dig In refused 'Already dug in' on a unit not routed (the original's executor, 00475b00 case 4, turns a dug-in unit's Dig In into Rest before the gate)
+45192

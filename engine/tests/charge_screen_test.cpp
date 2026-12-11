@@ -470,6 +470,7 @@ TEST_CASE("#142 [RE 0044cbf0:29 / 0044cda0:25 -> 0042af20]: the Rest and Dig In 
         BattleScreenTestApi::setSupplyPoolForTest(s, 0, 10000);
         clickConfedModeIcon(s, h.ctx);
         REQUIRE(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
+        BattleScreenTestApi::modelForTest(s).state.units[0].mp = 5;  // the type's full MP (004bb500, #272)
         REQUIRE(typeOrderKey(s, h.ctx, 'R'));
         REQUIRE(s.resupplyModalOpen());
         BattleScreenTestApi::devConfirmResupply(s, h.ctx, SupplyTier::kFull);
@@ -482,6 +483,7 @@ TEST_CASE("#142 [RE 0044cbf0:29 / 0044cda0:25 -> 0042af20]: the Rest and Dig In 
         enterAndDismissTurnModal(s, h.ctx);
         clickConfedModeIcon(s, h.ctx);
         REQUIRE(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
+        BattleScreenTestApi::modelForTest(s).state.units[0].mp = 5;  // the type's full MP (004bb9d0, #272)
         REQUIRE(s.devIssueDigIn().ok);
         CHECK_FALSE(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
         CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));

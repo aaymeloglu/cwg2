@@ -71,8 +71,10 @@ using cwg2::test::makeSet;
 using cwg2::test::makeTestModel;
 using cwg2::test::confedModeIcon;
 using cwg2::test::clickConfedModeIcon;
+using cwg2::test::pressDigIn;
 using cwg2::test::pressHudButton;
 using cwg2::test::typeOrderKey;
+using cwg2::test::clickMenuItem;
 using cwg2::test::installMenuFont;
 using cwg2::test::readLines;
 using cwg2::test::linesWithPrefix;
@@ -3080,7 +3082,7 @@ TEST_CASE("Task 8.5: the Dig-in button sets dugIn, zeroes MP, and clears undo") 
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
     BattleScreenTestApi::setSupplyPoolForTest(s, 0, 10000);
 
-    REQUIRE(pressHudButton(s, h.ctx, BattleHud::kDigInButtonIndex));
+    REQUIRE(pressDigIn(s, h.ctx, SupplyTier::kFull));
     CHECK(s.model().state.units[0].dugIn);
     CHECK(s.model().state.units[0].mp == 0);
     CHECK(s.undoEmpty());  // applyDigIn CLEARS undo, never pushes
@@ -3268,6 +3270,177 @@ TEST_CASE("#255 [RE 004bad20, 004c3ca0 4c3f72, 0048a110 004869b0(1)]: a click th
         mouseDownOn(s, h.ctx, BattleHud::kEndTurnButtonIndex);
         CHECK_FALSE(BattleScreenTestApi::buttonPressActive(s));
         CHECK(butpresses(s) == before);
+    }
+}
+
+TEST_CASE("#272 [RE 004bad20; 004bb9d0 -> 004bb8b0, 004bb500 -> 004bb690, 0045d9c0 -> 0045db30]: a brigade "
+          "that has moved is refused Dig In and Rest silently -- no flash, no hint, no No Sir, no ladder",
+          "[stage54]") {
+    // kUnitTypeText with an MP column (unitFullMp reads the current MP when the column is missing).
+    Harness h(kWeaponText, "ID\tGfx id#\tclass\tStack\t3Sizes?\tDescription\tForm Change\tMP\r\n"
+                           "9001\t1\t4\t1\t0\tInfantry\t1\t5\r\n"
+                           "9002\t1\t1\t1\t0\tCavalry\t1\t5\r\n");
+    BattleModel m = makeTestModel();
+    const int fullMp = 5;
+    REQUIRE(m.state.units[0].mp == fullMp);
+    m.state.units[0].mp = fullMp - 2;
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(s.model().selectedUnit == 0);
+    const int before = butpresses(s);
+    const int noSir = BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow);
+    const std::string message = s.hud().messageText();
+
+    mouseDownOn(s, h.ctx, BattleHud::kDigInButtonIndex);
+    mouseDownOn(s, h.ctx, BattleHud::kRestButtonIndex);
+    typeOrderKey(s, h.ctx, 'R');
+    CHECK_FALSE(BattleScreenTestApi::buttonPressActive(s));
+    CHECK(butpresses(s) == before);
+    CHECK_FALSE(s.resupplyModalOpen());
+    CHECK_FALSE(s.model().state.units[0].dugIn);
+    CHECK(s.model().state.units[0].mp == fullMp - 2);
+    CHECK(BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow) == noSir);
+    CHECK(s.hud().messageText() == message);
+
+    // Formation the unit cannot afford: refused the same way, with no "Not enough movement points".
+    BattleScreenTestApi::modelForTest(s).state.units[0].mp = 0;
+    mouseDownOn(s, h.ctx, BattleHud::kFormationButtonIndex);
+    typeOrderKey(s, h.ctx, 'F');
+    CHECK_FALSE(BattleScreenTestApi::buttonPressActive(s));
+    CHECK(BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow) == noSir);
+    CHECK(s.hud().messageText() == message);
+}
+
+TEST_CASE("#272 [RE 004bad20 0x356, 004bb500]: Rest at full MP passes the pre-check and flashes", "[stage54]") {
+    Harness h(kWeaponText, "ID\tGfx id#\tclass\tStack\t3Sizes?\tDescription\tForm Change\tMP\r\n"
+                           "9001\t1\t4\t1\t0\tInfantry\t1\t5\r\n"
+                           "9002\t1\t1\t1\t0\tCavalry\t1\t5\r\n");
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    const int before = butpresses(s);
+    mouseDownOn(s, h.ctx, BattleHud::kRestButtonIndex);
+    CHECK(BattleScreenTestApi::buttonPressActive(s));
+    CHECK(butpresses(s) == before + 1);
+}
+
+TEST_CASE("#281 [RE 004bad20 4baf75..4bafa8 / 4bb11c..4bb145, 004bc7c0]: Dig In and Rest open the ladder after "
+          "their flash below Full Supply + 2, and take tier No without asking at or above it", "[stage54]") {
+    for (const bool digIn : {true, false}) {
+        for (const int supply : {3, 10}) {  // Full Supply 8 (kWeaponText)
+            CAPTURE(digIn, supply);
+            Harness h;
+            BattleModel m = makeTestModel();
+            m.state.units[0].supply = supply;
+            BattleScreen s(std::move(m));
+            s.enter(h.ctx);
+            s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+            BattleScreenTestApi::setSupplyPoolForTest(s, 0, 10000);
+            mouseDownOn(s, h.ctx, digIn ? BattleHud::kDigInButtonIndex : BattleHud::kRestButtonIndex);
+            CHECK_FALSE(s.resupplyModalOpen());  // the ladder follows the feedback
+            REQUIRE(BattleScreenTestApi::finishButtonPress(s, h.ctx));
+            if (supply == 3) {
+                REQUIRE(s.resupplyModalOpen());
+                CHECK(s.model().state.units[0].mp == 5);
+                BattleScreenTestApi::devConfirmResupply(s, h.ctx, SupplyTier::kFull);
+                CHECK(s.model().state.units[0].supply == 8);
+                CHECK(s.model().state.supplyPool[0] < 10000);
+            } else {
+                CHECK_FALSE(s.resupplyModalOpen());
+                CHECK(s.model().state.units[0].supply == 10);
+                CHECK(s.model().state.supplyPool[0] == 10000);
+            }
+            CHECK(s.model().state.units[0].mp == 0);
+            CHECK(s.model().state.units[0].dugIn == digIn);
+        }
+    }
+}
+
+TEST_CASE("#281 [RE 004bad20 4baed2..4baf22]: a class-2 Dig In asks no ladder (its command carries tier 0)",
+          "[stage54]") {
+    Harness h(kWeaponText, "ID\tGfx id#\tclass\tStack\t3Sizes?\tDescription\tForm Change\r\n"
+                           "9001\t1\t2\t1\t0\tEngineer\t1\r\n"
+                           "9002\t1\t1\t1\t0\tCavalry\t1\r\n");
+    writeTextFile(h.dir / "SPREAD" / "TERRFX.TXT",
+                  kTerrFxText + "1\tGrass\t2\t0\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
+                                "1\tGrass\t2\t1\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n");
+    BattleModel m = makeTestModel();
+    m.state.units[0].supply = 0;
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(pressHudButton(s, h.ctx, BattleHud::kDigInButtonIndex));
+    CHECK_FALSE(s.resupplyModalOpen());
+    CHECK(s.model().state.units[0].dugIn);  // the works themselves are #87
+    CHECK(s.model().state.units[0].supply == 0);
+}
+
+TEST_CASE("#281 [RE 00476e60 476f22]: the computer's Dig In takes tier Full with no ladder", "[stage54]") {
+    Harness h;
+    BattleModel m = makeTestModel();
+    m.state.units[0].supply = 3;
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    BattleScreenTestApi::setSupplyPoolForTest(s, 0, 10000);
+    REQUIRE(s.devIssueDigIn().ok);
+    CHECK_FALSE(s.resupplyModalOpen());
+    CHECK(s.model().state.units[0].supply == 8);
+}
+
+TEST_CASE("#273 [RE 004d03b0:413-438]: Game Controls > Dig In / Rest / Change Formation are enabled and each is "
+          "its ButtonBar1 button: the same flash and the same order", "[stage54]") {
+    for (const int cmd : {menu_cmd::kDigIn, menu_cmd::kRestAndResupply, menu_cmd::kChangeFormation}) {
+        CAPTURE(cmd);
+        Harness h;
+        installMenuFont(h.ctx);
+        BattleModel m = makeTestModel();
+        m.state.units[0].supply = 10;  // at Full Supply + 2: Dig In and Rest take tier No without the ladder
+        BattleScreen s(std::move(m));
+        s.enter(h.ctx);
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        CHECK(s.menuBar().enabled(cmd));
+        REQUIRE(pressHudButton(s, h.ctx, BattleHud::kMenuButtonIndex));  // the bar, and its own Butpress
+        const int before = butpresses(s);
+        REQUIRE(clickMenuItem(s, h.ctx, cmd));
+        const int button = cmd == menu_cmd::kDigIn             ? BattleHud::kDigInButtonIndex
+                           : cmd == menu_cmd::kRestAndResupply ? BattleHud::kRestButtonIndex
+                                                               : BattleHud::kFormationButtonIndex;
+        CHECK(s.hud().pressedButton() == button);
+        CHECK(butpresses(s) == before + (cmd == menu_cmd::kChangeFormation ? 0 : 1));
+        REQUIRE(BattleScreenTestApi::finishButtonPress(s, h.ctx));
+        const BattleUnit& u = s.model().state.units[0];
+        CHECK(u.dugIn == (cmd == menu_cmd::kDigIn));
+        CHECK(u.formation == (cmd == menu_cmd::kChangeFormation ? 1 : 0));
+        CHECK(u.mp == (cmd == menu_cmd::kChangeFormation ? 2 : 0));  // Form costs 3 of 5
+    }
+}
+
+TEST_CASE("#273 [RE accelerator table 107, 004d03b0:413-420]: D digs in the selected unit; the items and keys "
+          "do nothing on the computer's half", "[stage54]") {
+    {
+        Harness h;
+        BattleModel m = makeTestModel();
+        m.state.units[0].supply = 10;
+        BattleScreen s(std::move(m));
+        s.enter(h.ctx);
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        REQUIRE(typeOrderKey(s, h.ctx, 'd'));
+        CHECK(s.model().state.units[0].dugIn);
+    }
+    {
+        Harness h;
+        BattleModel m = makeTestModel();
+        m.state.aiControlled = {true, false};
+        BattleScreen s(std::move(m));
+        s.enter(h.ctx);
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        BattleScreenTestApi::modelForTest(s).selectedUnit = 0;
+        for (const char key : {'d', 'D', 'r', 'f'}) s.handleEvent(h.ctx, UiEvent::text(key));
+        CHECK_FALSE(BattleScreenTestApi::buttonPressActive(s));
+        CHECK_FALSE(s.model().state.units[0].dugIn);
+        CHECK(s.model().state.units[0].formation == 0);
     }
 }
 

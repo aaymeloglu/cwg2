@@ -533,32 +533,8 @@ void emitForGroup(const BattleState& state, AiGroup& g, int groupIndex, const Sp
         auto order = emitArmForUnit(state, unitIdx, groupIndex, g, decision, unitTypes, weapons, prefs,
                                     mapCtx, strategy, &usage);
         if (!order) continue;
-        // Stage 10 Task 9, [INV]: a routed unit (BattleUnit::outcomeCode==2)
-        // can never complete a move -- movement.cpp's floodFillMoveRange/
-        // executeMove gates ([RE 0045bd70:30]) refuse it outright -- so
-        // queuing a MOVE-family order for one would only ever be a doomed
-        // order (ai_turn_driver.cpp's dispatchMoveOrAttack would try
-        // devIssueMove, get refused, then fall through to a Dig-In attempt
-        // via its own "no reachable range" tail). The original's own AI
-        // selectability gate (ai_DrlIsUnitSelectable, 00475930) is unopened
-        // (formGroups' own citation), so this port doesn't know whether the
-        // original excludes a routed unit from group membership entirely;
-        // this narrower filter is provably correct regardless (the rules
-        // layer would refuse the move either way) without guessing at that
-        // gate's real shape. kMoveToCombatLine/kMoveToScoredHex/
-        // kMoveAdjacent are the only actions ai_turn_driver.cpp's
-        // dispatchMoveOrAttack could ever resolve as a plain, non-attack
-        // move (every other action this planner emits either targets a
-        // real enemy by construction -- kAttack/kAttackVariant/
-        // kAttackAtScoredHex/kAttackNearbyTarget, Decision 6 (spec):
-        // input_HandleAttackClick/00416c10 has no +0xac gate, so attacks
-        // stay eligible -- or never moves the unit at all: kDigIn/kRest/
-        // kNoop).
-        if (isRouted(state.units[size_t(unitIdx)]) &&
-            (order->action == AiAction::kMoveToCombatLine || order->action == AiAction::kMoveToScoredHex ||
-             order->action == AiAction::kMoveAdjacent)) {
-            continue;
-        }
+        // A routed unit's order is emitted like any other; the driver turns it into order 0x47 when it
+        // runs (#116, ai_turn_driver.cpp dispatchOrder).
         orders.push_back(*order);
     }
 }

@@ -90,12 +90,13 @@ SupplyTier resolvePriceTier(SupplyTier requested, int current, int capacity, int
 // to Half; it does NOT touch Over/Full (0x412 < 0x410/0x411 is false).
 // ONLY AFTER that does the Over-downgrade run: `if ((iVar4 == 0x410) &&
 // (iVar1 < iVar2)) iVar4 = 0x411;`, on whatever the congestion step left.
+// (A No request never reaches this function: resolveTier returns first, as 004bdc60 does.)
 // Net divergence from the price fn: requesting Full with exactly 2
 // same-side neighbors prices at Half (resolvePriceTier caps it) but GRANTS
 // Full in full (this check never fires for a Full request) -- a real
 // "bargain" the shipped game has, not a bug this port invented; the
-// mirror case (requesting Qrtr/No with 2 neighbors) grants Half's target
-// while pricing at the cheap Qrtr/No rate -- an even better bargain.
+// mirror case (requesting Qrtr with 2 neighbors) grants Half's target
+// while pricing at the cheap Qrtr rate -- an even better bargain.
 SupplyTier resolveGrantTier(SupplyTier requested, int current, int capacity, int friendlyNeighbors) {
     SupplyTier eff = requested;
     if (friendlyNeighbors >= 3) {
@@ -141,6 +142,11 @@ ResolvedTier resolveTier(SupplyTier requested, int current, int capacity, int fr
     // was requested -- the one piece of this function genuinely shared
     // between the two originals.
     if (current >= capacity + 2) return {requested, requested, current, 0};
+    // ui_ConsumeSupplyPool (004bdc60), the only caller of both functions above, does nothing for a No
+    // request (0x414): no cost, no write. Every resupply reaches it (the Dig In and Rest appliers
+    // 004bc690 / 004bb760, and the idle sweep 004c00b0 through 'R'), so 004bda70's raise of a congested
+    // No to Half is unreachable and No grants nothing.
+    if (requested == SupplyTier::kNo) return {requested, requested, current, 0};
 
     const SupplyTier priceTier = resolvePriceTier(requested, current, capacity, friendlyNeighbors);
     const SupplyTier grantTier = resolveGrantTier(requested, current, capacity, friendlyNeighbors);
@@ -520,39 +526,80 @@ std::array<SupplyTierOption, 5> resupplyLadder(const BattleState& state, const B
     return options;
 }
 
+namespace {
+
+// The MP conjuncts the Dig In and Rest pre-checks share (004bb9d0 / 004bb500 and their silent twins
+// 004bb8b0 / 004bb690): refused at MP 0, then unless MP equals the type's full MP (UNITTYPE +0x30, the
+// "MP" column; `!=`, so a unit that has spent any MP this half is refused).
+bool mpUntouchedThisHalf(const BattleUnit& unit, const SpreadTable& unitTypes) {
+    return unit.mp != 0 && unit.mp == unitFullMp(unit, unitTypes);
+}
+
+}  // namespace
+
+bool resupplyLadderAsked(const BattleUnit& unit, const WeaponSupplyInfo& weapon) {
+    return unit.supply < weapon.fullSupply + 2;  // 4baf8e..4baf9c: `cmp full+2, supply; jle -> 0x414`
+}
+
 OrderResult checkDigIn(const BattleState& state, int unitIdx, const SpreadTable& unitTypes, const ScenarioMap& map,
                        const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx) {
     if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return {false, ""};
     const BattleUnit& unit = state.units[size_t(unitIdx)];
 
-    // ALL-ROWS BOOLEAN, not a sum [RE 00414c40: the default record is
+    // 004bb9d0 (silent twin 004bb8b0), in its order: routed (roster +0xac == 2), already dug in
+    // (+0xd0 != 0). Class 2 (Engineer) then hands over to 004bbf30, whose terrain and MP tests below
+    // are the same; its works probe (004bbbc0's per-case 00410550/00410760/004100d0/004102b0/0040d710
+    // calls with argument 0) is #87's and not ported, so an Engineer passing these digs in plainly.
+    if (isRouted(unit)) return {false, "Cannot dig in while routed"};
+    if (unit.dugIn) return {false, "Already dug in"};
+    // Terrain: ALL-ROWS BOOLEAN, not a sum [RE 00414c40: the default record is
     // all-zero at raw PE file offset 0xebf10, then `_DAT_00501fd8` (Dig In?)
     // is set to 1 by the builder; RE 004149e0: each folded row zeroes it
     // when that row's own Dig In? value is 0, never adds -- movement.h's
     // own `TerrainEffectSum::allRowsNonZero` citation]. The `.TMD` overlay
     // (Stage 10 Task 4) never touches Dig In? -- `terrainEffectSum`'s own
     // citation, FUN_00414bc0 writes no such record offset.
+    if (!terrainAllowsDigIn(unit, unit.formation, unitTypes, map, tileInfo, terrFx, transFx))
+        return {false, "Cannot dig in here"};
+    if (!mpUntouchedThisHalf(unit, unitTypes)) return {false, "Not enough movement points"};
+    return {true, ""};
+}
+
+bool terrainAllowsDigIn(const BattleUnit& unit, int formation, const SpreadTable& unitTypes, const ScenarioMap& map,
+                        const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx) {
+    BattleUnit asFormed = unit;
+    asFormed.formation = formation;
+    return terrainAllRowsNonZero(
+        terrainEffectSum(asFormed, unitTypes, map, tileInfo, terrFx, transFx, unit.hexId, &TerrFxRow::digIn));
+}
+
+OrderResult checkRest(const BattleState& state, int unitIdx, const SpreadTable& unitTypes, const ScenarioMap& map,
+                      const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx) {
+    if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return {false, ""};
+    const BattleUnit& unit = state.units[size_t(unitIdx)];
+
+    // 004bb500 (silent twin 004bb690), in its order: routed; the terrain's Rest column (record +0x24,
+    // `_DAT_00501fdc` set to 1 in 00414c40 and zeroed by 004149e0's Rest row test, the same all-rows
+    // boolean as Dig In?); then the MP conjuncts. No dug-in test: a dug-in unit may rest.
+    if (isRouted(unit)) return {false, "Cannot rest while routed"};
     const TerrainEffectSum gate =
-        terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, unit.hexId, &TerrFxRow::digIn);
-    if (!terrainAllRowsNonZero(gate)) return {false, "Cannot dig in here"};
+        terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, unit.hexId, &TerrFxRow::rest);
+    if (!terrainAllRowsNonZero(gate)) return {false, "Cannot rest here"};
+    if (!mpUntouchedThisHalf(unit, unitTypes)) return {false, "Not enough movement points"};
     return {true, ""};
 }
 
 OrderResult applyDigIn(BattleState& state, int unitIdx, const SpreadTable& unitTypes, const ScenarioMap& map,
                        const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
-                       const SpreadTable& weapons, const StatRollInputs& rolls, UndoStack* undo) {
+                       const SpreadTable& weapons, SupplyTier tier, const StatRollInputs& rolls, UndoStack* undo) {
     const OrderResult legal = checkDigIn(state, unitIdx, unitTypes, map, tileInfo, terrFx, transFx);
     if (!legal.ok) return legal;
     BattleUnit& unit = state.units[size_t(unitIdx)];
 
-    // Automatic Full-tier resupply attempt -- orders.h's own citation: not
-    // decompiled-confirmed at ui_ApplyDigInEffects's own call site (an
-    // unread interior), this port's documented assumption for "dig-in AND
-    // resupply" with no visible tier choice. Opportunistic: an unaffordable
-    // pool does NOT block the dig-in itself (entrenchment is the primary
-    // effect), it just yields no supply this time.
+    // 004bc690: ui_ConsumeSupplyPool(unit, tier) first. An unaffordable pool does not block the dig-in
+    // (the port's applyResupplyToUnit refuses the resupply alone).
     const WeaponSupplyInfo weapon = weaponSupplyInfo(unit, weapons);
-    applyResupplyToUnit(state, unitIdx, weapon, map, SupplyTier::kFull);
+    applyResupplyToUnit(state, unitIdx, weapon, map, tier);
 
     // Stat buff (Task 15): dig-in reads the O-digin/H-digin recovery columns.
     applyRestDigInStatBuff(state, unitIdx, /*digIn=*/true, unitTypes, map, tileInfo, terrFx, transFx,
@@ -569,15 +616,10 @@ OrderResult applyRest(BattleState& state, int unitIdx, const SpreadTable& unitTy
                       const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
                       const SpreadTable& weapons, SupplyTier chosenTier, const StatRollInputs& rolls,
                       UndoStack* undo) {
-    if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return {false, ""};
+    // 0044cbf0 asks 004bb690 (checkRest) before applying; a refusal changes nothing.
+    const OrderResult legal = checkRest(state, unitIdx, unitTypes, map, tileInfo, terrFx, transFx);
+    if (!legal.ok) return legal;
     BattleUnit& unit = state.units[size_t(unitIdx)];
-
-    // Same ALL-ROWS BOOLEAN gate as applyDigIn's own citation above, for
-    // Rest (`_DAT_00501fdc` set to 1 in 00414c40; zeroed by 004149e0's Rest
-    // row test) instead of Dig In?.
-    const TerrainEffectSum gate =
-        terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, unit.hexId, &TerrFxRow::rest);
-    if (!terrainAllRowsNonZero(gate)) return {false, "Cannot rest here"};
 
     const WeaponSupplyInfo weapon = weaponSupplyInfo(unit, weapons);
     const ApplyResupplyResult resupply = applyResupplyToUnit(state, unitIdx, weapon, map, chosenTier);

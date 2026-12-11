@@ -129,8 +129,8 @@ provisional (Task 13/14 own the actual port mapping):
 |---|---|---|
 | `2` | Move to Combat Line | `ai_DrlBuildCombatLine` (00477b90) picks a group staging hex (from `groupIndex`) before an attack; falls into the shared move/attack tail below |
 | `3` | Attack | direct; target = `targetHex` (+0x14); shared move/attack tail |
-| `4` | Dig-In | branches on `unit.dugInFlags`: not dug in → move to `auxTarget` (+0x10) then re-trace as a continuation; already dug in → issue Rest(5) instead, clear dug-in via `FUN_004816f0` (order-status bit setter, `state`-owned) |
-| `5`, `0x47`, `0x48` | Rest / move-continuation sync | a lightweight shared arm: select-and-sync the unit (`ai_DrlSelectAndSyncUnit`) and return — does **not** reach the move/attack tail. `0x47`/`0x48` are also self-assigned here: the executor rewrites an order's own action to 0x47 mid-flight when the unit's `unk_0x9c+0x10` field reads 2 ("dug-in status" gate), and the move tail below re-issues itself as 0x48 for a next step — the ai_TraceOrder *phase* code and this *action* code genuinely collide at runtime for these two values, not just as a naming coincidence |
+| `4` | Dig-In | branches on `unit.dugInFlags`: not dug in → `004758a0` sends the funnel a 0x4a (select, `477390..4773a5`), then the funnel's case 4 chain runs (`475cd4..475d27`); nothing moves; already dug in → issue Rest(5) instead; `FUN_004816f0` sets a flag at `+0xd4+0x18` and does not clear dug in (corrected Stage 54). The funnel's case 4 chain and the port (`AiTurnDriver::issueDigInOrder`) are under "Case 4 (Dig In)" below |
+| `5`, `0x47`, `0x48` | Rest / move-continuation sync | a lightweight shared arm: select-and-sync the unit (`ai_DrlSelectAndSyncUnit`) and return — does **not** reach the move/attack tail. `0x47`/`0x48` are also self-assigned here: the executor rewrites an order's own action to 0x47 when the unit's outcome code `+0xac` reads 2, routed (`475c36`; Ghidra's `unk_0x9c+0x10`, earlier misread as a dug-in status; see "Order 0x47: a routed unit's Rally" below), and 0x48 is queued by the redirect handlers (`00438780`, `00438aa0`, `00439780`: `param_1[1] = 0x48`); the funnel's case 0x48 is a formation change (`4772ca..`: `0045d9c0` → `0044c200`), dropped by the executor for types with Form Change 0 (`475d62`) (corrected by the Stage 54 audit) — the ai_TraceOrder *phase* code and this *action* code genuinely collide at runtime for these two values, not just as a naming coincidence |
 | `6`, `7` | **planner-intent codes — redirected before the switch, DEAD in-switch** | `ai_DrlExecuteOrder`'s own body opens with an *unconditional* gate, BEFORE the switch (00475b00, action∈{6,7,9,10} → `ai_DrlRedirectOrder()`, return): every order queued with action 6 or 7 is intercepted there and never reaches the switch's own case 6/7 arm. See "6/7/9/10: the real handler" below |
 | `9`, `10` | **planner-intent codes, gate-only** | same unconditional top-of-function gate as 6/7 — caught before the switch, which doesn't even declare cases for these two. `9` is confirmed queued by the planner (newai.c sub-handlers, several sites — see below); `10` was not found queued at any directly-readable call site this pass (bounded check, see below) |
 | `8` | **executor: deliberate no-op; LIVE handler is the funnel, not the executor** | `ai_DrlExecuteOrder`'s switch has no case for 8 (falls to `default: return;`) — but `ai_DrlProcessOrderMessage`'s own switch has a real `case 0x8` (00476e60.c:359-389): calls `ai_DrlSelfRepositionUnit` (0x435700) — a SELF-DIRECTED heuristic that takes only the unit number and computes its own destination (it never reads this order's own `targetHex` field at all) — and if the result isn't the "no candidate" sentinel (99999 / `0x1869f`), builds and submits a real move command to that self-chosen hex (`input_BuildMoveCommand`→`input_SubmitCommand`). Queued exclusively by the funnel's own case-6/7 follow-up insert (`0x477473`, fix-round pin — the record this creates is a self-contained "reposition" order, never round-tripped through `ai_DrlExecuteOrder`'s switch at all since nothing there handles it) |
@@ -169,7 +169,7 @@ function's own tail (`return 99999;`) against
 deferred interiors from this micro-round, not just one:** this function's
 own destination-scoring rules (above), `ai_DrlProcessOrderMessage`'s case
 5 (Rest arm — `FUN_004bb500`'s eligibility gate and `FUN_0044c330`'s
-command-record builder, both unread, see the Rest bullet below), and
+command-record builder, both read in Stage 54, see the Rest bullet below), and
 `ai_DrlRedirectOrder`'s unit-type-keyed sub-handler tree for actions 6/7/9/10
 (see "6/7/9/10: the real handler" below) — all three are unit-type-keyed
 DECISION logic this pass deliberately left opaque.
@@ -301,7 +301,17 @@ becomes a submitted game command:
   (`g_AiCurrentOrderNum+1 < g_AiNumOrders`), inserts a housekeeping order via
   `ai_DrlAppendOrder`; **otherwise this is where the AI half ends** — see
   Pacing.
-- **Formation/select-only (case 4, 0x46/0x47, 0x48, 0x4a):** thin
+- **Case 4 (Dig In), corrected Stage 54 from raw bytes 476f01..477161:** select and sync, then the
+  first that passes: `004bb9d0` (the Dig In button's pre-check) → the 'D' command, tier `0x411`
+  (Full), works flag 0 (`0044c2c0` pushes: unit, tier, flag, 1; 476f22..476f44); else `004bbf30`
+  (Engineer works) → the 'D' command with flag 1 (dead in practice: `004bb9d0` already returned
+  `004bbf30` for class 2); else, if the type can change formation (UNITTYPE `+0x4c`) and a copy of
+  the unit with its formation flipped can dig in at this hex (`00414c40` `+0x20`) and `0045d9c0`
+  passes → the formation change (`0044c200`); else `004bb500` → Rest at `0x411`. The executor
+  (`00475b00` case 4) sends a dug-in unit's action-4 order to Rest (action 5) before the funnel.
+  Port: `AiTurnDriver::issueDigInOrder` (Stage 54), for action-4 orders and the move tail's Dig In
+  fallback (`0x477574`); the Engineer step is #87's; the gates are `checkDigIn`/`checkRest` (#272).
+- **Formation/select-only (0x46/0x47, 0x48, 0x4a):** thin
   select-and-sync or formation-toggle paths, no combat/move submission.
 - **Default:** `'Got unknown ai order of (%d)'`.
 
@@ -320,6 +330,20 @@ double-click "auto-move to this hex" convenience feature) and can be left
 opaque for the port — no separate AI pathfinding formula needs porting; AI
 moves reuse the human movement-range/path system exactly.
 
+### Order 0x47: a routed unit's Rally (Stage 54, #116)
+
+Pins: `re/export/stage54-evidence/pins-s54-ai.md`. Every AI order for a unit routed when the order is
+dispatched (`+0xac == 2`) becomes 0x47, except the 0x49 terminator: `ai_DrlExecuteOrder` at `475c36` and
+`ai_DrlRedirectOrder` at `436274`, the two gates ahead of every move, attack, rest and dig-in (all 15
+callers of `00476e60` closed in the pins). The turn loop `00475740` calls the executor (`47577f`), then
+the funnel through `00476e50` (`47578d`) with the same record. The funnel's case 0x47 selects the unit and
+calls `0047b6f0(row 3 | 7, zone 0x35d | 0x35e)`, which in a battle goes to `input_HandleUnitActionClick`
+`00417d20`. For a routed unit that is the manual Rally (orders.md §1a). The AI answers the Rally question
+0x70 in `00477660` (`477799..4777cd`): Yes when `g_SideMoralePool[0] >> 2 > cost` (`[0x4fd4cc]`). The
+side test at `4777ab` is dead (`sar` resets the flags), so the Confederate pool is used for either side.
+Port (Stage 54, ruled): `AiTurnDriver::dispatchOrder` selects a routed unit and stops; the computer's
+Rally is not ported (#302).
+
 ### Follow-up semantics: `g_AiOrderResult`
 
 The sole writer, `FUN_00477660` (drlai.c), stores its input code verbatim
@@ -330,7 +354,7 @@ constants). Pinned this pass:
 |---|---|---|
 | `0x71` | RETRY | non-Drl dig-in (action 4) only: re-trace as 0x48 then re-issue action 4 again |
 | `0x72` | NEXT | target hex rejected: `ai_DrlFindAdjacentFreeHex`/`FUN_004c37e0` finds an adjacent alternate; re-issue as Attack(3) there |
-| `0x75` | ABORT-and-relocate | unit judged "too weak" at its current hex (leaked string `'Ai unit (%d) in hexnum (%d) is too w...'`); `ai_DrlFindFallbackHex`/`FUN_004c3570` rings outward (1-2 hexes) for a free legal hex; re-issue as Attack(3) there |
+| `0x75` | ABORT-and-relocate | unit judged "too weak" at its current hex (leaked string `'Ai unit (%d) in hexnum (%d) is too w...'`); `ai_DrlFindFallbackHex`/`FUN_004c3570` rings outward (1-2 hexes) for a free legal hex; re-issue as Attack(3) there. **Dead in the DRL engine (Stage 54):** no `00483e50` call passes 0x75, and `00477660` is reached only from `00483e50` (`4841e7`), so `g_AiOrderResult` never reads 0x75 (`re/export/stage54-evidence/pins-s54-ai.md` P1) |
 
 ## Half-turn pacing (Stage 7 Task 11)
 
@@ -873,22 +897,14 @@ harmlessly `99999` anyway.
 
 ### Case-5 (Rest) interiors — opened this pass, closing Task 11's item (c)
 
-- **`FUN_004bb500` (eligibility gate, PC_BBAR1.C — ui.tsv, not this
-  lane's module, cross-referenced here).** Rejects (returns 0) if a
-  selection-state precheck `FUN_004bb690` fails, if a global mode flag
-  `DAT_004ffa08` is set, or if the unit's own dug-in-status field
-  (`unk_0x9c+0x10`, the SAME field the executor's action-4/Dig-In gate
-  already reads — Task 11's Executor-arms table) reads `2` (already dug
-  in — can't Rest while dug in). Otherwise computes
-  `state_BuildTerrainEffects` at the unit's *placement* hex (not current
-  hex) and rejects — with an audio cue (`audio_PlaySfx(0x41b,1)`, only
-  when not in AI auto-play) plus a `FUN_00483e50` message — if the
-  result's `+0x24` field is zero, if `unk_0x9c+4` is zero, or if a
-  unit-type-table lookup keyed off `unk_0x4+0x5c` doesn't match
-  `unk_0x9c+4`. Reads as a multi-condition "can this unit resupply/rest
-  here" gate (terrain eligibility + a per-unit-type resource/depot-type
-  match); `unk_0x9c+4`/`unk_0x4+0x5c`'s exact semantics not traced beyond
-  this.
+- **`FUN_004bb500` (eligibility gate, PC_BBAR1.C; corrected Stage 54).** The Rest button's
+  pre-check. First its silent twin `004bb690` (same conditions, no notice) must pass; then, in
+  order: refused if the leader-reassign mode `DAT_004ffa08` is set, if the unit is routed (roster
+  `+0xac` == 2, written `unk_0xa4+8`), if the terrain record built by `state_BuildTerrainEffects`
+  for the unit's own hex (`+0x90`/`+0x94` are the col/row decode of `+0x8c`) has Rest (`+0x24`)
+  0 (notice 0x71), at MP 0 (0x66), or when MP differs from the type's full MP (UNITTYPE `+0x30`,
+  0x66). There is no dug-in test. The notices never show: the twin refuses first. Ported as
+  `rules::checkRest` (#272).
 - **`FUN_0044c330` (command builder, unitsel.c — av.tsv, cross-referenced
   here).** Builds a fixed 25-dword command record tagged `'R'` (0x52) at
   offset 0 — one of the already-known reseed-triggering command-queue
@@ -1019,9 +1035,10 @@ grind per the owner's ruling (approximate, no dig).
 
 1. Copies the 9-dword order record into a local buffer; reads the unit's
    type-class (`uVar1`, `g_UnitTypeTable[...+0x2c]`).
-2. Gate: if the unit's dug-in-status field (`unk_0x9c+0x10`) `==2`,
-   rewrites the order's action to `0x47` (self-sync, matches the executor's
-   known 0x47/0x48 collision) and returns.
+2. Gate: if the unit is routed (`+0xac == 2`, `436274..43628b`; Ghidra's
+   `unk_0xa4+8`), rewrites the order's action to `0x47` and returns. The turn
+   loop then hands the record to the funnel, which makes it a Rally attempt
+   (see "Order 0x47: a routed unit's Rally").
 3. Gate: `ai_DrlIsUnitSelectable` (`00475930`) — if the unit isn't
    selectable, the action is forced to `1` (the confirmed no-op) and the
    function returns.

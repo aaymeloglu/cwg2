@@ -9544,8 +9544,8 @@ and their callees to depth 3: one hit, the defender read at `4639c1`). A routed 
 Frigate, Gunboat or Mortar Gunboat (Form Change 0, so the ranged ladder's formation rung does not hold it) can
 fire, and a Specialist can open a short attack once its stat7 clears rung 4. This is the original's behaviour,
 not a defect, so it is ported faithfully. This settles Q17's open item ("whether a unit with a non-zero
-`+0xac` can attack"). The AI is diverted at `475c36` (`ai_DrlExecuteOrder`: order → 0x47 for `+0xac` 2); its
-other entry points into `00476e60` were not closed.
+`+0xac` can attack"). The AI is diverted at `475c36` (`ai_DrlExecuteOrder`: order → 0x47 for `+0xac` 2); Stage 54 closed
+its other entry points into `00476e60` (ai.md "Order 0x47: a routed unit's Rally").
 
 **Seed** (bytes): `00495ea0` `49600a..49602a`: `[0x519e38]` ← `[0x6027a8]` (A0), `[0x519e48]` ← A0 `+0xac`.
 

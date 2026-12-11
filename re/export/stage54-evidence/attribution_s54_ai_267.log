@@ -1,0 +1,35 @@
+34 of 34 runs differ
+62_EAST_0 first differing battle 1: first TIE at AI toward t1 s0 2019 -> 2313: TIE to=2313 band=0..-1 tie=2019 d=1 old=2314 new=2213 (365 TIE calls up to battle 1); new run's first TIE the same
+62_EAST_1 first differing battle 1: first TIE at AI toward t1 s0 2019 -> 2313: TIE to=2313 band=0..-1 tie=2019 d=1 old=2314 new=2213 (365 TIE calls up to battle 1); new run's first TIE the same
+63_TENN_0 first differing battle 1: first TIE at AI relocate t1 s1 u25 1621 -> 1626: TIE to=1621 band=1..2 tie=1626 d=1 old=1522 new=1622 (2224 TIE calls up to battle 1); new run's first TIE the same
+63_TENN_1 first differing battle 1: first TIE at AI relocate t1 s1 u25 1621 -> 1626: TIE to=1621 band=1..2 tie=1626 d=1 old=1522 new=1622 (2224 TIE calls up to battle 1); new run's first TIE the same
+ALL_WAR_0 first differing battle 1: first TIE at AI relocate t1 s1 u6 7722 -> 7341: TIE to=7722 band=1..2 tie=7341 d=1 old=7721 new=7622 (287 TIE calls up to battle 1); new run's first TIE the same
+ALL_WAR_1 first differing battle 1: first TIE at AI relocate t1 s1 u6 7722 -> 7341: TIE to=7722 band=1..2 tie=7341 d=1 old=7721 new=7622 (287 TIE calls up to battle 1); new run's first TIE the same
+ALLEAST_0 first differing battle 1: first TIE at AI relocate t1 s1 u6 7722 -> 7341: TIE to=7722 band=1..2 tie=7341 d=1 old=7721 new=7622 (287 TIE calls up to battle 1); new run's first TIE the same
+ALLEAST_1 first differing battle 1: first TIE at AI relocate t1 s1 u6 7722 -> 7341: TIE to=7722 band=1..2 tie=7341 d=1 old=7721 new=7622 (287 TIE calls up to battle 1); new run's first TIE the same
+ALLWEST_0 first differing battle 1: first TIE at AI relocate t1 s0 u1 2270 -> 2758: TIE to=2270 band=1..2 tie=2758 d=1 old=2371 new=2370 (803 TIE calls up to battle 1); new run's first TIE the same
+ALLWEST_1 first differing battle 1: first TIE at AI relocate t1 s0 u1 2270 -> 2758: TIE to=2270 band=1..2 tie=2758 d=1 old=2371 new=2370 (803 TIE calls up to battle 1); new run's first TIE the same
+ATLANTA_0 first differing battle 1: first TIE at AI relocate t1 s1 u12 410 -> 1112: TIE to=410 band=1..2 tie=1112 d=1 old=409 new=510 (1305 TIE calls up to battle 1); new run's first TIE the same
+ATLANTA_1 first differing battle 1: first TIE at AI relocate t1 s1 u12 410 -> 1112: TIE to=410 band=1..2 tie=1112 d=1 old=409 new=510 (1305 TIE calls up to battle 1); new run's first TIE the same
+BIGEAST_0 first differing battle 1: first TIE at AI relocate t1 s1 u0 5623 -> 4126: TIE to=5623 band=1..2 tie=4126 d=1 old=5622 new=5523 (622 TIE calls up to battle 1); new run's first TIE the same
+BIGEAST_1 first differing battle 1: first TIE at AI relocate t1 s1 u0 5623 -> 4126: TIE to=5623 band=1..2 tie=4126 d=1 old=5622 new=5523 (622 TIE calls up to battle 1); new run's first TIE the same
+BIGWAR_0 first differing battle 1: first TIE at AI relocate t1 s1 u0 5623 -> 4126: TIE to=5623 band=1..2 tie=4126 d=1 old=5622 new=5523 (622 TIE calls up to battle 1); new run's first TIE the same
+BIGWAR_1 first differing battle 1: first TIE at AI relocate t1 s1 u0 5623 -> 4126: TIE to=5623 band=1..2 tie=4126 d=1 old=5622 new=5523 (622 TIE calls up to battle 1); new run's first TIE the same
+BIGWEST_0 first differing battle 1: first TIE at AI relocate t1 s0 u2 3169 -> 3158: TIE to=3169 band=1..2 tie=3158 d=1 old=3268 new=3068 (2025 TIE calls up to battle 1); new run's first TIE the same
+BIGWEST_1 first differing battle 1: first TIE at AI relocate t1 s0 u2 3169 -> 3158: TIE to=3169 band=1..2 tie=3158 d=1 old=3268 new=3068 (2025 TIE calls up to battle 1); new run's first TIE the same
+BULLRUN_0 first differing battle 1: first TIE at AI relocate t1 s1 u6 7722 -> 7341: TIE to=7722 band=1..2 tie=7341 d=1 old=7721 new=7622 (287 TIE calls up to battle 1); new run's first TIE the same
+BULLRUN_1 first differing battle 1: first TIE at AI relocate t1 s1 u6 7722 -> 7341: TIE to=7722 band=1..2 tie=7341 d=1 old=7721 new=7622 (287 TIE calls up to battle 1); new run's first TIE the same
+LEES1ST_0 first differing battle 1: first TIE at AI relocate t1 s1 u0 3717 -> 2318: TIE to=3717 band=1..2 tie=2318 d=1 old=3816 new=3616 (2168 TIE calls up to battle 1); new run's first TIE the same
+LEES1ST_1 first differing battle 1: first TIE at AI relocate t1 s1 u0 3717 -> 2318: TIE to=3717 band=1..2 tie=2318 d=1 old=3816 new=3616 (2168 TIE calls up to battle 1); new run's first TIE the same
+LEES2ND_0 first differing battle 1: first TIE at AI relocate t1 s1 u0 4714 -> 4720: TIE to=4714 band=1..2 tie=4720 d=1 old=4713 new=4614 (1077 TIE calls up to battle 1); new run's first TIE the same
+LEES2ND_1 first differing battle 1: first TIE at AI relocate t1 s1 u0 4714 -> 4720: TIE to=4714 band=1..2 tie=4720 d=1 old=4713 new=4614 (1077 TIE calls up to battle 1); new run's first TIE the same
+PENINSU_0 first differing battle 1: first TIE at AI relocate t1 s1 u14 2006 -> 910: TIE to=2006 band=1..2 tie=910 d=1 old=2107 new=1906 (457 TIE calls up to battle 1); new run's first TIE the same
+PENINSU_1 first differing battle 1: first TIE at AI relocate t1 s1 u14 2006 -> 910: TIE to=2006 band=1..2 tie=910 d=1 old=2107 new=1906 (457 TIE calls up to battle 1); new run's first TIE the same
+SHILOH_0 first differing battle 1: first TIE at AI relocate t1 s0 u1 2270 -> 2758: TIE to=2270 band=1..2 tie=2758 d=1 old=2371 new=2370 (803 TIE calls up to battle 1); new run's first TIE the same
+SHILOH_1 first differing battle 1: first TIE at AI relocate t1 s0 u1 2270 -> 2758: TIE to=2270 band=1..2 tie=2758 d=1 old=2371 new=2370 (803 TIE calls up to battle 1); new run's first TIE the same
+VALLEY_0 first differing battle 1: first TIE at AI toward t1 s0 2019 -> 2313: TIE to=2313 band=0..-1 tie=2019 d=1 old=2314 new=2213 (365 TIE calls up to battle 1); new run's first TIE the same
+VALLEY_1 first differing battle 1: first TIE at AI toward t1 s0 2019 -> 2313: TIE to=2313 band=0..-1 tie=2019 d=1 old=2314 new=2213 (365 TIE calls up to battle 1); new run's first TIE the same
+VICKS_0 first differing battle 2: first TIE at AI toward t1 s1 243 -> 862: TIE to=862 band=0..-1 tie=243 d=21 old=344 new=244 (18 TIE calls up to battle 2); new run's first TIE the same
+VICKS_1 first differing battle 2: first TIE at AI toward t1 s1 243 -> 862: TIE to=862 band=0..-1 tie=243 d=21 old=344 new=244 (18 TIE calls up to battle 2); new run's first TIE the same
+WILDERN_0 first differing battle 1: first TIE at AI relocate t1 s0 u20 514 -> 1114: TIE to=514 band=1..2 tie=1114 d=1 old=513 new=614 (1814 TIE calls up to battle 1); new run's first TIE the same
+WILDERN_1 first differing battle 1: first TIE at AI relocate t1 s0 u20 514 -> 1114: TIE to=514 band=1..2 tie=1114 d=1 old=513 new=614 (1814 TIE calls up to battle 1); new run's first TIE the same

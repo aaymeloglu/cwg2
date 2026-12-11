@@ -396,13 +396,14 @@ public:
     // a move; recomputes moveRange_ (orders.md §3b: formation shifts the
     // terrain-cost table) and the undo button's enabled state.
     OrderResult issueFormationToggle();
-    // The Formation and Dig In buttons' pre-checks (004bad20 runs 0045d9c0 / 004bb9d0 before the button's
-    // feedback, 00485090): the same-side selection, then the order's own gates (rules checkFormationToggle /
-    // checkDigIn). Nothing changes. The original's refusal is silent with no text: each pre-check first
-    // calls a silent twin (004bb8b0 at 4bb9d9, 0045db30 at 45d9d8), so its own 0x66 / 0x71 notices never
-    // fire. The port still shows its hint here (#272, #274).
+    // The ButtonBar1 pre-checks (004bad20 runs 0045d9c0 / 004bb9d0 / 004bb500 before the button's
+    // feedback, 00485090): the same-side selection, then the order's own gates (rules
+    // checkFormationToggle / checkDigIn / checkRest). Nothing changes. The refusal is silent with no
+    // text: each pre-check first calls a silent twin (0045db30 at 45d9d8, 004bb8b0 at 4bb9d9, 004bb690
+    // at 4bb506), so its own 0x66 / 0x71 notices never fire (#272). The button is drawn greyed (#274).
     OrderResult checkFormationToggle();
     OrderResult checkDigIn();
+    OrderResult checkRest();
     // The selected unit when it belongs to the side playing the half (the orders' common gate).
     std::optional<int> ownSideSelection() const;
 
@@ -419,14 +420,12 @@ public:
     // BattleScreen issues the Skip once that is over (settleAutoSelect).
     std::optional<int> pendingAutoSkip() const { return pendingAutoSkip_; }
     void clearPendingAutoSkip() { pendingAutoSkip_.reset(); }
-    // Dig-in (button index BattleHud::kDigInButtonIndex): immediate, no
-    // modal (gameplay.md §4: no ladder shown for dig-in, unlike rest) --
-    // CLEARS undo_ on success (orders.h's own citation), recomputes
-    // moveRange_ (MP just zeroed).
-    OrderResult issueDigIn();
+    // Dig In at `tier` (the 'D' command, 0044cda0): rules::applyDigIn, which CLEARS undo_ on success,
+    // then the voice and the order's tail. The Dig In button picks the tier (BattleScreen::orderWithResupply);
+    // the AI passes kFull.
+    OrderResult issueDigIn(SupplyTier tier);
 
-    // Rest ('R' hotkey, button index BattleHud::kRestButtonIndex): the
-    // PREVIEW half of the rest order -- validates a same-side selection and
+    // The resupply ladder's inputs for the Rest and Dig In buttons: validates a same-side selection and
     // computes the supply-pool/ladder inputs the resupply modal needs.
     // nullopt if no own-side unit is selected (no modal should open).
     // Deliberately does NOT build the ResupplyModal itself: that widget

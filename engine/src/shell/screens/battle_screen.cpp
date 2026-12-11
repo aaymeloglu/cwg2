@@ -760,12 +760,12 @@ void BattleScreen::pressButtonBar1(int index) {
         // 0x355: class 2 runs 004bbf30 and flashes 5812da (4baed9), the others 004bb9d0 and 58300b.
         if (!input_.checkDigIn().ok) return;
         const BattleUnit& unit = model_.state.units[size_t(*input_.ownSideSelection())];
-        startButtonPress(index, [this](AppContext&) { input_.issueDigIn(); }, unitClassOf(unit, unitTypes_) == 2);
+        startButtonPress(index, [this](AppContext&) { orderWithResupply(PendingResupply::kDigIn); },
+                         unitClassOf(unit, unitTypes_) == 2);
     } else if (index == BattleHud::kRestButtonIndex) {
-        // 0x356 (004bb500): the port's Rest asks its legality at the modal's confirm (applyRest), so
-        // the selection is the whole gate here.
-        if (!input_.prepareRestModal()) return;
-        startButtonPress(index, [this](AppContext&) { openRestModal(); });
+        // 0x356 (004bb500).
+        if (!input_.checkRest().ok) return;
+        startButtonPress(index, [this](AppContext&) { orderWithResupply(PendingResupply::kRest); });
     } else if (index == BattleHud::kFormationButtonIndex) {
         // 0x357 (0045d9c0). 00485090 skips the sound for this zone alone (485108); the order's own
         // FormationChange voice follows.
@@ -943,6 +943,20 @@ void BattleScreen::dispatchMenuCommand(AppContext& ctx, int command) {
             if (panelClicksRefused() || anyModalOpen() || !model_.selectedUnit) break;
             if (const BattleUnit& u = model_.state.units[size_t(*model_.selectedUnit)]; BattleState::occupiesBoard(u))
                 centerCameraOnHex(u.hexId);
+            break;
+        case menu_cmd::kDigIn:
+        case menu_cmd::kRestAndResupply:
+        case menu_cmd::kChangeFormation:
+            // 0x9c97 / 0x9c98 / 0x9c99 (004d03b0:413-438): 004869b0 and a selection, then the zone posted to
+            // ButtonBar1 (DAT_004feca0 = 0x355 / 0x356 / 0x357, WM_LBUTTONDOWN), so the item is its button:
+            // the same pre-check, feedback and order. The ladder's own message loop (004bc7c0) lets no
+            // menu command through, hence anyModalOpen. DEVIATION (#252): 004869b0(1) (4d0f26) refuses only side
+            // 1's computer half in single-player; the port refuses every computer half, as for ButtonBar1's
+            // own clicks (deviation 30).
+            if (aiControlsCurrentSide() || anyModalOpen()) break;
+            pressButtonBar1(command == menu_cmd::kDigIn             ? BattleHud::kDigInButtonIndex
+                            : command == menu_cmd::kRestAndResupply ? BattleHud::kRestButtonIndex
+                                                                    : BattleHud::kFormationButtonIndex);
             break;
         default:
             // Not wired: nothing to do (MenuBar shouldn't have dispatched it).
@@ -1788,24 +1802,8 @@ void BattleScreen::onResupplyModalDismissed(AppContext& ctx) {
     const PendingResupply pending = pendingResupply_;
     closeModal();
     pendingResupply_ = PendingResupply::kNone;
-    if (confirmed && pending == PendingResupply::kRest && model_.selectedUnit) {
-        const int unitIdx = *model_.selectedUnit;
-        // Task 15 stat buff, Stage 9 Task 11: the real turn-schedule day-phase
-        // boost (the full 0/4/2 reading) AND the real Prefs::difficulty
-        // (BattleScreenInput::statRollInputsForRules).
-        const OrderResult r =
-            applyRest(model_.state, unitIdx, unitTypes_, model_.set.map, tileInfo_, terrFx_,
-                     transFx_, weapons_, tier, input_.statRollInputsForRules(), &undo_);
-        if (!r.ok) {
-            input_.rejectHint(r.reason, "");
-        } else {
-            hud_.setUndoEnabled(!undo_.empty());  // applyRest CLEARS undo_ on success
-            input_.resetCharge(model_.state.currentSide);  // 0044cbf0:29 -> 004175e0 -> 0042af20
-            input_.recomputeMoveRange();           // MP just zeroed
-            // input_ApplyRestCommand (0044cbf0, av.md): Action 6=Rest.
-            input_.playUnitVoice(unitIdx, SoundFxAction::kRest);
-            input_.closeOrder(unitIdx);  // 0044cbf0's tail
-        }
+    if (confirmed && (pending == PendingResupply::kRest || pending == PendingResupply::kDigIn)) {
+        applyResupplyOrder(pending, tier);
     } else if (confirmed && pending == PendingResupply::kBulk) {
         // Stage 8 W3 fix round (quality review CRITICAL catch): this used to
         // call endTurnBulkResupply directly, bypassing devApplyBulkResupply's
@@ -1819,15 +1817,50 @@ void BattleScreen::onResupplyModalDismissed(AppContext& ctx) {
         devApplyBulkResupply(ctx, tier);
         finishEndTurn(ctx);
     }
-    // Escape-cancelled: no order applied (rest) / no turn advance (bulk) --
-    // the player genuinely backed out of the action.
+    // Escape-cancelled: no order applied (rest, dig in) / no turn advance (bulk). The original's ladder
+    // (004bc930) has no cancel; the port's Escape is its own.
 }
 
-void BattleScreen::openRestModal() {
+void BattleScreen::orderWithResupply(PendingResupply order) {
+    const std::optional<int> unitIdx = input_.ownSideSelection();
+    if (!unitIdx) return;
+    const BattleUnit& unit = model_.state.units[size_t(*unitIdx)];
+    const bool engineerWorks = order == PendingResupply::kDigIn && unitClassOf(unit, unitTypes_) == 2;
+    if (!engineerWorks && resupplyLadderAsked(unit, weaponSupplyInfo(unit, weapons_)))
+        openUnitResupplyModal(order);
+    else
+        applyResupplyOrder(order, SupplyTier::kNo);
+}
+
+void BattleScreen::applyResupplyOrder(PendingResupply order, SupplyTier tier) {
+    if (order == PendingResupply::kDigIn) {
+        input_.issueDigIn(tier);
+        return;
+    }
+    if (!model_.selectedUnit) return;
+    const int unitIdx = *model_.selectedUnit;
+    // Task 15 stat buff, Stage 9 Task 11: the real turn-schedule day-phase
+    // boost (the full 0/4/2 reading) AND the real Prefs::difficulty
+    // (BattleScreenInput::statRollInputsForRules).
+    const OrderResult r = applyRest(model_.state, unitIdx, unitTypes_, model_.set.map, tileInfo_, terrFx_, transFx_,
+                                    weapons_, tier, input_.statRollInputsForRules(), &undo_);
+    if (!r.ok) {
+        input_.rejectHint(r.reason, "");  // only an unaffordable tier reaches here: the button pre-checked
+        return;
+    }
+    hud_.setUndoEnabled(!undo_.empty());           // applyRest CLEARS undo_ on success
+    input_.resetCharge(model_.state.currentSide);  // 0044cbf0:29 -> 004175e0 -> 0042af20
+    input_.recomputeMoveRange();                   // MP just zeroed
+    // input_ApplyRestCommand (0044cbf0, av.md): Action 6=Rest.
+    input_.playUnitVoice(unitIdx, SoundFxAction::kRest);
+    input_.closeOrder(unitIdx);  // 0044cbf0's tail
+}
+
+void BattleScreen::openUnitResupplyModal(PendingResupply order) {
     const std::optional<BattleScreenInput::RestModalRequest> req = input_.prepareRestModal();
     if (!req) return;
 
-    pendingResupply_ = PendingResupply::kRest;
+    pendingResupply_ = order;
     openResupplyModal(
         std::make_unique<ResupplyModal>(req->poolAvailable, "Enter amount to resupply:", req->ladder));
 }
@@ -2099,7 +2132,9 @@ void BattleScreen::enter(AppContext& ctx) {
                     menu_cmd::kSaveGame, menu_cmd::kSaveAs, menu_cmd::kLoadGame,
                     // Stage 45: never greyed in the original (U4); the handlers carry the gates.
                     menu_cmd::kSelectNextUnit, menu_cmd::kSelectPreviousUnit, menu_cmd::kSkipUnit,
-                    menu_cmd::kCenterOnUnit})
+                    menu_cmd::kCenterOnUnit,
+                    // #273: likewise never greyed (only 004d03b0 names 0x9c97-0x9c99).
+                    menu_cmd::kDigIn, menu_cmd::kRestAndResupply, menu_cmd::kChangeFormation})
         menuBar_.setEnabled(cmd, true);
     // 0041f880: EnableMenuItem(0x9cd9, g_IsCampaignGame == 0) greys Hospital Report outside a campaign.
     menuBar_.setEnabled(menu_cmd::kHospitalReport, ctx.campaign.has_value());
@@ -2382,8 +2417,8 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
     // TextChar does anything here).
     if (e.type == UiEvent::TextChar) {
         // Accelerator table 107 (U2), unmodified keys: Next is `=`, N and numpad plus; Previous is `-`, P
-        // and numpad minus; Skip is S and Centre is C. The numpad keys arrive as the characters `+` and
-        // `-`. Each is its menu command, gates included.
+        // and numpad minus; Skip is S and Centre is C; Dig In D, Rest R, Change Formation F (#273). The
+        // numpad keys arrive as the characters `+` and `-`. Each is its menu command, gates included.
         switch (e.ch) {
             case '=': case '+': case 'n': case 'N':
                 dispatchMenuCommand(ctx, menu_cmd::kSelectNextUnit);
@@ -2397,18 +2432,17 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
             case 'c': case 'C':
                 dispatchMenuCommand(ctx, menu_cmd::kCenterOnUnit);
                 return;
+            case 'd': case 'D':
+                dispatchMenuCommand(ctx, menu_cmd::kDigIn);
+                return;
+            case 'r': case 'R':
+                dispatchMenuCommand(ctx, menu_cmd::kRestAndResupply);
+                return;
+            case 'f': case 'F':
+                dispatchMenuCommand(ctx, menu_cmd::kChangeFormation);
+                return;
             default:
                 break;
-        }
-        if (!aiControlsCurrentSide()) {
-            if (e.ch == 'f' || e.ch == 'F') {
-                pressButtonBar1(BattleHud::kFormationButtonIndex);
-                return;
-            }
-            if (e.ch == 'r' || e.ch == 'R') {
-                pressButtonBar1(BattleHud::kRestButtonIndex);
-                return;
-            }
         }
         return;
     }
