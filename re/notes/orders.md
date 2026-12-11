@@ -1242,6 +1242,11 @@ this is the unit-flavored sample player, distinct from the plain
 `audio_PlaySfx(0x41b,1)` rejection sound `state_ApplyFormationChange` itself
 plays on any of its three rejection branches below).
 
+- **Pre-check** (`0045d9c0`, asked by the Formation button, 'F' and menu 0x9c99): it calls its silent
+  twin `0045db30` first (45d9d8), which returns 0 for the leader-reassign mode (`DAT_004ffa08`), a routed
+  unit (`+0xac == 2`), the type's `+0x4c` 0, a terrain Form below 1, MP 0, or MP short of the Form cost.
+  ButtonBar1's repaint asks the same twin for the button's icon (4bb485). The port's `checkFormationToggle`
+  has every test but the leader-reassign one (routed added in Stage 56, #306).
 - **Capability gate**: unit-type column `+0x4c` ("can change formation")
   must be nonzero, else a rejection modal (no MP spent).
 - **MP cost**: `state_BuildTerrainEffects`'s own `+0x14` field —

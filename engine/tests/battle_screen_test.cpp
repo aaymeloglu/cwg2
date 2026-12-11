@@ -3357,6 +3357,20 @@ TEST_CASE("#274 [RE 004bad20 0x503: 004bb8b0, 004bb690, 0045db30]: each paint pi
     CHECK_FALSE(paintedArt());
 }
 
+TEST_CASE("#274 [RE 004bad20 4bb3c3]: an Engineer (class 2) gets the Engineer's Dig In icon", "[stage56]") {
+    Harness h(kWeaponText, "ID\tGfx id#\tclass\tStack\t3Sizes?\tDescription\tForm Change\tMP\r\n"
+                           "9001\t1\t2\t1\t0\tEngineer\t1\t5\r\n"
+                           "9002\t1\t1\t1\t0\tCavalry\t1\t5\r\n");
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(s.model().selectedUnit == 0);
+    IndexedFramebuffer fb;
+    s.render(h.ctx, fb);
+    REQUIRE(s.hud().buttonBar1Art());
+    CHECK(s.hud().buttonBar1Art()->classTwoDigIn);
+}
+
 TEST_CASE("#272 [RE 004bad20 0x356, 004bb500]: Rest at full MP passes the pre-check and flashes", "[stage54]") {
     Harness h(kWeaponText, "ID\tGfx id#\tclass\tStack\t3Sizes?\tDescription\tForm Change\tMP\r\n"
                            "9001\t1\t4\t1\t0\tInfantry\t1\t5\r\n"

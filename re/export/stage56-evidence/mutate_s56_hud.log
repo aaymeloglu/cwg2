@@ -1,0 +1,17 @@
+== 2026-12-10 18:49 at 6ca8d4d: every mutant
+baseline [stage56]: 5 test cases pass
+formation-no-routed-refusal: killed by battle_screen_test.cpp, orders_test.cpp
+art-digin-always-on: killed by battle_screen_test.cpp
+art-rest-always-on: killed by battle_screen_test.cpp
+art-formation-always-on: killed by battle_screen_test.cpp
+art-never-class-two: killed by battle_screen_test.cpp
+art-always-class-two: killed by battle_screen_test.cpp
+art-not-pushed: killed by battle_screen_test.cpp
+wood-other-side: killed by battle_hud_test.cpp
+no-wood: killed by battle_hud_test.cpp
+digin-cut-inverted: killed by battle_hud_test.cpp
+engineer-cuts-ignored: killed by battle_hud_test.cpp
+rest-cut-inverted: killed by battle_hud_test.cpp
+formation-cut-inverted: killed by battle_hud_test.cpp
+undo-disabled-cut-missing: killed by battle_hud_test.cpp
+undo-disabled-cut-inverted: killed by battle_hud_test.cpp

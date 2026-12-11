@@ -243,8 +243,8 @@ callers:
   `0045d9c0`. A refusal is silent, with no flash and no text: each pre-check first calls a silent twin
   that returns 0 for the same conditions (`004bb9d0` -> `004bb8b0` at 4bb9d9, `004bb500` -> `004bb690`
   at 4bb506, `0045d9c0` -> `0045db30` at 45d9d8, `004bbf30` -> `004bbbc0`), so the pre-checks' own
-  0x66 / 0x71 notices (`00483e50`) and `0x41b` never run. The 0x503 repaint greys a button from the
-  same twins (#274). The menu ids
+  0x66 / 0x71 notices (`00483e50`) and `0x41b` never run. The 0x503 repaint picks each button's normal
+  or disabled cut from the same twins (battlefield.md "Button art", #274). The menu ids
   0x9c97/8/9 (accelerators D, R, F) post the zone here (004d03b0:413-438), so they flash too. The
   port asks the same pre-checks silently (rules `checkDigIn`/`checkRest`/`checkFormationToggle`, #272)
   and routes the three ids and keys to `pressButtonBar1` (#273).
