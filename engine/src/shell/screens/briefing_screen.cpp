@@ -172,7 +172,7 @@ constexpr uint8_t kArrowInk = 200;  // procedural scroll-arrow fill
 // hard break reproduces the oracle exactly (title -\n\n- body = one blank
 // line; a same-paragraph wrap point has a single '\n' = no blank line).
 // Each '\n'-delimited segment is then greedily word-wrapped to `maxW`
-// (parchment::drawParagraph's algorithm, generalized to emit every line
+// (greedy word wrapping, emitting every line
 // rather than truncating); an empty segment (back-to-back '\n's) emits one
 // blank output line, and leading paragraph-indent spaces are dropped by the
 // same whitespace-collapsing tokenizer that reproduces the oracle's flush-

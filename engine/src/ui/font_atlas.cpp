@@ -202,12 +202,14 @@ std::vector<std::string> wrapText(const FontAtlas& font, const std::string& text
 }
 
 std::vector<CenteredLine> wrapCentered(const FontAtlas& font, const std::string& text,
-                                       int maxWidth) {
+                                       int maxWidth, WrapMode mode) {
     std::vector<CenteredLine> lines;
     const size_t n = text.size();
     size_t pos = 0;
+    size_t drawStart = 0;
     while (pos < n) {
-        const size_t lineStart = pos;
+        // 004d63b0 checks for end of text before it skips hidden spaces.
+        if (mode == WrapMode::Count) pos = drawStart;
         int runWidth = 0;             // iVar7: width since the last breakpoint
         int lineWidth = 0;            // local_1c: width of the whole line so far
         int committedWidth = 0;       // local_18: the centering-width snapshot
@@ -256,10 +258,13 @@ std::vector<CenteredLine> wrapCentered(const FontAtlas& font, const std::string&
             textEnd = nextStart = n;
         }
 
-        lines.push_back({text.substr(lineStart, textEnd - lineStart), committedWidth});
-        pos = nextStart;
+        // 004d5cb0/5ee0/6130 advance the draw pointer independently of the scan.
+        const size_t start = std::min(drawStart, textEnd);
+        lines.push_back({text.substr(start, textEnd - start), committedWidth});
+        pos = std::max(drawStart, nextStart);
+        drawStart = pos;
         if (skipLeadingSpaces)
-            while (pos < n && text[pos] == ' ') ++pos;
+            while (drawStart < n && text[drawStart] == ' ') ++drawStart;
     }
     return lines;
 }

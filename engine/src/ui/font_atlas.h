@@ -61,6 +61,7 @@ public:
     static FontAtlas carve(const IndexedImage& sheet, const CarveSpec& spec);
 
     int height() const { return cellHeight_; }
+    int lineAdvance() const { return lineAdvance_; }
     int spacing() const { return 0; }  // advance gap is baked into glyph widths
     int glyphWidth(unsigned char ch) const { return glyphs_[ch].width; }
 
@@ -144,6 +145,8 @@ struct CenteredLine {
     int width;
 };
 
+enum class WrapMode { Paint, Count };
+
 // Greedy word/hyphen wrap, RE-exact to FUN_004d5cb0's scan loop (the
 // nameplate title's word-wrap-and-center-draw routine; re/export/decomp/
 // 004d5cb0_FUN_004d5cb0.c) in its param_6==1 (center-align) mode, minus the
@@ -159,8 +162,8 @@ struct CenteredLine {
 // recorded breakpoint (local_14/local_18 in the decomp): that break
 // character (the space or hyphen itself) stays ON the line -- the decomp
 // snapshots width/cut *after* consuming it, not before -- and the run of
-// spaces starting the next line is dropped before that line's text/width are
-// measured.
+// spaces starting the next line is hidden. Painters still measure those spaces.
+// The scroll counter (004d63b0) discards them before measuring (#200).
 //
 // `width` is the decomp's own local_18 snapshot, taken at the moment a
 // breakpoint is recorded (or at end-of-string/'\n'). In the hard-cut branch
@@ -172,7 +175,8 @@ struct CenteredLine {
 //
 // An empty `text` yields zero lines (the decomp's own `if (*param_2 != 0)`
 // outer guard), unlike wrapText's always-at-least-one-line contract.
-std::vector<CenteredLine> wrapCentered(const FontAtlas& font, const std::string& text, int maxWidth);
+std::vector<CenteredLine> wrapCentered(const FontAtlas& font, const std::string& text, int maxWidth,
+                                       WrapMode mode = WrapMode::Paint);
 
 // The two general-purpose text fonts the menu shell uses, from FONTS.LBM
 // (g_FontSheetMain). Values + citations in re/notes/fonts.md.

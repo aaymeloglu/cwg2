@@ -1,8 +1,6 @@
 #include "shell/screens/select_common.h"
 
 #include <algorithm>
-#include <sstream>
-#include <vector>
 
 #include "render/blit.h"
 #include "render/palette.h"   // nearestIndex
@@ -45,42 +43,14 @@ InstructionLayout instructionLayout(int panelH, int fontHeight, int lineCount) {
     return {std::max(0, (panelH - block) / 2), pitch};
 }
 
-void drawParagraph(IndexedFramebuffer& fb, const FontAtlas& font,
-                   const Rect& panel, const std::string& text, uint8_t ink,
-                   int hInset) {
-    const int maxW = panel.w - 2 * hInset;
-    // Greedy word wrap. Splitting on any whitespace folds runs of spaces to one, which
-    // the original's 004d5cb0 painter does not: it keeps them (#293).
-    std::vector<std::string> lines;
-    std::istringstream iss(text);
-    std::string word, cur;
-    while (iss >> word) {
-        std::string cand = cur.empty() ? word : cur + " " + word;
-        if (cur.empty() || font.textWidth(cand) <= maxW) {
-            cur = std::move(cand);
-        } else {
-            lines.push_back(cur);
-            cur = word;
-        }
-    }
-    if (!cur.empty()) lines.push_back(cur);
-    if (lines.empty()) return;
-
-    // Drop lines past what the panel can hold; mark the truncation with an
-    // ellipsis on the last visible line (re-fit so it still fits the width).
-    const int fontH = font.height();
-    const int maxLines = std::max(1, panel.h / std::max(1, fontH));
-    if (static_cast<int>(lines.size()) > maxLines) {
-        lines.resize(maxLines);
-        lines.back() = fitWidth(font, lines.back() + " ...", maxW);
-    }
-
-    const InstructionLayout lay =
-        instructionLayout(panel.h, fontH, static_cast<int>(lines.size()));
-    int y = panel.y + lay.topInset;
-    for (const std::string& line : lines) {
-        font.drawText(fb, panel.x + hInset, y, line, ink);
-        y += lay.pitch;
+void drawDescription(IndexedFramebuffer& fb, const FontAtlas& font, const std::string& text) {
+    // 004d7d20 and 0045a460 inset the same rect by four, then call 004d5cb0.
+    constexpr Rect box{111, 274, 415, 63};
+    int y = box.y;
+    for (const auto& line : wrapCentered(font, text, box.w)) {
+        if (y + font.height() > box.y + box.h) break;
+        font.drawTextPreserve(fb, box.x, y, line.text, false);
+        y += font.lineAdvance();
     }
 }
 
