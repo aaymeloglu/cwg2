@@ -215,7 +215,7 @@ public:
     // .LDR field 11 -- see kLeaderPortraitCellW's citation in
     // ui/leader_portrait.h) and terrain.lbm/nterrain.lbm (the terrain
     // thumbnail -- see terrainThumbCell). Both terrain sheets load; the paint picks
-    // one by the turn schedule's night flag (nightNow). CLEADER/ULEADER have NO night
+    // one by the turn schedule's night flag (periodNow). CLEADER/ULEADER have NO night
     // siblings (checked the corpus -- no NCLEADER.LBM/NULEADER.LBM ship). Every sheet here
     // is best-effort like every other optional HUD asset (BattleScreen::
     // hudBackground_ precedent) -- a missing one means a flat-fill/frame-only
@@ -534,7 +534,7 @@ private:
     // own citation comments moved along unchanged). Called in this fixed
     // order from render(): bar background/button-strip/message text, then
     // both unit panels, then the floating minimap window.
-    void drawBottomBar(AppContext& ctx, IndexedFramebuffer& fb) const;
+    void drawBottomBar(AppContext& ctx, IndexedFramebuffer& fb, int period) const;
     void drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const BattleModel& model, int side,
                        bool night) const;
     // ui_DrawUnitStatBlockExpanded (0049c5e0) at stat sub-rect origin (sx, sy);
@@ -547,9 +547,9 @@ private:
     // FUN_0049ba10 at portrait rect origin (px, py).
     void drawLeaderBox(IndexedFramebuffer& fb, const FontAtlas& font, const LeaderBoxStats& box, int px,
                        int py) const;
-    // Turn-schedule night flag for the current turn (TurnController::isNight),
+    // Turn-schedule period for the current turn,
     // cached per turn because it re-reads TURNTIME.TXT.
-    bool nightNow(const AppContext& ctx, const BattleModel& model) const;
+    int periodNow(const AppContext& ctx, const BattleModel& model) const;
     void drawMinimap(AppContext& ctx, IndexedFramebuffer& fb, const BattleModel& model,
                      const Camera& cam) const;
 
@@ -577,8 +577,8 @@ private:
     IndexedImage weapSheet_;  // WEAPPART.LBM (figurines, type cards)
     bool weapSmlLoaded_ = false;
     IndexedImage weapSml_;  // WEAP_SML.LBM (expanded view's weapon pictures)
-    mutable int nightTurn_ = -1;     // see nightNow()
-    mutable bool nightValue_ = false;
+    mutable int periodTurn_ = -1;     // see periodNow()
+    mutable int periodValue_ = 0;
     const TileSet* tiles_ = nullptr;  // borrowed; see attachTileSet()
     const SpreadTable* unitTypes_ = nullptr;  // borrowed; see attachCombatTables()
     const SpreadTable* weapons_ = nullptr;    // borrowed; see attachCombatTables()

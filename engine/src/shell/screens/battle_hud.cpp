@@ -17,7 +17,7 @@
 #include "rules/fire_estimate.h"
 #include "rules/movement.h"  // terrainEffectSum
 #include "rules/orders.h"  // restDigInCap
-#include "rules/turn.h"
+#include "gamedata/turn_schedule.h"
 #include "shell/prefs.h"  // rulesDifficulty
 #include "shell/screens/select_common.h"
 #include "ui/font_atlas.h"
@@ -146,10 +146,10 @@ constexpr Rect kBB1Confed[3] = {{3, kButtonStripY, 37, kButtonStripH},
 constexpr Rect kBB2Confed[2] = {{114, kButtonStripY, 40, kButtonStripH},
                                 {154, kButtonStripY, 40, kButtonStripH}};
 constexpr Rect kMessage{194, kButtonStripY, 257, kButtonStripH};
-constexpr Rect kTurnConfed[4] = {{451, kButtonStripY, 48, kButtonStripH},
-                                 {499, kButtonStripY, 48, kButtonStripH},
-                                 {547, kButtonStripY, 48, kButtonStripH},
-                                 {595, kButtonStripY, 50, kButtonStripH}};
+constexpr Rect kTurnConfed[4] = {{451, kButtonStripY, 36, kButtonStripH},
+                                 {487, kButtonStripY, 36, 17},
+                                 {524, kButtonStripY, 36, 17},
+                                 {594, kButtonStripY, 36, 15}};
 
 // RESOLVED (Task 13 live-session round 2, capture-proven both sides:
 // 23/27-*.png Confederate, 24-*.png Union). ui_RegisterUiWindows'
@@ -158,20 +158,16 @@ constexpr Rect kTurnConfed[4] = {{451, kButtonStripY, 48, kButtonStripH},
 // TurnDisplay moves to x=3,w=0xbf=191; MessageBar stays at x=194 (only its
 // width nudges 257->256, noise -- kept at 257 both sides); ButtonBar1 moves
 // to x=450,w=111 (same width, same 3 buttons); ButtonBar2 moves to x=561,
-// w=80. This port's own sub-button spacing within the relocated TurnDisplay
-// group (below) is NOT shard-derived -- only its total x/w is -- so it
-// reuses the Confederate group's own per-button widths (48/48/48/50) shifted
-// to the new start x; a few px of hover-hint imprecision at the group's own
-// tail end is inert (no visible art there to mis-highlight).
+// w=80. TurnDisplay hit regions use 0043d060 phase 0x349 and inclusive bounds (0044e960).
 constexpr Rect kBB1Union[3] = {{450, kButtonStripY, 37, kButtonStripH},
                                {487, kButtonStripY, 37, kButtonStripH},
                                {524, kButtonStripY, 37, kButtonStripH}};
 constexpr Rect kBB2Union[2] = {{561, kButtonStripY, 40, kButtonStripH},
                                {601, kButtonStripY, 40, kButtonStripH}};
-constexpr Rect kTurnUnion[4] = {{3, kButtonStripY, 48, kButtonStripH},
-                                {51, kButtonStripY, 48, kButtonStripH},
-                                {99, kButtonStripY, 48, kButtonStripH},
-                                {147, kButtonStripY, 50, kButtonStripH}};
+constexpr Rect kTurnUnion[4] = {{3, kButtonStripY, 36, kButtonStripH},
+                                {39, kButtonStripY, 36, 17},
+                                {76, kButtonStripY, 36, 17},
+                                {146, kButtonStripY, 36, 15}};
 
 // battlefield.md's verbatim hint table; index 5 (the flag) has none.
 constexpr const char* kHints[BattleHud::kButtonCount] = {
@@ -303,10 +299,8 @@ constexpr int kLeftSlotX = 3;
 constexpr int kRightSlotX = 450;
 
 // The strip buttons' MOUSE01.LBM cuts (00453f70; pins-s50-hud.md, pins-s56-hud.md), 19 rows, colour 0 keyed
-// (none of the cuts below has a keyed pixel). `dx` places each over its button in the strip blocks above:
-// every normal cut is found byte-exact in SCRNPART's strip row at that block offset, top row
-// (re/export/stage50-evidence/hud_cut_match.py), and the original draws each button's cuts, normal, pressed or
-// disabled, at the same window point. Zoom (7) is cut but the port has no zoom.
+// (none of the cuts below has a keyed pixel). ButtonBar offsets use the strip block.
+// TurnDisplay offsets use its window origin (004c4bb0). Zoom remains unwired.
 struct StripCut {
     int srcX, srcY, w;
     bool turnGroup;  // TurnDisplay's block (kTurnGroupSrc), else the ButtonBar block (kBbGroupSrc)
@@ -321,9 +315,9 @@ constexpr std::array<std::optional<StripCut>, BattleHud::kButtonCount> kPressedC
     StripCut{0xcd, 0x52, 0x24, false, 113},  // 3 Tent 0x35a: 58300e (0048a110)
     StripCut{0xf1, 0x52, 0x24, false, 150},  // 4 Menu 0x359: 58373c (0048a110)
     std::nullopt,                            // 5 the flag: no button
-    StripCut{0xeb, 0x101, 0x22, true, 33},   // 6 Undo 0x380: 582110 (4c3fa1)
-    StripCut{0x10f, 0x101, 0x22, true, 70},  // 7 Zoom 0x37f: 5815c5 (4c3eb3)
-    StripCut{0x115, 0x52, 0x24, true, 155},  // 8 End Turn 0x367: 5811f1 (4c3e0b)
+    StripCut{0xeb, 0x101, 0x22, true, 36},   // 6 Undo 0x380: 582110 (4c3fa1)
+    StripCut{0x10f, 0x101, 0x22, true, 73},  // 7 Zoom 0x37f: 5815c5 (4c3eb3)
+    StripCut{0x115, 0x52, 0x24, true, 143},  // 8 End Turn 0x367: 5811f1 (4c3e0b)
 }};
 // Dig In for a class-2 unit: 5812da (4baed9), drawn at the same place.
 constexpr StripCut kClassTwoDigInCut{0xed, 0x11b, 0x22, false, 2};
@@ -352,8 +346,11 @@ constexpr Rect kBb2WoodSrc[2] = {{0x72, 0x32, 0x50, 0x17}, {0x236, 0x32, 0x50, 0
 constexpr StripCut kTentCut{0xcd, 0x3d, 0x24, false, 113};
 constexpr StripCut kMenuCut{0xf1, 0x3d, 0x24, false, 150};
 // TurnDisplay's disabled Undo, 5812e2 (200, 0xec), drawn by its paint 004c4bb0 when g_UndoSnapshotPending is 0
-// (#274); the normal 583008 is the strip's own art.
-constexpr StripCut kUndoDisabledCut{200, 0xec, 0x22, true, 33};
+// (#274). The three normal cuts share the pressed positions.
+constexpr StripCut kUndoCut{0xeb, 0xec, 0x22, true, 36};
+constexpr StripCut kZoomCut{0x10f, 0xec, 0x22, true, 73};
+constexpr StripCut kEndTurnCut{0x115, 0x3d, 0x24, true, 143};
+constexpr StripCut kUndoDisabledCut{200, 0xec, 0x22, true, 36};
 
 // Panel body background art (fidelity fix, live-session finding #2: "unit
 // panel body is a solid maroon fill instead of real art"). Pixel-dumped
@@ -858,13 +855,14 @@ void BattleHud::toggleAllRows(int side) {
 
 void BattleHud::render(AppContext& ctx, IndexedFramebuffer& fb, const BattleModel& model,
                        const Camera& cam) const {
-    drawBottomBar(ctx, fb);
-    const bool night = nightNow(ctx, model);
+    const int period = periodNow(ctx, model);
+    drawBottomBar(ctx, fb, period);
+    const bool night = period == 1;
     for (int side = 0; side < 2; ++side) drawUnitPanel(ctx, fb, model, side, night);
     drawMinimap(ctx, fb, model, cam);
 }
 
-void BattleHud::drawBottomBar(AppContext& ctx, IndexedFramebuffer& fb) const {
+void BattleHud::drawBottomBar(AppContext& ctx, IndexedFramebuffer& fb, int period) const {
     // Bar background first -- everything else this function draws layers on
     // top. Fidelity fix, live-session findings #1 ("bottom bar not flush --
     // map visible below the strip") and #2 ("panel body is a solid maroon
@@ -899,13 +897,6 @@ void BattleHud::drawBottomBar(AppContext& ctx, IndexedFramebuffer& fb) const {
     // blocks, swapped into the left/right destination slot per
     // currentSide_. The bar background fill just above already covers the
     // sheet-didn't-load case for this row too.
-    //
-    // KNOWN GAP (battlefield.md "Round-2 live-session findings... flag-plate
-    // icon"): this relocates the SAME source pixels for both sides, so the
-    // flag slot inside kTurnGroupSrc still shows the Confederate battle flag
-    // on the Union side too -- SCRNPART.LBM bakes only one flag into the
-    // strip row, not a per-side pair. Left open pending Item 4's own
-    // investigation (not resolved this task).
     if (sheetLoaded_) {
         const int turnDestX = currentSide_ == 1 ? kLeftSlotX : kRightSlotX;
         const int bbDestX = currentSide_ == 1 ? kRightSlotX : kLeftSlotX;
@@ -918,7 +909,10 @@ void BattleHud::drawBottomBar(AppContext& ctx, IndexedFramebuffer& fb) const {
     // The cuts the original's windows paint over their wood (#274; the cut tables above). MOUSE01 missing
     // leaves the strip's own art.
     const bool turnOnLeft = currentSide_ == 1;
-    const auto stripSlotX = [&](bool turnGroup) { return turnGroup == turnOnLeft ? kLeftSlotX : kRightSlotX; };
+    const auto stripSlotX = [&](bool turnGroup) {
+        if (turnGroup) return buttonRect(5, currentSide_).x;
+        return turnOnLeft ? kRightSlotX : kLeftSlotX;
+    };
     const auto drawCut = [&](const StripCut& cut) {
         blitImageRect(fb, mouse01_, cut.srcX, cut.srcY, cut.w, kStripCutH, stripSlotX(cut.turnGroup) + cut.dx,
                       kButtonStripY, /*colorKey0=*/true);
@@ -942,8 +936,21 @@ void BattleHud::drawBottomBar(AppContext& ctx, IndexedFramebuffer& fb) const {
         drawCut(kTentCut);
         drawCut(kMenuCut);
     }
-    // TurnDisplay's paint (004c4bb0): Undo's disabled cut when there is nothing to undo.
-    if (mouse01Loaded_ && !undoEnabled_) drawCut(kUndoDisabledCut);
+    if (sheetLoaded_) {
+        const int x = stripSlotX(true);
+        // 004554b0 and 004c4bb0. Cover the baked buttons before painting the live cuts.
+        if (mouse01Loaded_)
+            blitImageRect(fb, sheet_, x, 50, turnOnLeft ? 191 : 194, 23, x, kButtonStripY - 2);
+        // 00454b50, 004c4c80. Day, night, dawn, dusk in TURNTIME order.
+        constexpr int cells[] = {1, 3, 0, 2};
+        const int cell = 4 * currentSide_ + cells[period >= 0 && period < 4 ? period : 0];
+        blitImageRect(fb, sheet_, 290 + cell * 28, 213, 28, 16, x + 3, kButtonStripY, true);
+    }
+    if (mouse01Loaded_) {
+        drawCut(undoEnabled_ ? kUndoCut : kUndoDisabledCut);
+        drawCut(kZoomCut);
+        drawCut(kEndTurnCut);
+    }
 
     // 00485090's pressed sprite (setPressedButton), over the button's resting icon.
     if (pressedButton_ && *pressedButton_ >= 0 && *pressedButton_ < kButtonCount && mouse01Loaded_) {
@@ -977,18 +984,19 @@ void BattleHud::drawBottomBar(AppContext& ctx, IndexedFramebuffer& fb) const {
 }
 
 // The strip's selectors test the turn-schedule night flag on every paint
-// (unit-panel-strip.md "Selectors"). TurnController::isNight re-reads TURNTIME.TXT,
+// (unit-panel-strip.md "Selectors"). The schedule lookup re-reads TURNTIME.TXT,
 // so the answer is kept per turn; a missing table reads as day.
-bool BattleHud::nightNow(const AppContext& ctx, const BattleModel& model) const {
-    if (model.state.turn != nightTurn_) {
-        nightTurn_ = model.state.turn;
+int BattleHud::periodNow(const AppContext& ctx, const BattleModel& model) const {
+    if (model.state.turn != periodTurn_) {
+        periodTurn_ = model.state.turn;
         try {
-            nightValue_ = TurnController::isNight(ctx.paths, model.set.info, model.state);
+            periodValue_ = turnSchedulePeriod(ctx.paths,
+                turnScheduleIndex(ctx.paths, model.set.info, model.state.turn)).value_or(0);
         } catch (const std::exception&) {
-            nightValue_ = false;
+            periodValue_ = 0;
         }
     }
-    return nightValue_;
+    return periodValue_;
 }
 
 void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const BattleModel& model,
