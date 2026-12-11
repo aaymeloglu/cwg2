@@ -665,8 +665,7 @@ private:
     // Stage 9 Task 11: the real turn-schedule day-phase boost (0/4/2 --
     // TurnController::dayPhaseBonus, this file's own setPaths citation),
     // reusing model_'s own set.info/state -- the SAME schedule-index
-    // resolution TurnController::isNight (battle_screen.h's devIssueRest)
-    // already reads, just the full 3-way boost instead of the binary flag. 0
+    // resolution TurnController::isNight already reads, just the full 3-way boost instead of the binary flag. 0
     // (day) when paths_ is unset.
     int dayPhaseBonusForRules() const {
         return paths_ ? TurnController::dayPhaseBonus(*paths_, model_.set.info, model_.state) : 0;

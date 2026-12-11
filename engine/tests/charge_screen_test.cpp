@@ -490,6 +490,37 @@ TEST_CASE("#142 [RE 0044cbf0:29 / 0044cda0:25 -> 0042af20]: the Rest and Dig In 
     }
 }
 
+TEST_CASE("#307 [RE 0044cbf0 44cc41 / 44cc9e, 0044cda0]: a computer half's Rest plays no Rest voice and "
+          "leaves the Charge row; a human half's plays it and resets the row; the computer's Dig In keeps "
+          "its voice",
+          "[stage56]") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    for (const bool computerHalf : {false, true}) {
+        CAPTURE(computerHalf);
+        BattleScreen s(makeChargeableAttackModel());
+        enterAndDismissTurnModal(s, h.ctx);
+        BattleScreenTestApi::setSupplyPoolForTest(s, 0, 10000);
+        clickConfedModeIcon(s, h.ctx);  // selects unit 0 and sets the row (the human's gesture)
+        REQUIRE(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
+        BattleScreenTestApi::setAiSide(s, 0, computerHalf);
+        BattleScreenTestApi::modelForTest(s).state.units[0].mp = 5;  // the type's full MP (004bb500, #272)
+        REQUIRE(s.devIssueRest(h.ctx, SupplyTier::kFull).ok);
+        CHECK(s.model().state.units[0].mp == 0);  // the rest and its tail run on every seat
+        CHECK(BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kRest) == (computerHalf ? 0 : 1));
+        CHECK(BattleScreenTestApi::devChargeRowSetForTest(s, 0) == computerHalf);
+        CHECK(BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kDigin) == 0);
+    }
+    SECTION("the computer's Dig In voice (0044cda0 has no autoplay test)") {
+        BattleScreen s(makeChargeableAttackModel());
+        enterAndDismissTurnModal(s, h.ctx);
+        clickConfedModeIcon(s, h.ctx);
+        BattleScreenTestApi::setAiSide(s, 0, true);
+        BattleScreenTestApi::modelForTest(s).state.units[0].mp = 5;
+        REQUIRE(s.devIssueDigIn().ok);
+        CHECK(BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kDigin) == 1);
+    }
+}
+
 TEST_CASE("#142 [RE 0048aba0:407,760 / 00490290]: an executed attack resets the row; a refused one leaves "
           "it set, so the next click disarms") {
     Harness h(kWeaponText, kUnitTypeTextWithCharge);

@@ -308,32 +308,10 @@ public:
     // ai_DrlProcessOrderMessage's state_RecomputeMoveRange/ExtractMovePath
     // "walk toward the target" machinery, ai.md's own citation).
     const std::unordered_map<int, int>* devMoveRangePtr() const { return input_.moveRangePtr(); }
-    // Rest, applied DIRECTLY (bypasses the resupply-ladder MODAL openUnitResupplyModal
-    // builds) -- reuses the EXACT SAME applyRest call + bookkeeping the
-    // modal's own confirm-handler runs (handleEvent's resupplyModal_ branch),
-    // just triggered without a widget in between. ai.md's own "AI halves
-    // never block on modals" verdict (FUN_00483e50's silent auto-answer)
-    // means AiTurnDriver must never open a REAL resupply ladder and wait on
-    // it; this is that silent path, not a parallel apply mechanism -- same
-    // rules::applyRest call, same undo_/hud_/recomputeMoveRange/voice
-    // bookkeeping, only the widget is skipped. `tier` is caller-chosen
-    // (AiTurnDriver cites its own SupplyTier::kFull default, ai.md's "0x411
-    // literal" pin for the Rest arm).
-    OrderResult devIssueRest(AppContext& /*ctx*/, SupplyTier tier) {
-        if (!model_.selectedUnit) return OrderResult{false, ""};
-        const int unitIdx = *model_.selectedUnit;
-        // Stage 9 Task 11: real Prefs::difficulty + the full turn-schedule
-        // day-phase boost (BattleScreenInput::statRollInputsForRules).
-        const OrderResult r = applyRest(model_.state, unitIdx, unitTypes_, model_.set.map, tileInfo_, terrFx_,
-                                        transFx_, weapons_, tier, input_.statRollInputsForRules(), &undo_);
-        if (r.ok) {
-            hud_.setUndoEnabled(!undo_.empty());
-            input_.recomputeMoveRange();
-            input_.playUnitVoice(unitIdx, SoundFxAction::kRest);
-            input_.closeOrder(unitIdx);
-        }
-        return r;
-    }
+    // The computer's Rest (AiTurnDriver; ai.md's Rest arm, tier 0x411): the 'R' command without the
+    // ladder, which a computer half never opens (FUN_00483e50's silent auto-answer). `tier` is the
+    // caller's (kFull for the AI).
+    OrderResult devIssueRest(AppContext& /*ctx*/, SupplyTier tier) { return issueRest(tier); }
     // The bulk end-turn resupply pass, applied DIRECTLY -- the SAME
     // endTurnBulkResupply call endTurn()'s own modal confirm-handler makes,
     // without ever building/showing that modal. AiTurnDriver's own
@@ -705,9 +683,18 @@ private:
     // `order` is kRest or kDigIn. PendingResupply also names the end turn's bulk ladder (pendingResupply_).
     enum class PendingResupply { kNone, kRest, kDigIn, kBulk };
     void orderWithResupply(PendingResupply order);
-    // The order itself at `tier`: Dig In through input_.issueDigIn, Rest through rules::applyRest with
-    // the human side's bookkeeping (0044cbf0: the Charge reset at :29, the voice, the tail).
+    // The order itself at `tier`: Dig In through input_.issueDigIn, Rest through issueRest. A refused
+    // Rest (only an unaffordable tier: the button pre-checked) shows its hint.
     void applyResupplyOrder(PendingResupply order, SupplyTier tier);
+    // The 'R' command `input_ApplyRestCommand` (0044cbf0) on the selected unit, for the button and the
+    // computer alike: rules::applyRest (004bb760; CLEARS undo_ on success), then the order's tail
+    // (closeOrder, 44ccc4: every seat). The voice (audio_PlayUnitSfx(unit, 6), 44cc41..44cc51) and the
+    // select-and-sync that resets Charge (004175e0 at 44ccaf, then the 300 ms pause 00485680) each test
+    // ai_IsAutoPlayEnabled() == 0 (004c0a10), so a computer half's Rest has neither (#307). Their other
+    // conjuncts hold for both callers: 004b79b0 (visible; every unit, in the port's no-fog model) and the
+    // command's third word == 0 (0044c330's flag: 0 from the button, 004bb17e, and the AI, 47712e/4771ad;
+    // only the idle-unit sweep's 4c024c passes 1, and the port's sweepIdleUnitsForAutoRest has no voice).
+    OrderResult issueRest(SupplyTier tier);
     // The ladder for `order`: input_.prepareRestModal() validates the selection and computes the
     // pool/ladder; this wraps them in the shared ResupplyModal widget (also endTurn's bulk ladder).
     // No-op if no own-side unit is selected.
