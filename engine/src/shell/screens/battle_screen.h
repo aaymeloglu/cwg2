@@ -303,6 +303,11 @@ public:
         selectUnit(stateUnitIdx);
         return true;
     }
+    // ai_DrlIsUnitSelectable (00475930), the test 00475b00 makes at 475bf2 before its 475c36 routed rewrite.
+    bool aiUnitSelectable(int unitIdx) const;
+    // The computer's Rally of `unitIdx` (order 0x47 after its select; #302): the panel click's Rally with
+    // the computer's answers and no window. See the definition.
+    void aiRally(AppContext& ctx, int unitIdx);
     // The move-range cache (hexId -> MP cost) for whatever's currently
     // selected -- devAttackRangePtr's own sibling, same narrow-dev-seam
     // rationale, needed by AiTurnDriver's own "closest reachable hex toward
@@ -774,6 +779,10 @@ private:
     void onConfirmModalDismissed(AppContext& ctx);
     void onStackChoiceModalDismissed(AppContext& ctx);
     void onRallyModalDismissed(AppContext& ctx);
+    // A resolved Rally's 'Y' / 'B' (rules::commitManualRally) and the order's tail, for the panel click's Yes
+    // and the computer's. `showResult`: the 'Y' result notice (format 203), which the computer's half never
+    // shows (aiRally).
+    void commitRally(AppContext& ctx, const BattleScreenInput::ManualRallyRequest& req, bool showResult);
     void onResupplyModalDismissed(AppContext& ctx);
     // Ticks the ladder's OK flash (#280); once it confirms, closes the ladder and handles the input held
     // during the flash.

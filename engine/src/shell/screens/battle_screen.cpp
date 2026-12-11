@@ -1811,24 +1811,44 @@ void BattleScreen::onRallyModalDismissed(AppContext& ctx) {
     const std::optional<BattleScreenInput::ManualRallyRequest> req = pendingManualRally_;
     pendingManualRally_.reset();
     closeModal();
-    if (yes && req) {
-        const OrderResult result = commitManualRally(model_.state, req->unitIdx, req->plan, &undo_);
-        if (result.ok) {
-            hud_.setUndoEnabled(!undo_.empty());  // commitManualRally CLEARS undo_ unconditionally
-            input_.recomputeMoveRange();          // mp just zeroed
-            if (combatLog_) {
-                combatLog_->logRally(model_.state.turn, model_.state.currentSide, req->unitIdx,
-                                     req->unitName, req->plan.succeeded, req->plan.rollsUsed,
-                                     req->plan.cost);
-            }
-            input_.closeOrder(req->unitIdx);  // 0044c850 / 0044ca90's tail (and their 0044a630 at entry)
-            if (req->plan.succeeded) {
-                char buf[512];
-                std::snprintf(buf, sizeof(buf), kRallySuccessFormat, req->unitName.c_str());
-                if (ctx.screens) ctx.screens->showNotice(ctx, buf);
-            }
-        }
+    if (yes && req) commitRally(ctx, *req, /*showResult=*/true);
+}
+
+void BattleScreen::commitRally(AppContext& ctx, const BattleScreenInput::ManualRallyRequest& req, bool showResult) {
+    const OrderResult result = commitManualRally(model_.state, req.unitIdx, req.plan, &undo_);
+    if (!result.ok) return;
+    hud_.setUndoEnabled(!undo_.empty());  // commitManualRally CLEARS undo_ unconditionally
+    input_.recomputeMoveRange();          // mp just zeroed
+    if (combatLog_) {
+        combatLog_->logRally(model_.state.turn, model_.state.currentSide, req.unitIdx, req.unitName,
+                             req.plan.succeeded, req.plan.rollsUsed, req.plan.cost);
     }
+    input_.closeOrder(req.unitIdx);  // 0044c850 / 0044ca90's tail (and their 0044a630 at entry)
+    if (showResult && req.plan.succeeded) {
+        char buf[512];
+        std::snprintf(buf, sizeof(buf), kRallySuccessFormat, req.unitName.c_str());
+        if (ctx.screens) ctx.screens->showNotice(ctx, buf);
+    }
+}
+
+bool BattleScreen::aiUnitSelectable(int unitIdx) const {
+    // ai_DrlIsUnitSelectable 00475930: the current player's unit, on the board (placementGate == 0: every
+    // state.units record is), that 0044a670 says can still act.
+    if (unitIdx < 0 || size_t(unitIdx) >= model_.state.units.size()) return false;
+    return model_.state.units[size_t(unitIdx)].side == model_.state.currentSide &&
+           unitCanStillAct(model_.state, unitIdx, input_.ruleTables());
+}
+
+void BattleScreen::aiRally(AppContext& ctx, int unitIdx) {
+    // Order 0x47's funnel case (00476e60, after its select at 47727c): 0047b6f0 -> 00417d20's routed branch,
+    // the panel click's own Rally, with every question answered by 00477660 and no box drawn (00483e50 on
+    // the computer's turn: audience 3 at 483f55, audience 0 at 483f28..483f3e). The 0x66 refusals ("already
+    // tried", "too low") answer 1 and change nothing; 0x70 is computerAcceptsRally; and the 'Y' result notice
+    // (0044c850, audience 0) is not shown.
+    const std::optional<BattleScreenInput::ManualRallyRequest> req = input_.manualRallyRequest(unitIdx);
+    if (!req || req->plan.refusal != ManualRallyRefusal::kNone) return;
+    if (!computerAcceptsRally(model_.state, unitIdx, req->plan)) return;  // No: 463d19 / 463de2, no command
+    commitRally(ctx, *req, /*showResult=*/false);
 }
 
 void BattleScreen::onResupplyModalDismissed(AppContext& ctx) {
@@ -1950,12 +1970,13 @@ bool BattleScreen::handleManualRallyClick(AppContext& ctx) {
     // original, which this port's ConfirmModal has no separate title field
     // for (every other confirmModal_/stackChoiceModal_ caller in this file
     // folds its own RE-pinned title the same way: documented here, not
-    // rendered as a second widget element).
+    // rendered as a second widget element). The cost shown is the rounded one the question pushes
+    // ([0x4fd4cc], 463c7b / 463d58: plan.askedCost), not the truncated estimate the pool gate reads.
     pendingManualRally_ = *req;
     if (req->plan.succeeded) {
-        std::snprintf(buf, sizeof(buf), kRallyConfirmSuccessFormat, req->plan.cost);
+        std::snprintf(buf, sizeof(buf), kRallyConfirmSuccessFormat, req->plan.askedCost);
     } else {
-        std::snprintf(buf, sizeof(buf), kRallyConfirmFailureFormat, req->unitName.c_str(), req->plan.cost);
+        std::snprintf(buf, sizeof(buf), kRallyConfirmFailureFormat, req->unitName.c_str(), req->plan.askedCost);
     }
     openConfirmModal(ModalKind::kRally, std::make_unique<ConfirmModal>(buf));
     return true;

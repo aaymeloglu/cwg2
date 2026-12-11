@@ -903,8 +903,19 @@ ManualRallyPlan planManualRally(const BattleState& state, int unitIdx, const Spr
     // note: identical to the estimate above, by construction, in this port).
     const RallyLadderRoll attempt = rallyLadderRoll(state, unitIdx, unitTypes, weapons, terrFx, transFx, tileInfo, map);
     plan.succeeded = attempt.succeeded;
-    plan.rollsUsed = attempt.rollsUsed;
+    plan.rollsUsed = attempt.rollsUsed;  // 5 on failure, the 'B' payload and the asked cost's factor
+    plan.askedCost = roundHalfAway(double(unit.men * plan.rollsUsed) * 0.1);  // [0x4ea1c8]; 00475250
     return plan;
+}
+
+bool computerAcceptsMoraleSpend(const BattleState& state, int side, int cost) {
+    // DEVIATION (#302): the side's own pool, not g_SideMoralePool[0] (deviations.md row 33).
+    const int pool = state.moralePool[size_t(side)];
+    return (pool >> 2) > cost;
+}
+
+bool computerAcceptsRally(const BattleState& state, int unitIdx, const ManualRallyPlan& plan) {
+    return computerAcceptsMoraleSpend(state, state.units[size_t(unitIdx)].side, plan.askedCost);
 }
 
 OrderResult commitManualRally(BattleState& state, int unitIdx, const ManualRallyPlan& plan, UndoStack* undo) {

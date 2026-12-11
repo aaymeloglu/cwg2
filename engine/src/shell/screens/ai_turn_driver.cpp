@@ -4,7 +4,7 @@
 #include <iostream>
 #include <vector>
 
-#include "rules/combat.h"    // hexDistance
+#include "rules/combat.h"    // hexDistance; unitClassOf (combat_basics.h)
 #include "rules/movement.h"  // hexNeighbors
 #include "rules/orders.h"    // terrainAllowsDigIn
 
@@ -35,6 +35,26 @@ bool selectsBeforeChecks(int action) {
         case 3: case 4: case 5: case 6: case 7: case 9: case 0xa:
         case 0x46: case 0x47: case 0x48: case 0x4a: case 0x4c:
             return true;
+        default:
+            return false;
+    }
+}
+
+// ai_DrlExecuteOrder 00475b00 sends actions 6/7/9/0xa (475b6f..475ba0), and action 3 for type classes
+// 2/3/4/5/6/0xb/0xc (475ba6..475bce), to ai_DrlRedirectOrder 00436230, whose routed rewrite (436274) comes
+// before any selectable test. The port's kAttackNearbyTarget (6) and kMoveToScoredHex (9) carry the
+// original's own action numbers.
+bool redirectsBeforeSelectable(int action, int unitClass) {
+    switch (action) {
+        case 6: case 7: case 9: case 0xa:
+            return true;
+        case 3:
+            switch (unitClass) {
+                case 2: case 3: case 4: case 5: case 6: case 0xb: case 0xc:
+                    return true;
+                default:
+                    return false;
+            }
         default:
             return false;
     }
@@ -203,13 +223,18 @@ void AiTurnDriver::dispatchOrder(AppContext& ctx, const AiOrder& order) {
     const BattleUnit* unit = liveUnit(state, order.unitNum);
     if (!unit) return;
 
-    // #116: an order for a unit routed when it runs becomes order 0x47 (ai_DrlExecuteOrder 475c36,
-    // ai_DrlRedirectOrder 436274: both gates sit ahead of every move, attack, rest and dig-in; the 0x49
-    // terminator is the only order past them). The funnel's case 0x47 selects the unit (47727c) and clicks
-    // its Rally (0047b6f0 -> input_HandleUnitActionClick 00417d20). The computer's Rally is not ported
-    // (#302): the unit is selected and does nothing else.
+    // An order for a unit routed when it runs becomes order 0x47 (#116, #302): both gates sit ahead of every
+    // move, attack, rest and dig-in, and only the 0x49 terminator gets past them. The orders that go through
+    // ai_DrlRedirectOrder are rewritten first thing there (436274). Every other order is rewritten at 475c36,
+    // after the selectable test at 475bf2, which turns it into action 1 (nothing, not even a select) when it
+    // fails. The funnel's case 0x47 then selects the unit (47727c) and clicks its Rally (0047b6f0 ->
+    // 00417d20), with the computer's answers (BattleScreen::aiRally).
     if (isRouted(*unit)) {
-        screen_.aiSelectUnit(order.unitNum);
+        if (unit->side != state.currentSide) return;  // 00476e60's prologue, either path
+        if (!redirectsBeforeSelectable(order.action, unitClassOf(*unit, unitTypes_)) &&
+            !screen_.aiUnitSelectable(order.unitNum))
+            return;  // 475c10: action 1
+        if (screen_.aiSelectUnit(order.unitNum)) screen_.aiRally(ctx, order.unitNum);
         return;
     }
 
@@ -297,8 +322,8 @@ void AiTurnDriver::issueDigInOrder(AppContext& ctx, int unitIdx) {
         terrainAllowsDigIn(*unit, unit->formation == 1 ? 0 : 1, unitTypes_, *mapCtx_.map, *mapCtx_.tileInfo,
                            *mapCtx_.terrFx, *mapCtx_.transFx);  // 47702e..47709b
     // checkFormationToggle inside carries UNITTYPE +0x4c (476fff) and 0045d9c0's MP and cost tests (4770a5),
-    // and 0045db30's routed refusal (+0xac == 2, #306); dispatchOrder's #116 gate has already turned a routed
-    // unit's order into a select.
+    // and 0045db30's routed refusal (+0xac == 2, #306); dispatchOrder's routed gate has already turned a
+    // routed unit's order into its Rally (order 0x47).
     if (otherFormationDigs && screen_.devIssueFormationToggle().ok) return;
     screen_.devIssueRest(ctx, SupplyTier::kFull);
 }

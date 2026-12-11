@@ -572,7 +572,10 @@ replicate this staleness (there is no port-side equivalent of
 `DAT_004fd4cc` to accidentally desync) — port `plan.cost <
 state.moralePool[0]>>2` using the CHARGE's own just-computed cost, per the
 design spec's own Task 6 brief; this note exists so nobody "fixes" the port
-to match a byte-for-byte replay of the original's bug.
+to match a byte-for-byte replay of the original's bug. **Stage 57 (#302,
+deviations.md row 33):** the Confederate-slot read is ruled a bug too; the
+port compares against the attacker's own side's pool
+(`computerAcceptsMoraleSpend`, shared with the computer's Rally).
 
 **`combat_DrlCalcChargeReadiness`'s first term IS `stat7` (Organization) —
 confirmed, brainstorm's citation correct.** `FUN_00465100` (read whole):
