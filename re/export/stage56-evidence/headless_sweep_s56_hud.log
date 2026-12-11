@@ -1,4 +1,4 @@
-# Stage 56 lane hud sweep, fix round
+# Stage 56 lane hud sweep, audit fix (on main + rules lane)
 == 62_EAST_0
 battle 1 KernH: turn 23, column 2 (Minor Victory), vp 2003/678 -> next McDl2; army 231 orgs, 250 leaders; interlude: max counter 28, 36 leaders (241), 36 orgs (f10 23, f9 -111)
 battle 2 McDl2: turn 15, column 3 (Draw), vp 645/425 -> next FtRoy2H; army 266 orgs, 294 leaders; interlude: max counter 22, 25 leaders (153), 23 orgs (f10 18, f9 -20)

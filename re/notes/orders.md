@@ -1246,7 +1246,12 @@ plays on any of its three rejection branches below).
   twin `0045db30` first (45d9d8), which returns 0 for the leader-reassign mode (`DAT_004ffa08`), a routed
   unit (`+0xac == 2`), the type's `+0x4c` 0, a terrain Form below 1, MP 0, or MP short of the Form cost.
   ButtonBar1's repaint asks the same twin for the button's icon (4bb485). The port's `checkFormationToggle`
-  has every test but the leader-reassign one (routed added in Stage 56, #306).
+  has every test but the leader-reassign one (routed added in Stage 56, #306). The applier `0045dc00` has
+  only its own gates (`+0x4c`, the Form cost resolved, at least 1, within MP) and no routed test: the 'F'
+  handler `0044cee0` calls it at 44cf29 with no pre-check, and the attack click's reform (`00416c10`,
+  416e31..416e7c) has none either, so a routed unit in column still reforms to attack. The port's
+  `applyFormationToggle` keeps only the applier's gates; `issueFormationToggle` asks `checkFormationToggle`
+  first, as its callers (the button, the AI chain) come through `0045d9c0`.
 - **Capability gate**: unit-type column `+0x4c` ("can change formation")
   must be nonzero, else a rejection modal (no MP spent).
 - **MP cost**: `state_BuildTerrainEffects`'s own `+0x14` field —

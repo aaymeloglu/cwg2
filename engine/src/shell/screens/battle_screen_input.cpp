@@ -291,6 +291,9 @@ OrderResult BattleScreenInput::issueFormationToggle() {
     const std::optional<int> selected = ownSideSelection();
     if (!selected) return {false, ""};
     const int unitIdx = *selected;
+    // Both callers (the button, devIssueFormationToggle) come through the pre-check 0045d9c0, whose routed
+    // refusal the applier lacks (#306).
+    if (const OrderResult pre = checkFormationToggle(unitIdx); !pre.ok) return pre;
 
     // 0045dc00's kind-2 fatigue at the player's difficulty and the turn's day-phase boost (orders.h).
     const OrderResult result =

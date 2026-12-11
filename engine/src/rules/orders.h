@@ -80,10 +80,12 @@ namespace cwg2 {
 // at 45de26..45de2c; refreshUnitMorale), which an undo restores too (Stage 16 T2c).
 OrderResult applyFormationToggle(BattleState& state, int unitIdx, const RuleTables& tables, UndoStack* undo,
                                  const StatRollInputs& fatigue);
-// applyFormationToggle's gates alone (no mutation); `costOut` gets the Form cost when they pass. The
-// Formation button asks this before its feedback, the place of 004bad20's pre-check 0045d9c0, and ButtonBar1's
-// repaint asks it to pick the button's icon (its silent twin 0045db30 at 4bb485). Refused when routed, when
-// the type has no Form Change, when the Form cost is unresolved or below 1, or exceeds MP.
+// The pre-check 0045d9c0 (no mutation); `costOut` gets the Form cost when it passes. Its silent twin
+// 0045db30 refuses a routed unit (45db58, #306), then applies applyFormationToggle's own gates: no Form
+// Change, a Form cost unresolved or below 1, or above MP. The Formation button and the human toggle
+// (issueFormationToggle) ask it, ButtonBar1's repaint picks the icon with it (4bb485), and so does the AI's
+// chain. applyFormationToggle itself (0045dc00) has no routed test, so the attack-time reform
+// (prepareAttackFormation) still reforms a routed unit.
 OrderResult checkFormationToggle(const BattleState& state, int unitIdx, const RuleTables& tables,
                                  int* costOut = nullptr);
 
