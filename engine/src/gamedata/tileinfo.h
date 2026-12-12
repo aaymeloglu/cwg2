@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <string>
@@ -8,10 +9,8 @@
 namespace cwg2 {
 
 // Typed view of SPREAD/TILEINFO.TXT, mirroring the original engine's record
-// (loader_ReadTileInfoRows 004131e0; docs/formats/tileinfo.md). Only the
-// columns battle rendering consumes are typed; the pattern-matcher columns
-// stay untyped until the auto-tiler matters (it never does for rendering —
-// .MHX rows carry resolved tile ids already).
+// (loader_ReadTileInfoRows 004131e0; docs/formats/tileinfo.md). MHX supplies the initial tiles.
+// Engineers and captured forts use the pattern columns at runtime.
 struct TileInfoRow {
     int id = 0;             // col 0, joined by .MHX tileId/list3
     uint32_t terrFx = 0;    // col 1, single-bit terrain-class mask (0x100 = animated water)
@@ -19,6 +18,10 @@ struct TileInfoRow {
     int cellX = 0;          // col 4, 0..8
     int cellY = 0;          // col 5, 0..7
     int overlayClass = 0;   // col 8, 0 = base tile
+    int pattern = 0;
+    std::array<int, 4> basePatterns{99, 99, 99, 99};
+    std::array<int, 4> roadPatterns{5555555, 5555555, 5555555, 5555555};
+    int fortPattern = 0;
 };
 
 struct TileInfoTable {

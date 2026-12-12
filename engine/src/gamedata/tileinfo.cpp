@@ -33,6 +33,10 @@ TileInfoTable parseTileInfo(const uint8_t* data, size_t size, const std::string&
     const size_t yCol = t.columnIndex("Y");
     const size_t overlayCol = t.columnIndex("Overlay");
 
+    const int pattern = findColumn(t, "Pattern");
+    const int base = findColumn(t, "BasePat");
+    const int road = findColumn(t, "Road pat");
+    const int fort = findColumn(t, "Fort");
     TileInfoTable out;
     for (size_t r = 0; r < t.rows.size(); ++r) {
         // The engine's own filter (tileinfo.md): rows whose first field isn't
@@ -49,6 +53,22 @@ TileInfoTable parseTileInfo(const uint8_t* data, size_t size, const std::string&
         row.cellX = parseIntLenient(cellOrEmpty(t.rows, r, xCol));
         row.cellY = parseIntLenient(cellOrEmpty(t.rows, r, yCol));
         row.overlayClass = parseIntLenient(cellOrEmpty(t.rows, r, overlayCol));
+
+        row.pattern = cellIntAt(t, int(r), pattern, 0);
+        row.fortPattern = cellIntAt(t, int(r), fort, 0);
+        auto readPatterns = [&](int column, auto& values) {
+            const auto text = cellStringAt(t, int(r), column, "");
+            size_t start = 0;
+            for (int& value : values) {
+                if (start >= text.size()) break;
+                const size_t end = text.find(',', start);
+                if (end != start) value = parseIntLenient(text.substr(start, end - start));
+                if (end == std::string::npos) break;
+                start = end + 1;
+            }
+        };
+        readPatterns(base, row.basePatterns);
+        readPatterns(road, row.roadPatterns);
 
         // First id wins on duplicates (00412950 linear-searches rows and
         // stops at the first match).

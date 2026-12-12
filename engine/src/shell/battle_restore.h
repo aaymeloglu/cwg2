@@ -5,6 +5,7 @@
 
 #include "battle/battle_model.h"
 #include "gamedata/gamedata_paths.h"
+#include "gamedata/terrfx.h"
 #include "rules/campaign_run.h"
 #include "shell/save_file.h"
 #include "shell/screens/battle_screen_restore.h"
@@ -17,10 +18,11 @@ struct RestoredBattle {
 };
 
 // Shared UI/CLI load boundary. Checks scenario references and both RNG
-// streams before publishing any state, and re-applies the saved Abatis strips
-// to the scenario map (TILEINFO.TXT names the Abatis overlays). Throws with a
+// streams before publishing any state, and re-applies saved terrain changes
+// to the fresh map. Building works requires the scenario terrain tables. Throws with a
 // user-readable reason.
-RestoredBattle restoreBattle(const SaveGame& save, ScenarioSet scenario, const TileInfoTable& tileInfo);
+RestoredBattle restoreBattle(const SaveGame& save, ScenarioSet scenario, const TileInfoTable& tileInfo,
+                             const TransFxTable& trans = {});
 
 // Stage 39: the campaign a campaign save resumes. Re-reads the .CMP (saved.cmpFile, case-insensitive in
 // paths.campaignDir()) and its .BTL, then rules' resumeCampaign applies the saved state. Throws

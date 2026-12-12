@@ -253,7 +253,7 @@ std::array<SupplyTierOption, 5> resupplyLadder(const BattleState& state, const B
 // undoable). The recovery is 00466b80's fixed f(N, p) (stat_roller.h): no stream draws.
 // `rolls`: the player's difficulty and the turn's day-phase boost (no log: rest
 // and dig-in print no DEC| line).
-OrderResult applyDigIn(BattleState& state, int unitIdx, const SpreadTable& unitTypes, const ScenarioMap& map,
+OrderResult applyDigIn(BattleState& state, int unitIdx, const SpreadTable& unitTypes, ScenarioMap& map,
                        const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
                        const SpreadTable& weapons, SupplyTier tier, const StatRollInputs& rolls, UndoStack* undo);
 // applyDigIn's gate alone (no mutation): 004bb9d0. Refused when routed, already dug in, on terrain

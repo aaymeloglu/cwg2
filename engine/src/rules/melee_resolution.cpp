@@ -464,9 +464,9 @@ void resolveMeleeAttack(MeleeContext& ctx) {
         }
     }
 
-    // L == 1 -> 0040c920(target hex) (48b6f6, 48c2ef, 48d08e, 48dca1; #61): a capture strips the hex's Abatis
-    // before the tail refresh below reads the attacker's terrain. Its Fort half is not ported.
-    if (result.captured) stripAbatisAt(state, in.tables.map, in.tables.tileInfo, ctx.targetHex);
+    // L == 1 -> 0040c920(target hex) (48b6f6, 48c2ef, 48d08e, 48dca1; #61): a capture ruins forts and strips
+    // abatis before the tail refresh below reads the attacker's terrain.
+    if (result.captured) captureWorks(state, in.tables.map, in.tables.tileInfo, in.tables.transFx, ctx.targetHex);
 
     // 0045a7b0(target hex) (48b704, 48c2fd, 48d09c, 48dcb1; #60): every melee and Charge, after 0040c920.
     addMeleeAttackVp(state, in.tables.map, ctx.targetHex);

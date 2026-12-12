@@ -110,8 +110,6 @@ TerrainEffectSum terrainEffectSum(const BattleUnit& unit, const SpreadTable& uni
 
 bool terrainAllRowsNonZero(const TerrainEffectSum& sum) { return sum.resolved && sum.allRowsNonZero; }
 
-namespace {
-
 // FUN_00499de0(out, 7, code): the seven decimal digits of a 7-digit .MHX side
 // code, most significant first. d[0] is the LEADING digit (10^6 place: the
 // road/rail TYPE for roadCode/railCode, the centre for the u12 coast code);
@@ -125,6 +123,8 @@ std::array<int, 7> mhxCodeDigits(int code) {
     for (size_t i = 0; i < d.size(); ++i) d[i] = (code / kPow10[i]) % 10;
     return d;
 }
+
+namespace {
 
 // [RE orders.md STATIC PIN step 3] The first bit of `bits` (probed in
 // order) present in `mask`, resolved to a TERRFX id via `transFx` -- the

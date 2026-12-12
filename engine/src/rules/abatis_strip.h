@@ -6,6 +6,7 @@
 #include <cstdint>
 
 #include "gamedata/game_set.h"
+#include "gamedata/terrfx.h"
 #include "gamedata/tileinfo.h"
 #include "rules/battle_state.h"
 
@@ -21,12 +22,16 @@ bool clearAbatis(MapHex& hex, const TileInfoTable& tileInfo);
 
 // A 0040c920 call site: when the hex has the bit, clears it on the live map, records the hex in
 // state.abatisStrippedHexes, and repeats 00412950's cell rebuild (roster order and the owner byte,
-// placeUnitInRosterOrder). The Fort half (u2 bit 0x10 -> 0040ca10 / 0040d710, a neighbour tile-pattern
-// rewrite) is NOT ported: a Fort hex is left unchanged.
+// placeUnitInRosterOrder).
 void stripAbatisAt(BattleState& state, ScenarioMap& liveMap, const TileInfoTable& tileInfo, int hexId);
 
-// Re-applies state.abatisStrippedHexes to a freshly loaded scenario map (restoreBattle). Returns false
-// if a recorded hex is off the map or had no Abatis there; the map is then partly applied.
-bool applyAbatisStrips(ScenarioMap& map, const TileInfoTable& tileInfo, const BattleState& state);
+// 0040c920, also shared by the engineer's fort and abatis removal cases.
+void captureWorks(BattleState&, ScenarioMap&, const TileInfoTable&, const TransFxTable&, int hexId);
+bool canWorkAt(const ScenarioMap&, const TileInfoTable&, const TransFxTable&, int hexId);
+bool engineerWorkAt(BattleState&, ScenarioMap&, const TileInfoTable&, const TransFxTable&, int hexId);
+
+// Replay the net terrain edits on a fresh scenario. Discard the map on failure.
+bool applyTerrainChanges(ScenarioMap& map, const TileInfoTable& tileInfo, const BattleState& state,
+                         const TransFxTable& trans = {});
 
 }  // namespace cwg2
