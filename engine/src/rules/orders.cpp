@@ -504,6 +504,10 @@ OrderResult applyFormationToggle(BattleState& state, int unitIdx, const RuleTabl
     // already clear dugIn in resolveAttack's own entry clear -- consistent.)
     unit.dugIn = false;
 
+    // 0045dee7 selects the unit. Only a visible panel redraw (004b79b0, 0044a8a0)
+    // stores morale again with the new formation, including on an attack-time reform.
+    if (state.unitVisible(unit)) refreshUnitMorale(state, unitIdx, tables);
+
     if (undo) undo->push(std::move(entry));
     return {true, ""};
 }

@@ -77,7 +77,8 @@ namespace cwg2 {
 // after the MP debit (45de0a/45de15) and is the one writer for
 // the human toggle and the attack-time reform alike (44cf29, the 'F' handler).
 // After the pair, still before the flip, it refreshes stat9 (00467860 at 45de1e, stored
-// at 45de26..45de2c; refreshUnitMorale), which an undo restores too (Stage 16 T2c).
+// at 45de26..45de2c). Visible units get a second refresh after the flip (45dee7).
+// Undo restores the original stat9 in either case.
 OrderResult applyFormationToggle(BattleState& state, int unitIdx, const RuleTables& tables, UndoStack* undo,
                                  const StatRollInputs& fatigue);
 // The pre-check 0045d9c0 (no mutation); `costOut` gets the Form cost when it passes. Its silent twin
@@ -439,27 +440,6 @@ RoutedRallyResult sweepRoutedUnitsForRally(BattleState& state, int side, const S
 // the 'Y'/'B' apply-handler effects once the player answers the confirm
 // modal's Yes) -- Task 12's own shell click handler is the intended caller
 // of both, in that order.
-//
-// Five binding UI strings (re/export-resources/string_13.txt ids 199/201/
-// 202/203/204, RE-notes' own citation has the exact modal/title-id pairing
-// Task 12 needs) live here as the ONE place both layers reach for them,
-// following movement.h's own kRoutedMoveRefusal newline-collapse
-// convention: a continuation line that already starts with a space in the
-// raw resource collapses into the same line (the space was already there);
-// a continuation line with NO leading space is a deliberate paragraph break
-// and keeps a literal "\n".
-inline constexpr const char* kRallyNotEnoughMpText =
-    "Sir, you already tried that once.\nThe men just will not do it.";
-inline constexpr const char* kRallyInsufficientMoraleFormat =
-    "%d Army morale points are needed.  You have %d.\nUnable to rally";
-inline constexpr const char* kRallyConfirmSuccessFormat =
-    "You might talk them into reforming, General, but it will take %d Army morale points to do "
-    "it.\nDo you wish to try?";
-inline constexpr const char* kRallyConfirmFailureFormat =
-    "%s still doesn't want to fight.\nYour glib tongue may impress them, however.\nSpend %d Army "
-    "Morale Points to gain 5 morale points?";
-inline constexpr const char* kRallySuccessFormat =
-    "To the flag, boys!\nShow them what you are made of !\n\n%s has rallied and will reform.";
 
 // combat_DrlCalcRallyCost (00463aa0): the cost-ESTIMATE ladder, run
 // independently of the real attempt below (orders.md's own "a separate
@@ -580,27 +560,6 @@ OrderResult commitManualRally(BattleState& state, int unitIdx, const ManualRally
 // (and its pool debit / historyStat credit) left for `resolveAttack`'s own
 // accepted-Charge path (`AttackOptions::eligibility.charge` = kAccepted) to apply --
 // `planCharge` itself never mutates `state`.
-//
-// Four binding UI strings (string_3.txt ids 36/37/39/44, re/export-
-// resources/string_3.txt -- Task 2's own pin has the slot-id table), same
-// newline-collapse convention as the kRally* strings above: a continuation
-// line with NO leading space in the raw resource is a deliberate paragraph
-// break (kept as a literal "\n"); none of these four entries' own
-// continuation lines carry a leading space, so each is joined verbatim,
-// line-for-line, with "\n" (id 39's own line 1 keeps its raw trailing
-// space before that "\n" -- verbatim means verbatim, not cleaned up).
-inline constexpr const char* kChargeInsufficientMoraleText =
-    "You can not talk those boys into chargin' now.\nGive 'em some time to recover,\nor win some "
-    "real victories and raise the Army's morale.";
-inline constexpr const char* kChargeConfirmFormat =
-    "They will do it for you, Sir,\nbut you need to put your silver tongue to work.\n(%d Army "
-    "morale points needed to charge).";
-inline constexpr const char* kChargeLosingHeartText =
-    "Sir, these lads might have \ncharged for you earlier today,\nbut they are losing heart.\nTry "
-    "again when the Army's morale is higher.";
-inline constexpr const char* kChargeNotEnoughSupplyText =
-    "Sir, cartridges are too low to last through a charge.\nIf we go in in line,\nwe can get off "
-    "one more good volley.";
 
 // Why a Charge was refused, or `kNone` if it wasn't (including the FREE
 // charge -- see `ChargePlan` below). Not the same ordering-by-gate-sequence

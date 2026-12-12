@@ -27,6 +27,7 @@
 #include "rules/battle_state.h"
 #include "rules/combat.h"
 #include "rules/orders.h"
+#include "rules/presentation.h"
 #include "shell/combat_log.h"
 #include "shell/screens/battle_hud.h"
 #include "shell/screens/battle_screen.h"

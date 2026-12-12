@@ -233,15 +233,28 @@ TEST_CASE("Formation collapse and fatigue run exactly once after successful pref
     REQUIRE(undo.undoLast(f.state)); CHECK(f.state == before); CHECK(undo.empty());
 }
 
-TEST_CASE("Stage 16 T2c: the formation change refreshes stat9 after the fatigue pair, from the pre-flip row "
-          "(0045dc00 45de1e..45de2c)", "[stage16][fire-terms]") {
+TEST_CASE("#312: formation changes refresh morale again only for a visible unit", "[stage16][fire-terms]") {
     ApproachFixture f;
     f.corridor({101,102}); f.setTile(101, 2);
-    // The fatigue rows of the test above, plus Morale (col 16) +4 in column and -4 in line: 00467860 runs
-    // at 45de1e after the kind-2 pair and its result is stored at 45de26..45de2c, before the flip
-    // (45de30..45de4f), so the terrain term reads the formation-0 row.
+    // The same fatigue as above, with Morale (col 16) +4 in column and -4 in line.
     f.costs({{2,-1,7,3}, {2,0,17,3}, {2,0,18,1}, {2,1,17,2}, {2,1,18,0}, {1,-1,8,1}, {2,0,16,4}, {2,1,16,-4}});
     f.state.units[0].formation = 0; f.target(102);
+    f.state.fogOfWar = true;
+    f.state.units[0].spotted = false;
+    int expectedMorale = 72;
+    SECTION("human unit") {}
+    SECTION("spotted computer unit") {
+        f.state.aiControlled[0] = true;
+        f.state.units[0].spotted = true;
+    }
+    SECTION("unspotted computer unit") {
+        f.state.aiControlled[0] = true;
+        expectedMorale = 80;
+    }
+    SECTION("full visibility") {
+        f.state.aiControlled[0] = true;
+        f.state.fogOfWar = false;
+    }
     const auto before = f.state;
     REQUIRE(before.units[0].stat9 == 90);
     for (bool automatic : {false, true}) {
@@ -251,8 +264,8 @@ TEST_CASE("Stage 16 T2c: the formation change refreshes stat9 after the fatigue 
                                  : applyFormationToggle(state, 0, f.tables(), &undo, kBeginnerNoLog);
         REQUIRE(r.ok); REQUIRE(state.units[0].stat7 == 87); REQUIRE(state.units[0].stat8 == 89);
         // round((87*2.5 + u6 1*1.5 + 89*2.5 + 90*1.5 + 90*2.0) * 0.1) = round(75.65) = 76, no attrition,
-        // history or weapon term, + the column row's Morale 4 = 80 (the line row would give 72).
-        CHECK(state.units[0].stat9 == 80);
+        // history or weapon term. The first store gives 80. A visible panel then stores 76 - 4.
+        CHECK(state.units[0].stat9 == expectedMorale);
         if (!automatic) { REQUIRE(undo.undoLast(state)); CHECK(state == before); }
     }
 }
