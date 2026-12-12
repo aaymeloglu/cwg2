@@ -507,8 +507,11 @@ LeaderBoxStats leaderBoxStats(const BattleState& state, const BattleUnit& unit) 
     const LeaderState& leader = state.leaders[size_t(idx)];
     box.leaderIdx = idx;
     const int raw[3] = {leader.u6, leader.u7, leader.u8};
+    constexpr LeaderInfluenceSlot slots[] = {LeaderInfluenceSlot::kMoraleBlend,
+                                              LeaderInfluenceSlot::kSeverityBias,
+                                              LeaderInfluenceSlot::kBreakpoint};
     for (size_t i = 0; i < 3; ++i) {
-        box.value[i] = leaderStatInfluence(raw[i], leader.health);
+        box.value[i] = int(leaderInfluenceValue(state, unit, slots[i], LeaderPick::kAttachedOwnSide));
         box.delta[i] = box.value[i] - std::clamp(raw[i], 1, 99);
     }
     box.health = leader.health;

@@ -82,9 +82,8 @@ void resolveLeaderIds(std::vector<LeaderState>& leaders, const std::vector<Leade
 // Unit roster index -> the value of `field` buildBattleState gave that unit.
 std::vector<int> authoredByRoster(const BattleState& authored, size_t rosterUnits, int BattleUnit::*field) {
     std::vector<int> out(rosterUnits, -1);
-    for (const auto* units : {&authored.units, &authored.pendingReinforcements})
-        for (const auto& u : *units)
-            if (u.rosterIndex >= 0 && size_t(u.rosterIndex) < out.size()) out[size_t(u.rosterIndex)] = u.*field;
+    for (const auto& u : authored.rosterRecords())
+        if (u.rosterIndex >= 0 && size_t(u.rosterIndex) < out.size()) out[size_t(u.rosterIndex)] = u.*field;
     return out;
 }
 
@@ -103,12 +102,11 @@ std::vector<int> authoredByRoster(const BattleState& authored, size_t rosterUnit
 void seedMissingLeaderChain(BattleState& state, const BattleState& authored, const std::vector<int>& orgOf) {
     const std::vector<int> authoredLeaderOf = authoredByRoster(authored, orgOf.size(), &BattleUnit::leaderIdx);
     std::vector<bool> movedOntoUnit(state.leaders.size());
-    for (auto* units : {&state.units, &state.pendingReinforcements})
-        for (auto& u : *units) {
-            u.orgIdx = orgOf[size_t(u.rosterIndex)];
-            if (u.leaderIdx >= 0 && u.leaderIdx != authoredLeaderOf[size_t(u.rosterIndex)])
-                movedOntoUnit[size_t(u.leaderIdx)] = true;
-        }
+    for (auto& u : state.rosterRecords()) {
+        u.orgIdx = orgOf[size_t(u.rosterIndex)];
+        if (u.leaderIdx >= 0 && u.leaderIdx != authoredLeaderOf[size_t(u.rosterIndex)])
+            movedOntoUnit[size_t(u.leaderIdx)] = true;
+    }
     state.orgs = authored.orgs;
     for (OrgState& org : state.orgs)
         for (int& slot : org.poolIdx)
@@ -173,16 +171,14 @@ RestoredBattle restoreBattle(const SaveGame& save, ScenarioSet scenario, const T
     state.vpRules = authored.vpRules;              // not saved: the current Civilwar.ini's
     const std::vector<int> orgOf = authoredByRoster(authored, scenario.roster.units.size(), &BattleUnit::orgIdx);
     // Version 3 added attachedorgidx= and defensesthisturn=. An older file takes the
-    // scenario's attached org (.UDT f22; no writer of +0xc0/+0xc4 is ported, so play never
-    // changed it) and no defenses this turn: a mid-half old save loses its counts (port bound).
+    // scenario's attached org (.UDT f22, before reassignment was available) and no defenses this turn: a mid-half old save loses its counts (port bound).
     if (save.version < 3) {
         const std::vector<int> attachedOf =
             authoredByRoster(authored, scenario.roster.units.size(), &BattleUnit::attachedOrgIdx);
-        for (auto* units : {&state.units, &state.pendingReinforcements})
-            for (auto& u : *units) {
-                u.attachedOrgIdx = attachedOf[size_t(u.rosterIndex)];
-                u.defensesThisTurn = 0;
-            }
+        for (auto& u : state.rosterRecords()) {
+            u.attachedOrgIdx = attachedOf[size_t(u.rosterIndex)];
+            u.defensesThisTurn = 0;
+        }
     }
     resolveLeaderIds(state.leaders, authored.leaders, save.version);
     if (save.version == kFirstSaveFormatVersion) {
@@ -204,9 +200,8 @@ RestoredBattle restoreBattle(const SaveGame& save, ScenarioSet scenario, const T
     for (size_t i = 0; i < authored.leaders.size(); ++i)
         require(state.leaders[i] == withSavedMutables(authored.leaders[i], state.leaders[i]),
                 "save leader does not match the scenario");
-    for (const auto* units : {&state.units, &state.pendingReinforcements})
-        for (const auto& unit : *units)
-            require(unit.orgIdx == orgOf[size_t(unit.rosterIndex)], "save unit org does not match the scenario");
+    for (const auto& unit : state.rosterRecords())
+        require(unit.orgIdx == orgOf[size_t(unit.rosterIndex)], "save unit org does not match the scenario");
     for (const auto& [hex, owner] : state.vpOwner) {
         (void)owner;
         require(hexAt(scenario.map, hex) != nullptr, "saved victory hex is outside the scenario map");

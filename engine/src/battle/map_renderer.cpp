@@ -5,12 +5,12 @@
 #include <array>
 #include <cmath>
 
-#include "assets/parse_util.h"
 #include "battle/hex_geometry.h"
 #include "gamedata/game_set.h"
 #include "render/blit.h"
 #include "render/palette.h"
 #include "rules/battle_state.h"
+#include "rules/org_chart.h"
 #include "rules/movement.h"
 #include "rules/combat_basics.h"  // effectiveStrength
 
@@ -20,18 +20,6 @@ namespace {
 
 constexpr int kNoLabel = 99999;     // .MHX field 9 sentinel (mhx.md, mlb.md)
 constexpr int kModCellCount = 72;   // .MHX field 16 valid range [0, 72); 99999 = none
-
-// UnitRecord::raw index renderUnits still reads directly off the roster (not
-// yet a typed UnitRecord column, and NOT mirrored onto BattleUnit -- it's
-// static authored org-attachment data, not mutable battle state, so it stays
-// a roster read via rosterIndex, Task 6's "display-only" bucket):
-//  - 22 = attachedOrgId (udt.md field 22, fully pinned — just not promoted to
-//    a typed roster.h column yet).
-// dugInFlags (raw field 26) used to be read here too (a TENTATIVE candidate,
-// see rules/battle_state.cpp's own citation on the same field) -- Task 6
-// repointed this at BattleUnit::dugIn instead, since dug-in status IS mutable
-// battle state; the column constant now lives only in battle_state.cpp.
-constexpr size_t kAttachedOrgIdField = 22;
 
 // render_DrawMapLabel (004b72f0): the hex's own screen position gets a fixed
 // full-zoom +0xd (13px) vertical offset first, then BOTH the measure call
@@ -551,13 +539,8 @@ void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const B
 void MapRenderer::drawOccupant(IndexedFramebuffer& fb, const BattleModel& model, int unitIdx,
                                int occCount, int state, ScreenXY pos,
                                const std::unordered_map<int, int>& classThresholds) const {
-    // `unitIdx` indexes model.state.units (Task 6) -- position/men/side/stat
-    // fields read off the BattleUnit; `u` (the roster record it was built
-    // from, via rosterIndex) stays for display-only/authored-only reads
-    // (attachedOrgId below has no BattleUnit mirror -- it's static org
-    // structure, not mutable battle state).
     const BattleUnit& bu = model.state.units[size_t(unitIdx)];
-    const UnitRecord* u = unitRecordOf(bu, model.set.roster);
+    if (model.placingCommanderOrg && !inCommanderGroup(model.state, bu, *model.placingCommanderOrg)) return;
     const int typeIdx = bu.unitTypeIdx;
     // -1 = unresolved type (bad mod data): skip decoration, never crash —
     // the same tolerance renderTerrain's tile lookups use.
@@ -654,45 +637,13 @@ void MapRenderer::drawOccupant(IndexedFramebuffer& fb, const BattleModel& model,
     // 004d9180's `local_1c` gating on `hex.unitOccupancy==2`).
     const int stackPos = (occCount == 2) ? cellIntAt(*unitTypes_, typeIdx, stackCol_, 0) : 0;
 
-    const int attachedOrgId = u ? rawIntAt(u->raw, kAttachedOrgIdField, kNoneId) : kNoneId;
-    // 004d9180:74-77 gates the actual org-marker DRAW (not just the >=99999
-    // attachment check above) on `unit.side == g_CampaignSideFlag || <this
-    // unit's attached org's leader is assigned>`. Stage 5 Task 9 had no
-    // BattleModel equivalent for either half and dropped the gate entirely
-    // (every attached-org unit got a marker regardless of side). EMPIRICALLY
-    // PINNED this session (live Wine oracle, playing Union: org corner-stars
-    // drew ONLY on Union's own officer'd units; enemy-side units never showed
-    // one; re/oracle/29-oracle-union-own-star-selected.png) — the simple half
-    // of the gate, `unit.side == g_CampaignSideFlag`, IS what's live here.
-    // Stage 6 Task 7: `g_CampaignSideFlag`'s real analog is
-    // `model.state.currentSide` (the side ACTING right now), not
-    // `model.playerSide` (the human's originally-picked army) — in hotseat,
-    // "your own officer'd units" means whoever's half is live, and both
-    // halves are human, so this gate must follow turn handover the same way
-    // the strip/panels do (the plan's "Stage 5 leftovers... org-star gate
-    // uses model.playerSide as the 'current player' proxy" item). The
-    // leader-assigned fallback half stays unmodeled (still no roster.h
-    // "assigned" bit) — an enemy unit whose org leader is otherwise known
-    // assigned would, per the shard, ALSO show a marker; never observed this
-    // session (every enemy unit selected/hovered stayed marker-free), so
-    // dropping that half is a validated simplification, not a guess.
-    if (attachedOrgId != kNoneId && bu.side == model.state.currentSide) {
-        // Selected-unit (big-star) variant (g_UnitOrgMarkerSelected) is NOT
-        // what the oracle shows: oracle 29 selects an org-attached own unit
-        // and the SAME small corner star draws, unchanged in size —
-        // selecting never swaps to the big variant (also confirmed live: no
-        // star ever grows on select, and none appear after a move/attack
-        // order either). Always the plain per-side/stack-position cell here.
-        //
-        // TRIGGER — PINNED, CORRECTLY UNWIRED (orders.md §7, Stage 6 Task 2/
-        // 11, corrects the earlier "unpinned" framing): the big-star draw
-        // gates on `DAT_004ffa08`, the leader-reassignment UI mode flag
-        // ('C'/drag-a-leader-onto-a-unit — `map_bits.h`'s own
-        // `orgMarkerSelected()` citation has the full trace). Stage 6's
-        // order scope has no leader-reassignment gesture, so `orgCell`
-        // below is the ONLY variant this stage ever needs to draw — this is
-        // a closed, confirmed reading, not an open gap.
-        if (const auto orgCell = mapBits_->orgMarker(bu.side, stackPos)) blit(fb, *orgCell, pos.x, pos.y);
+    // 004d9180: marker follows the live attachment. Only reassignment
+    // enlarges it, including the hold on the new carrier after the order.
+    if (bu.attachedOrgIdx >= 0 && bu.side == model.state.currentSide) {
+        const auto marker = model.placingCommanderOrg == bu.attachedOrgIdx
+                                ? mapBits_->orgMarkerSelected()
+                                : mapBits_->orgMarker(bu.side, stackPos);
+        if (marker) blit(fb, *marker, pos.x, pos.y);
     }
 
     // Stack-size pips (004d9180:111-128): a TOP-LEVEL check, sibling to —

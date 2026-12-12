@@ -13,6 +13,7 @@
 #include "rules/leader_replacement.h"  // rollLeaderCasualty
 #include "rules/los.h"  // losUnitToHex -- indirect resolution
 #include "rules/melee_resolution.h"
+#include "rules/org_chart.h"
 #include "rules/orders.h"  // prepareAttackFormation -- attack-time auto-formation-change
 #include "rules/retreat.h"
 #include "rules/stat_roller.h"
@@ -858,23 +859,39 @@ int unitLeaderRecordIdx(const BattleState& state, const BattleUnit& unit, Leader
     return attached ? state.orgs[size_t(unit.attachedOrgIdx)].commanderIdx : unit.leaderIdx;
 }
 
-double leaderInfluenceValue(const BattleState& state, const BattleUnit& unit, LeaderInfluenceSlot slot) {
-    // 0044aed0: u6 feeds +0x68, u7 +0x6c, u8 +0x70 (combat.h's citation has the slot
-    // mapping). The record is unitLeaderRecordIdx's kAttachedAlways pick. A unit
-    // without a resolved leader reads 0 before the clamp.
-    // Order (44aef7..44b209): copy, attached override, rescale of the copied record by its
-    // own health (44af63 -> 0044b8b0, unconditional, once), blends, clamp. The rescale acts
-    // on the copy: the stored record keeps its raw u6/u7/u8.
-    // Not ported (port bound): the difficulty != 0 neighbouring-echelon blends
-    // (44af7e..44b0a3, 44b0c7..44b191), which sit between the rescale and the clamp.
-    const int leaderIdx = unitLeaderRecordIdx(state, unit, LeaderPick::kAttachedAlways);
-    if (leaderIdx < 0 || size_t(leaderIdx) >= state.leaders.size()) return 1.0;  // 0 -> clamp
-    const LeaderState& leader = state.leaders[size_t(leaderIdx)];
-    const int raw = slot == LeaderInfluenceSlot::kMoraleBlend    ? leader.u6
-                    : slot == LeaderInfluenceSlot::kSeverityBias ? leader.u7
-                                                                  : leader.u8;
-    // 44b197..44b209: every slot is clamped to [1, 99] before any reader sees it.
-    return double(leaderStatInfluence(raw, leader.health));
+double leaderInfluenceValue(const BattleState& state, const BattleUnit& unit, LeaderInfluenceSlot slot,
+                            LeaderPick pick) {
+    const auto rescaled = [&](int idx) {
+        const LeaderState& leader = state.leaders[size_t(idx)];
+        const int raw = slot == LeaderInfluenceSlot::kMoraleBlend    ? leader.u6
+                        : slot == LeaderInfluenceSlot::kSeverityBias ? leader.u7
+                                                                      : leader.u8;
+        return leaderHealthRescale(raw, leader.health);
+    };
+    const int leader = unitLeaderRecordIdx(state, unit, pick);
+    if (!validLeader(state, leader)) return 1.0;
+    int value = rescaled(leader);
+    if (state.blendCommanders && validOrg(state, unit.orgIdx)) {
+        // 0044aed0 and its panel twin 0044b220. The second blend starts with
+        // the first blend's result. Both signed divisions truncate towards zero.
+        const bool display = pick == LeaderPick::kAttachedOwnSide;
+        const int level = state.orgs[size_t(unit.orgIdx)].level;
+        if (unit.hqBand && (!display || level != 0)) {
+            const BattleUnit* hq = commandingHqUnit(state, unit);
+            if (hq && validLeader(state, hq->leaderIdx) &&
+                (hq->formation == 1 || slot == LeaderInfluenceSlot::kSeverityBias))
+                value += (rescaled(hq->leaderIdx) - value) / (unit.hqBand == 1 ? 2 : 4);
+        }
+        const bool attached = validOrg(state, unit.attachedOrgIdx) && (!display || unit.side == state.currentSide);
+        if (unit.commanderNear && !attached && (!display || level >= 2)) {
+            const BattleUnit* carrier = commandingOfficerUnit(state, unit);
+            if (carrier && validOrg(state, carrier->attachedOrgIdx)) {
+                const int commander = state.orgs[size_t(carrier->attachedOrgIdx)].commanderIdx;
+                if (validLeader(state, commander)) value += (rescaled(commander) - value) / 2;
+            }
+        }
+    }
+    return std::clamp(value, 1, 99);  // 44b197..44b209
 }
 
 int refreshUnitMorale(BattleState& state, int unitIdx, const RuleTables& tables) {
@@ -1177,18 +1194,8 @@ MoraleOutcome routCheck(const BattleState& state, int unitIdx, int opponentIdx, 
     //       through to an UNCONDITIONAL `kRout` (:50) -- excluded from the
     //       REPRIEVE, not from routing.
     //
-    // `leaderInfluenceValue` (Stage 8 W2-D, combat.h's own citation has the
-    // full trail) now reads the chosen leader's real `u8` column for
-    // `combat_DrlBuildLeaderInfluenceBlock`'s own `+0x70` slot -- a THIRD
-    // parallel output of that function's 40-dword blend, distinct from the
-    // block's own `+0x68` (refreshUnitMorale's leaderBlend) and the block's
-    // OWN `+0x6c` (a rest/dig-in-cap input, `FUN_00466640`'s own citation,
-    // combat.md's "Leader-blend term" section, still unported) -- NEITHER
-    // of which is the ROSTER's unrelated `leaderIdx` field (a different
-    // structure entirely; a prior draft of this comment wrongly conflated
-    // the two). The attached-org commander override (Stage 16 T2d) and
-    // the health rescale (Stage 28) are ported; the difficulty != 0 adjacency
-    // blends stay a port bound (combat.h's own citation has the full disclosure).
+    // 0044aed0's +0x70 is the breakpoint slot (u8), after the attachment
+    // override, health rescale and any higher-difficulty blends.
     const BattleUnit& unit = state.units[size_t(unitIdx)];
     const double leaderRaw = leaderInfluenceValue(state, unit, LeaderInfluenceSlot::kBreakpoint);
     const int breakPoint = roundHalfAway((200.0 - leaderRaw) * 0.2 - 10.0);

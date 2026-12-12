@@ -45,6 +45,7 @@ constexpr int kEndTurn = 0x9c96;              // Game Controls > End Turn (40086
 constexpr int kSelectNextUnit = 0x9c77;       // Game Controls > Select Next Unit (40055) -- Stage 45
 constexpr int kSelectPreviousUnit = 0x9c78;   // Game Controls > Select Previous Unit (40056)
 constexpr int kCenterOnUnit = 0x9c8c;         // Game Controls > Center on Current Unit (40076)
+constexpr int kReassignCommander = 0x9c9f;   // Re-Assign Division Commanders (40095)
 constexpr int kSkipUnit = 0x9c9e;             // Game Controls > Skip Unit (40094)
 constexpr int kDigIn = 0x9c97;                // Game Controls > Dig In (40087) -- Stage 54, #273
 constexpr int kRestAndResupply = 0x9c98;      // Game Controls > Rest and Resupply Current Unit (40088)

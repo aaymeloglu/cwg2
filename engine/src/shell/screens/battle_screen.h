@@ -486,6 +486,10 @@ private:
     // greyed items never reach it (MenuBar consumes them inert). Split so the
     // dispatch switch stays out of handleEvent's already-long body.
     void toggleMenuBar();
+    void beginCommanderAssignment(AppContext& ctx);
+    void commanderMapClick(const UiEvent& e);
+    double commanderHoldMs_ = 0;  // 0044d610, after selection
+    std::vector<UiEvent> commanderHeldInput_;
     void dispatchMenuCommand(AppContext& ctx, int command);
     // The HUD's buttons (#255). Each caller's gate first, then audio_PlayButtonFeedback (00485090):
     // Butpress (not for Formation, zone 0x357), the pressed sprite, and the action 120 ms later

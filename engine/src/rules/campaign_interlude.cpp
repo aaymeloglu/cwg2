@@ -86,19 +86,17 @@ bool slotHoldsId(const BattleState& s, int slotIdx, int id) {
 }  // namespace
 
 // Leader +0x9c at the interlude: the resolver's final pass (00408b70, decomp) flags the commander
-// (+0x68) of every org a unit's f22 (+0xc4) names. The port has no in-play detach (0046bc16,
-// 0044d610 and 004165ba are not ported), so the units' attachedOrgIdx is the resolver's input.
+// (+0x68) of every org a unit's f22 (+0xc4) names. Read the live attachments, including 0044d610.
 // Port bound: the original keeps the value of its last resolve, so a unit deleted after it
 // (0046c670 does not resolve) still flags its commander there; the port reads the units still in
 // the battle, as orgHasUnit does.
 std::vector<bool> attachedCommanders(const BattleState& s) {
     std::vector<bool> flag(s.leaders.size());
-    for (const auto* units : {&s.units, &s.pendingReinforcements})
-        for (const BattleUnit& u : *units) {
-            if (s.removedFromRoster(u) || !validOrg(s, u.attachedOrgIdx)) continue;
-            const int c = s.orgs[size_t(u.attachedOrgIdx)].commanderIdx;
-            if (validLeader(s, c)) flag[size_t(c)] = true;
-        }
+    for (const BattleUnit& u : s.rosterRecords()) {
+        if (s.removedFromRoster(u) || !validOrg(s, u.attachedOrgIdx)) continue;
+        const int c = s.orgs[size_t(u.attachedOrgIdx)].commanderIdx;
+        if (validLeader(s, c)) flag[size_t(c)] = true;
+    }
     return flag;
 }
 

@@ -202,9 +202,7 @@ ApplyResupplyResult applyResupplyToUnit(BattleState& state, int unitIdx, const W
 // d = (leader +0x70 - 30) * 0.025, m = 2.5 at difficulty 0, else 2.0. 00466e40 (stat8) multiplies
 // N*d*m (466fa5..466fad), 00466ff0 (stat7) N*m*d (467155..46715d). A leader +0x70 at or below 30
 // gives N' <= 0: no recovery. At any difficulty != 0, m is 3.0 when `hqNearInLine`
-// (commandingHqNearInLine, 466f3c..466f96 / 4670ec..467146). PORT BOUND: d reads
-// leaderInfluenceValue, which omits 0044aed0's difficulty != 0 echelon blends of the +0x70 slot (#54
-// part 3); near a rating of 30 that can turn the recovery on or off.
+// (commandingHqNearInLine, 466f3c..466f96 / 4670ec..467146).
 enum class SettleProduct { kNone, kNdm, kNmd };
 int settleScaledN(const BattleState& state, const BattleUnit& unit, int n, int difficulty, bool hqNearInLine,
                   SettleProduct product) {
@@ -466,8 +464,7 @@ OrderResult formationApplierGates(const BattleState& state, int unitIdx, const R
 
 OrderResult checkFormationToggle(const BattleState& state, int unitIdx, const RuleTables& tables, int* costOut) {
     // 0045d9c0's silent twin 0045db30 (called at 45d9d8, and by ButtonBar1's repaint at 4bb485) refuses a
-    // routed unit first (roster +0xac == 2, 45db58) (#306). Its leader-reassign test (DAT_004ffa08) is not
-    // ported. Then the applier's own gates.
+    // routed unit first (roster +0xac == 2, 45db58) (#306). BattleScreenInput handles the 004ffa08 mode gate.
     if (unitIdx >= 0 && size_t(unitIdx) < state.units.size() && isRouted(state.units[size_t(unitIdx)]))
         return {false, "Cannot change formation while routed"};
     return formationApplierGates(state, unitIdx, tables, costOut);

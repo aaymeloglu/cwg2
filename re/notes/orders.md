@@ -27,7 +27,7 @@ switch **is** the order-type inventory:
 |---|---|---|---|
 | `'A'` 0x41 | `input_BuildAttackCommand` `0044c0f0` (called from `input_HandleAttackClick` `00416c10`, §2) | `input_ApplyAttackCommand` `0044d2b0` | attack — dispatches to the three live `do_the_combat` DRL wrappers (combat.md; the ONLY combat engine reachable in a real battle, Task 4.6 dyntrace) |
 | `'B'` 0x42 | `input_BuildRallyFailCommand` `0044c430` | `input_ApplyRallyFailCommand` `0044ca90` | **RESOLVED (Stage 8 Task 5 A1 probe)** — failed-Rally consequence: ends the unit's MP and applies a side-indexed VP/morale delta, but does NOT clear the unit's own `+0xac` outcome code (see `'Y'` row) |
-| `'C'` 0x43 | `input_BuildLeaderAssignCommand` `0044c720` | `input_ApplyLeaderAssignCommand` `0044d610` | assign/drag a leader onto a unit — sets the big-star mode flag (§7) |
+| `'C'` 0x43 | `input_BuildLeaderAssignCommand` `0044c720` | `input_ApplyLeaderAssignCommand` `0044d610` | assign a commander to a subordinate and end big-star mode (§7) |
 | `'D'` 0x44 | (inline) | `input_ApplyDigInCommand` `0044cda0` | dig-in-and-resupply (§3c) |
 | `'E'` 0x45 | `input_BuildOrgCaptureCommand` `0044c260` | `input_ApplyOrgCaptureCommand` `0044cfa0` | the board exit (Stage 38, #76; `re/export/stage38-evidence/pins-vp.md` §6): built after the "exit the board for %d victory points?" modal (`0x76`) on a move ending on the mover's field-18 exit hex with a nonzero `list8[side]` (`0045c1e0` `45c975..45cb1e`). The handler adds the cell's live `list8[side]` (`.MHX` field 8) to `[0x4ec1a4]` and `[0x7d0fb0]` (`44d024..44d045`) and deletes the unit (`0046c670`, `44d075`). Not a capture on entry: the Stage 6 "VP transfer on entry" reading is wrong |
 | `'F'` 0x46 | (inline) | `input_ApplyFormationCommand` `0044cee0` | change formation (§3b) |
@@ -1908,9 +1908,10 @@ reachable, just far narrower than "select an org-attached unit."
 instead of the plain `g_UnitOrgMarkerTable` cell iff: `DAT_004ffa08 != 0`
 AND the unit being drawn is `DAT_005e1730` (the current selection) AND
 `g_EditorMode == 0`. `DAT_004ffa08` is the **leader-reassignment UI mode
-flag**: `input_ApplyLeaderAssignCommand` (`'C'`, `0044d610`) sets it to 1
-while writing a target unit's org-attachment record — a drag-a-leader-
-onto-a-unit interaction distinct from ordinary selection. Neither Stage 5's
+flag**. The A command (004d1238) sets it after instruction 658.
+A valid left click submits C. `input_ApplyLeaderAssignCommand` (0044d610)
+moves the attachment, selects its new carrier, holds for 500 ms and
+clears the flag (see commanders.md). Neither Stage 5's
 sessions nor gameplay.md's session ever entered that interaction mode
 (ordinary move/attack/select play), which is exactly why the big star was
 never observed live despite the code path being real and reachable.

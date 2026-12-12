@@ -1,0 +1,10 @@
+KILLED org_chart.cpp  d <= 3 ? 1 -> d < 3 ? 1
+KILLED org_chart.cpp  d <= 8 ? 2 -> d < 8 ? 2
+KILLED org_chart.cpp  u.mp != unitFullMp(u, unitTypes) -> false
+KILLED org_chart.cpp  !inCommanderGroup(s, to, org) -> false
+KILLED org_chart.cpp  to.arrivalTurn != placementGate -> false
+KILLED combat.cpp  unit.hqBand == 1 ? 2 : 4 -> unit.hqBand == 1 ? 4 : 2
+KILLED combat.cpp  hq->formation == 1 -> hq->formation == 0
+KILLED combat.cpp  unit.commanderNear && !attached -> unit.commanderNear
+KILLED battle_screen.cpp  commanderHoldMs_ = 500; -> commanderHoldMs_ = 0;
+KILLED battle_screen.cpp  if (e.rightButton) {  // 00417010 -> if (false) {

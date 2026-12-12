@@ -121,11 +121,6 @@ SpreadTable miniUnitTypes() {
     return parseSpreadTable(reinterpret_cast<const uint8_t*>(text.data()), text.size(), "UNITTYPE.TXT");
 }
 
-// UnitRecord::raw sized to cover the two fields renderUnits reads directly off
-// the raw row (roster.h: attachedOrgId, field 22, not yet promoted to a typed
-// column; and the dugInFlags column, field 25 (#205) — see
-// map_renderer.cpp's citation of combat.md's roster-record +0xd0 offset).
-// Every other slot is an unused "0".
 std::vector<std::string> makeRaw(int attachedOrgId = 99999, int dugIn = 0) {
     std::vector<std::string> raw(35, "0");
     raw[22] = std::to_string(attachedOrgId);
@@ -157,6 +152,7 @@ UnitRecord makeUnit(int id, int side, int col, int row, int unitTypeId, int men 
     u.movePoints = movePoints;
     u.u7 = u7;
     u.u8 = u8;
+    u.attachedOrgId = attachedOrgId;
     u.raw = makeRaw(attachedOrgId, dugIn);
     return u;
 }
@@ -172,7 +168,12 @@ ScenarioSet makeRosterSet(std::vector<UnitRecord> units, int cols = 3, int rows 
     ScenarioSet set;
     set.map.info.xsize = cols;
     set.map.info.ysize = rows;
-    set.roster = resolveRoster(std::move(units), {}, {}, miniUnitTypes(), weapons);
+    OrgRecord division;
+    division.id = 555;
+    division.orgLevel = 1;
+    division.divisionOrgId = division.id;
+    set.info.level = 2;
+    set.roster = resolveRoster(std::move(units), {}, {division}, miniUnitTypes(), weapons);
     set.placement = buildPlacement(set.roster.units);
     return set;
 }
@@ -819,6 +820,17 @@ TEST_CASE("renderUnits: a selected unit with an attached org draws the SAME plai
 
     const ScreenXY pos = hexToScreen(cam, 1, 1);
     REQUIRE(fb.pixel(pos.x, pos.y) == 2);  // the plain marker drew, not the selected variant
+    model.state.units[0].orgIdx = 0;
+    model.selectedUnit.reset();  // the global cursor can be off the carrier
+    model.placingCommanderOrg = 0;
+    fb.clear(0);
+    renderer.renderUnits(fb, cam, model);
+    CHECK(fb.pixel(pos.x, pos.y) == 1);
+    model.placingCommanderOrg.reset();
+    model.state.units[0].attachedOrgIdx = -1;
+    fb.clear(0);
+    renderer.renderUnits(fb, cam, model);
+    CHECK(fb.pixel(pos.x, pos.y) == 0);  // detached, despite the authored f22
 }
 
 TEST_CASE("renderUnits: org marker is gated on the unit's side matching model.state.currentSide") {

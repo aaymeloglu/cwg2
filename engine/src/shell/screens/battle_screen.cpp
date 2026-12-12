@@ -4,8 +4,10 @@
 #include <cassert>
 #include <cstdio>
 #include <stdexcept>
+#include <utility>
 
 #include "assets/lbm.h"
+#include "battle/hex_geometry.h"
 #include "battle/map_report_paint.h"
 #include "gamedata/aiprefs.h"
 #include "gamedata/roster.h"
@@ -17,6 +19,8 @@
 #include "rules/battle_state.h"
 #include "rules/campaign_run.h"
 #include "rules/campaign_writeback.h"
+#include "rules/indirect_fire.h"
+#include "rules/org_chart.h"
 #include "rules/spotting.h"
 #include "rules/vp_accrual.h"
 #include "shell/campaign_flow.h"
@@ -711,12 +715,14 @@ bool BattleScreen::pressHudButton(const UiEvent& e) {
     const bool aiTurn = aiControlsCurrentSide();
     // TurnDisplay (004c3ca0) zone 0x367: the feedback, then the turn advance.
     if (hud_.buttonClicked(e, BattleHud::kEndTurnButtonIndex)) {
+        if (model_.placingCommanderOrg) return true;
         if (!aiTurn) startButtonPress(BattleHud::kEndTurnButtonIndex, [this](AppContext& c) { endTurn(c); });
         return true;
     }
     // Zone 0x380: only with an undo pending (g_UndoSnapshotPending, 4c3f72); otherwise
     // audio_PlaySfx(0x41b), which plays nothing (4c3fdd). Then it posts 0x9cc3 (004d03b0:801-829).
     if (hud_.buttonClicked(e, BattleHud::kUndoButtonIndex)) {
+        if (model_.placingCommanderOrg) return true;
         if (!aiTurn && !undo_.empty())
             startButtonPress(BattleHud::kUndoButtonIndex, [this](AppContext&) { undoLastOrder(); });
         return true;
@@ -810,6 +816,51 @@ void BattleScreen::undoLastOrder() {
     }
 }
 
+void BattleScreen::beginCommanderAssignment(AppContext& ctx) {
+    if (anyModalOpen() || aiControlsCurrentSide() || model_.placingCommanderOrg) return;
+    const auto source = input_.resolvePanelUnit(model_.state.currentSide);
+    if (!source) return;
+    const auto commander = reassignableCommander(model_.state, *source, unitTypes_);
+    if (!commander) {
+        if (ctx.screens)
+            ctx.screens->showNotice(ctx, "To reassign commanders, the selected unit\n"
+                                         "must have a commander and\nalso have full movement points.");
+        return;
+    }
+    // 004d12a0..004d132b: string 658 is an instruction, with no Yes/No decision.
+    const LeaderState& leader = model_.state.leaders[size_t(*commander)];
+    const auto& ranks = model_.set.ranks.rows;
+    const auto& leaders = model_.set.roster.leaders;
+    std::string who;
+    if (leader.rankIdx >= 0 && size_t(leader.rankIdx) < ranks.size() && ranks[size_t(leader.rankIdx)].raw.size() > 1)
+        who = ranks[size_t(leader.rankIdx)].raw[1] + " ";
+    who += size_t(*commander) < leaders.size() ? leaders[size_t(*commander)].name : leader.name;
+    if (ctx.screens)
+        ctx.screens->showNotice(ctx, who + " may be reassigned to any of his subordinate units.\n"
+                                           "Left click to assign, Right click to cancel.");
+    model_.placingCommanderOrg = model_.state.units[size_t(*source)].attachedOrgIdx;
+}
+
+void BattleScreen::commanderMapClick(const UiEvent& e) {
+    if (e.rightButton) {  // 00417010
+        model_.placingCommanderOrg.reset();
+        return;
+    }
+    const auto hex = pixelToHex(*camera_, e.x, e.y);
+    const auto source = input_.resolvePanelUnit(model_.state.currentSide);
+    if (!hex || !source || !originalHexOnMap(model_.set.map, hex->col, hex->row)) return;
+    const int org = *model_.placingCommanderOrg;
+    if (model_.state.units[size_t(*source)].attachedOrgIdx != org) return;
+    const auto& orgs = model_.set.roster.orgs;
+    const int gate = size_t(org) < orgs.size() ? orgs[size_t(org)].f21 : 0;  // 004dc7c2
+    const auto target = reassignCommander(model_.state, *source, hex->col * 100 + hex->row, unitTypes_, gate);
+    if (!target) return;
+    undo_.clear();  // C goes through input_SubmitCommand, 44bbd5..44bc04
+    hud_.setUndoEnabled(false);
+    selectUnit(*target);
+    commanderHoldMs_ = 500;
+}
+
 void BattleScreen::syncMapReports() {
     for (size_t i = 0; i < kMapReportCommands.size(); ++i)
         menuBar_.setChecked(kMapReportCommands[i], reports_.active(static_cast<MapReport>(i)));
@@ -863,7 +914,7 @@ void BattleScreen::dispatchMenuCommand(AppContext& ctx, int command) {
             // inert rather than silently doing nothing -- this guard is what
             // actually stops it if dispatchMenuCommand is ever reached another
             // way (e.g. a future test seam bypassing the greyed hit-test).
-            if (!aiControlsCurrentSide()) endTurn(ctx);
+            if (!aiControlsCurrentSide() && !model_.placingCommanderOrg) endTurn(ctx);
             break;
         case menu_cmd::kShowVpLocations:
             // Toggle the existing captured-hex VP-flag rendering (Task 12) and
@@ -934,19 +985,19 @@ void BattleScreen::dispatchMenuCommand(AppContext& ctx, int command) {
             openConfirmModal(ModalKind::kConfirm,
                               std::make_unique<ConfirmModal>("Do you wish to abort the game in progress?"));
             break;
+        case menu_cmd::kReassignCommander:
+            beginCommanderAssignment(ctx);
+            break;
         case menu_cmd::kSelectNextUnit:
         case menu_cmd::kSelectPreviousUnit:
-            // 0x9c77 / 0x9c78 (N1, N2): refused on the AI's half (004869b0(1), silent: sfx 0x41b is a dead
-            // row); cycleSelection's own N4 test covers that and more. The original's other gate, the
-            // leader-reassign mode DAT_004ffa08, is not ported. A key cannot arrive under a modal; a menu
-            // click can, under the resupply ladder (anyModalOpen).
-            if (anyModalOpen()) break;
+            // 004869b0 and the 004ffa08 commander mode gate.
+            if (anyModalOpen() || model_.placingCommanderOrg) break;
             cycleSelection(command == menu_cmd::kSelectNextUnit ? UnitCycle::Step::kNext
                                                                 : UnitCycle::Step::kPrevious);
             break;
         case menu_cmd::kSkipUnit:
             // 0x9c9e (U5): no 004869b0 gate of its own; 0044a5d0 does nothing under g_AiAutoPlay.
-            if (aiControlsCurrentSide() || anyModalOpen()) break;
+            if (aiControlsCurrentSide() || anyModalOpen() || model_.placingCommanderOrg) break;
             skipUnit(ctx);
             break;
         case menu_cmd::kCenterOnUnit:
@@ -2161,6 +2212,9 @@ void BattleScreen::enter(AppContext& ctx) {
     edgeScrollAccum_ = 0.0;
     // Stage 6 Task 8: a fresh battle has no orders issued yet.
     undo_.clear();
+    model_.placingCommanderOrg.reset();
+    commanderHoldMs_ = 0;
+    commanderHeldInput_.clear();
     input_.resetMoveRange();
     endMoveAnimation();
     hud_.setUndoEnabled(false);
@@ -2195,7 +2249,7 @@ void BattleScreen::enter(AppContext& ctx) {
                     menu_cmd::kSaveGame, menu_cmd::kSaveAs, menu_cmd::kLoadGame,
                     // Stage 45: never greyed in the original (U4); the handlers carry the gates.
                     menu_cmd::kSelectNextUnit, menu_cmd::kSelectPreviousUnit, menu_cmd::kSkipUnit,
-                    menu_cmd::kCenterOnUnit,
+                    menu_cmd::kCenterOnUnit, menu_cmd::kReassignCommander,
                     // #273: likewise never greyed (only 004d03b0 names 0x9c97-0x9c99).
                     menu_cmd::kDigIn, menu_cmd::kRestAndResupply, menu_cmd::kChangeFormation})
         menuBar_.setEnabled(cmd, true);
@@ -2245,6 +2299,8 @@ void BattleScreen::enter(AppContext& ctx) {
         // tests, the SAME convention ctx.prefs->videoClips below follows).
         input_.setPaths(&ctx.paths);
         input_.setPrefs(ctx.prefs);
+        model_.state.blendCommanders = rulesDifficulty(ctx.prefs) != 0;
+        refreshCommanderBands(model_.state);  // 00405080 / 0040bfa0, fresh and restored
         // The restore bundle includes the saved per-unit discoveries, even those outside current range.
         if (!pendingRestorePlans_ && ctx.prefs) {
             model_.state.fogOfWar = !ctx.prefs->fullVisibility;
@@ -2374,6 +2430,10 @@ void BattleScreen::enter(AppContext& ctx) {
 }
 
 void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
+    if (commanderHoldMs_ > 0) {
+        commanderHeldInput_.push_back(e);
+        return;
+    }
     // 00485090 holds the thread for its 120 ms; what arrives meanwhile is handled after the button's
     // action (advanceButtonPress).
     if (buttonPress_.active()) {
@@ -2504,6 +2564,9 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
             case 's': case 'S':
                 dispatchMenuCommand(ctx, menu_cmd::kSkipUnit);
                 return;
+            case 'a': case 'A':
+                dispatchMenuCommand(ctx, menu_cmd::kReassignCommander);
+                return;
             case 'c': case 'C':
                 dispatchMenuCommand(ctx, menu_cmd::kCenterOnUnit);
                 return;
@@ -2602,6 +2665,10 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
     if (e.type == UiEvent::MouseDown) {
         // The HUD strip's buttons (pressHudButton: their gates, then 00485090's feedback).
         if (pressHudButton(e)) return;
+        if (model_.placingCommanderOrg) {
+            if (camera_ && !hudConsumed) commanderMapClick(e);
+            return;
+        }
         // Stage 10 Task 12: PC_UNIT1 -> input_HandleUnitActionClick (00417d20)
         // -- a click on the CURRENTLY ACTING side's own mode icon (battle_hud.h's
         // modeIconClicked: 0043d060's zone 0x35d is the left panel's icon for
@@ -2706,6 +2773,14 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
 }
 
 void BattleScreen::update(AppContext& ctx, double dtSeconds) {
+    if (commanderHoldMs_ > 0) {
+        commanderHoldMs_ -= dtSeconds * 1000;
+        if (commanderHoldMs_ <= 0) {
+            model_.placingCommanderOrg.reset();
+            for (const auto& event : std::exchange(commanderHeldInput_, {})) handleEvent(ctx, event);
+        }
+        return;
+    }
     // Stage 7 Task 15 fix round (owner playtest bug: the AI seat never
     // engaged through the REAL menu flow): the kTurn purpose alone must NOT
     // gate the AI branch below. beginHalfModalSequence() unconditionally
