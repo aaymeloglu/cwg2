@@ -234,16 +234,16 @@ int applyFoundBranch(BattleState& state, int unitIdx, const RuleTables& t, const
 
 // 00497760 at an in-attack site: the flight's supply credit joins the resolution's.
 void runRoutFlight(BattleState& state, int unitIdx, FleeAttackHexes attack, const RuleTables& t,
-                   MoraleOutcomeResult& out) {
-    out.flight = executeRoutFlight(state, unitIdx, attack, t);
+                   MoraleOutcomeResult& out, const StatRollInputs& rolls) {
+    out.flight = executeRoutFlight(state, unitIdx, attack, t, rolls);
     out.supplyCaptured += out.flight->supplyCaptured;
 }
 
 // The weapon-cost mode 00494750 is called with when 00498be0 removes a unit with no retreat
 // (captureWeaponCost): 498dc8 passes 2, surrendered, when 004748a0(g_ComboDefenderHex,
 // g_ComboAttackerHex) holds (498d0a; the string-31 branch), else 3, destroyed (498daf).
-WeaponCapture trappedCaptureMode(int targetHex, int attackFromHex) {
-    return directionToward(targetHex, attackFromHex) ? WeaponCapture::kHalfMen : WeaponCapture::kEighthMen;
+WeaponCapture trappedCaptureMode(int targetHex, int attackFromHex, const ScenarioMap& map) {
+    return adjacentOnOriginalMap(targetHex, attackFromHex, map) ? WeaponCapture::kHalfMen : WeaponCapture::kEighthMen;
 }
 
 // 00498be0's search and its two outcomes, for its wrapper callers (the found branch's roll inputs
@@ -290,7 +290,7 @@ RetreatResolution retreatOrDestroy(BattleState& state, int unitIdx, int attackFr
     // +0x8c reads -1 (BattleState::recordHexId, #91). The original's re-resolved slot can be trapped
     // again and credit its weapon cost and its supply a second time at 498dc8; the port credits both once (below).
     // The zero is also what the battle end reports to the org (DEVIATION #191, campaign_writeback.cpp).
-    const WeaponCapture captureMode = trappedCaptureMode(targetHex, attackFromHex);
+    const WeaponCapture captureMode = trappedCaptureMode(targetHex, attackFromHex, t.map);
     auto& tally = captureMode == WeaponCapture::kHalfMen ? state.losses.eliminated : state.losses.deserted;
     tally[size_t(unit.side)] += unit.men;
     result.menBeforeRemoval = unit.men;
@@ -340,7 +340,7 @@ DefenderSlotResolution resolveDefenderSlotOutcome(BattleState& state, int unitId
         // 48cf2f, 48db47, 48e531, 48f402), guarded by the slot still being 2 (a trapped slot is 5), inside
         // the wrapper's lifted window, before the next slot's 00498be0 (pins-rout-body.md §7). Its supply
         // credit goes to counter 0 (mode 0).
-        if (slotOutcome == 2) runRoutFlight(state, unitIdx, {awayFromHex, targetHex}, t, out.morale);
+        if (slotOutcome == 2) runRoutFlight(state, unitIdx, {awayFromHex, targetHex}, t, out.morale, rolls);
     }
     return out;
 }
@@ -399,7 +399,7 @@ AttackerRelocation chooseAttackerRelocation(const BattleState& state, int attack
         // fails it); kept so the loop reads in the original's order.
         if (!originalHexOnMap(t.map, nc, nr)) continue;
         const int hex = hexIdOf(nc, nr);
-        if (!directionToward(defenderHex, hex)) continue;  // 004748a0(g_ComboDefenderHex, hex)
+        if (!adjacentOnOriginalMap(defenderHex, hex, t.map)) continue;  // 004748a0(g_ComboDefenderHex, hex)
         if (admitsAt(state, attackerIdx, nc, nr, t, /*fleeFlag=*/true)) {
             out.hexId = hex;
             return out;
@@ -417,7 +417,7 @@ AttackerRelocation chooseAttackerRelocation(const BattleState& state, int attack
 }
 
 MoraleOutcomeResult relocateBrokenAttacker(BattleState& state, int attackerIdx, int slotOutcome, int attackerHex,
-                                           int defenderHex, const RuleTables& t) {
+                                           int defenderHex, const RuleTables& t, const StatRollInputs& rolls) {
     MoraleOutcomeResult out;
     BattleUnit& attacker = state.units[size_t(attackerIdx)];
     const AttackerRelocation where = chooseAttackerRelocation(state, attackerIdx, attackerHex, defenderHex, t);
@@ -431,7 +431,7 @@ MoraleOutcomeResult relocateBrokenAttacker(BattleState& state, int attackerIdx, 
     if (slot == 2) {
         out.kind = CombatOutcomeKind::kRout;
         // 498bb4..498bc6: 00497760(A, 1) after the re-place. Its supply credit goes to counter 1 (mode 1).
-        runRoutFlight(state, attackerIdx, {attackerHex, defenderHex}, t, out);
+        runRoutFlight(state, attackerIdx, {attackerHex, defenderHex}, t, out, rolls);
     } else if (slot == 1) {
         out.kind = CombatOutcomeKind::kRetreat;
         // 498b21: slot outcome still 1. The string-29 NOTICE (498b40..498b53) is the

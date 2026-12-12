@@ -72,6 +72,7 @@ struct StatRollInputs {
     int difficulty;
     int timeOfDayBonus;
     DecrementLog* log;
+    Rng* marchRng = nullptr;  // live stream for 45e100/45df00, including in-attack flight
 };
 
 // One 00466b80 call: unit `unitIdx`'s `stat` (&BattleUnit::stat7 org or stat8 health) moved by

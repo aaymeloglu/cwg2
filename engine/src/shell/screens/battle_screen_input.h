@@ -592,7 +592,7 @@ public:
     // toggle, dig-in, and BattleScreen's rest and half-boundary sweeps): Prefs difficulty, the
     // turn's day-phase boost, no decrement log (only resolveAttack records DEC|).
     StatRollInputs statRollInputsForRules() const {
-        return StatRollInputs{difficultyForRules(), dayPhaseBonusForRules(), /*log=*/nullptr};
+        return StatRollInputs{difficultyForRules(), dayPhaseBonusForRules(), /*log=*/nullptr, &rng_};
     }
     // The misc/system-bucket UI sounds, resolved by direct row index
     // (SoundFxTable::rowFilename, av.md's own citation) rather than the

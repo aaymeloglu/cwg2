@@ -310,7 +310,8 @@ bool UndoStack::undoLast(BattleState& state) {
     return true;
 }
 
-OrderResult executeMove(BattleState& state, int unitIdx, int toHexId, const RuleTables& tables, UndoStack* undo) {
+OrderResult executeMove(BattleState& state, int unitIdx, int toHexId, const RuleTables& tables, UndoStack* undo,
+                        const StatRollInputs& rolls) {
     const auto& [unitTypes, weapons, map, tileInfo, terrFx, transFx] = tables;
     if (unitIdx < 0 || size_t(unitIdx) >= state.units.size())
         return {false, ""};
@@ -326,11 +327,12 @@ OrderResult executeMove(BattleState& state, int unitIdx, int toHexId, const Rule
 
     const std::vector<int> path =
         computeMovePath(state, unitIdx, unitTypes, map, tileInfo, terrFx, transFx, toHexId);
-    return executeMovePath(state, unitIdx, path, tables, undo);
+    return executeMovePath(state, unitIdx, path, tables, undo, rolls);
 }
 
 OrderResult executeMovePath(BattleState& state, int unitIdx, std::span<const int> path, const RuleTables& tables,
-                            UndoStack* undo) {
+                            UndoStack* undo,
+                            const StatRollInputs& rolls) {
     const auto& [unitTypes, weapons, map, tileInfo, terrFx, transFx] = tables;
     // Preview the entire supplied path before owner, unit, or undo writes. No
     // path search here: attack preflight can later commit the same route.
@@ -343,9 +345,14 @@ OrderResult executeMovePath(BattleState& state, int unitIdx, std::span<const int
     entry.originOrderBefore = state.unitsAt(entry.before.hexId);
 
     const BattleUnit& unit = state.units[size_t(unitIdx)];
+    refreshUnitMorale(state, unitIdx, tables);  // 45c218, before any step
     bool submitsN = false;
-    for (const int stepHex : preview.path)
+    int from = unit.hexId;
+    for (const int stepHex : preview.path) {
+        applyMarchFatigue(state, unitIdx, from, stepHex, tables, rolls);
         submitsN |= takeStepHex(state, map, stepHex, unit.side, &entry.vpOwnerBefore);
+        from = stepHex;
+    }
 
     state.units[size_t(unitIdx)].mp = preview.resultMp;
     state.stepUnit(unitIdx, preview.destinationHexId, unitTypes);  // 0045cdd0's place (0045d430)
@@ -381,10 +388,6 @@ OrderResult executeMovePath(BattleState& state, int unitIdx, std::span<const int
     // current hex, -1 or 99999 (45c250..45c267). No caller reaches it: 44d4e0 passes only validated
     // destinations, 497d68 is guarded by != 99999 and != the current hex (497d45..497d59), and 44d78b
     // moves to a found hex other than the unit's own (retreatOrDestroy's guard).
-    // Not ported (#112): the entry store (45c218 / 45c22d, unconditional, at the origin hex). Its only
-    // reader before the tail store is the march-fatigue pair's difficulty-2 arm (0045e100 45e1ee,
-    // 0045df00 45e004; called per step at 45c633 / 45c644), which is not ported either, so here the
-    // tail store would overwrite it unread.
     refreshUnitMorale(state, unitIdx, tables);
 
     if (undo) {
@@ -531,20 +534,19 @@ std::vector<int> fleePath(const FleeReach& reach, int fromHexId, int toHexId) {
 //     skips both (45c5d7, 45c608 / 45c620 on the fifth argument). Either way an MP of 1 then collapses to 0
 //     (45c659..45c66a), 0045cdd0 moves the unit onto D (its +0x8c, which the next 00414e30 measures ZOC
 //     distance from), and D takes the owner write (takeStepHex).
-//   - Not ported: march fatigue inside an attack (0045e100 / 0045df00 at 45c633 / 45c644, #112; the flight
-//     only); the AI's MP stash restore 0045d060 (45c2c2), which the port's AI does not keep.
+//   - Only a flight inside combat takes march fatigue (45c620). The AI MP stash is #237.
 //   - The 'N' sync's one port effect is to flush the undo stack (executeMovePath); a flight pushes no
 //     undo entry, so the result is not used.
 //   - stat9: 00467860 is stored at entry (45c218 / 45c22d) and at the tail (45cbaf / 45cbc7), the join of
 //     every exit through 45cb64; a trivial stop returns at 45cc0a with the entry store as the lasting value.
-//     Either way one refresh at the end gives that value: the entry store's only reader before the tail is
-//     march fatigue's difficulty-2 arm (#112).
 //   - No board exit: it needs +0xac == 0 (45c9ca), and useFlee skips the modal.
 int walkFleePath(BattleState& state, int unitIdx, int stopHexId, const RuleTables& tables,
-                 std::optional<FleeAttackHexes> attack, FleeMode mode, std::vector<int>* stepped) {
+                 std::optional<FleeAttackHexes> attack, FleeMode mode, std::vector<int>* stepped,
+                 const StatRollInputs& rolls) {
     if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return -1;
     BattleUnit& unit = state.units[size_t(unitIdx)];
     const int origin = unit.hexId;
+    refreshUnitMorale(state, unitIdx, tables);
     const bool retreat = mode == FleeMode::kRetreat;
     std::vector<int> path;
     if (stopHexId != origin && stopHexId != -1 && stopHexId != kBlockedMoveCost) {
@@ -560,6 +562,7 @@ int walkFleePath(BattleState& state, int unitIdx, int stopHexId, const RuleTable
                 if (unit.mp == 1) unit.mp = 0;  // 45c665, ungated
             } else {
                 if (unit.mp - cost < 0) break;
+                if (attack) applyMarchFatigue(state, unitIdx, from, to, tables, rolls);
                 unit.mp = mpAfterDebit(unit.mp, cost);
             }
             state.stepUnit(unitIdx, to, tables.unitTypes);  // 0045cdd0 (45c6e6 / 45c884)

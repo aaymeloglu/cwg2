@@ -3653,11 +3653,8 @@ fatigue readers and the three callers).
   (`45cb95..45cbab`, which joins at `45cbae`). So it reads the final hex and every stat change the move
   made. Two exits skip it: the Yes branch of the board exit (#76; it returns at `45cb26`/`45cb35`, pins-vp §6) and `45cc0a xor eax, eax` (the
   return that reports no move).
-- **Why `45c218` is not ported.** Between the two stores the only `+0x7c` readers are the march-fatigue
-  pair, called per step at `45c633` (`0045e100`, reads `+0x7c` at `45e1ee`) and `45c644` (`0045df00`,
-  `45e004`). Neither is ported, so in the port the entry value would be overwritten unread. Port it
-  together with the fatigue pair, ahead of the step loop. (That these reads sit in the difficulty-2 arm is
-  from the implementing commit and was not re-read here.)
+- **March fatigue (#112).** The entry value feeds the Advanced checks at `45e1ee` and
+  `45e004`. See [march-fatigue.md](march-fatigue.md) for the gates and tables.
 - **Callers.** `0045c1e0` has three: `44d55f` (`0044d4e0`, the M command), `44d78b` (`0044d710`, the
   retreat move from `00498be0`'s found branch) and `497d68` (`00497760`'s flee). The tail store runs for
   all three.

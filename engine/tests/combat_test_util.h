@@ -7,6 +7,7 @@
 // cwg2::rules_test beside rules_test_util.h's makeSet/makeUnit; combat tests pull
 // it in with `using namespace cwg2::rules_test;`.
 
+#include "tile_mask_fixture.h"
 #include <algorithm>
 #include <array>
 #include <cstdint>

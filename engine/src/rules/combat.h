@@ -1261,6 +1261,10 @@ struct AttackTestSeam;  // rules/attack_test_seam.h: the oracle replay's test-on
 // shell fills it from eligibilityOptionsForRules() and sets the Charge; attack_grind
 // fills every field explicitly. `eligibility.difficulty` is also the per-attack
 // decrement package's difficulty (Prefs::difficulty, one field).
+struct ApproachStats {
+    int org, health, morale;
+};
+
 struct AttackOptions {
     StackTargetChoice choice = StackTargetChoice::kNone;
     int timeOfDayBonus = 0;
@@ -1276,6 +1280,8 @@ struct AttackOptions {
     std::optional<IndirectShot> indirect;
     // Stage 16 T2a: the oracle replay's seam (AttackTestSeam); null outside tests.
     const AttackTestSeam* testSeam = nullptr;
+    // 00416c10 runs the ladder before M. Replay its stat inputs only during revalidation.
+    std::optional<ApproachStats> beforeApproach;
 };
 // `liveTables.map` is the battle's live map: a capture or a broken side strips that hex's Abatis (#61,
 // stripAbatisAt).

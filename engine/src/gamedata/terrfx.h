@@ -163,6 +163,8 @@ struct TerrFxRow {
     // (rules/stat_roller.h) -- see rules/combat.cpp's own citation on
     // applyTerrainStatDamage, not repeated here (this struct only carries
     // the raw TERRFX.TXT values, unscaled).
+    int moveFatigue7 = 0;    // O-Move, +0x30
+    int moveFatigue8 = 0;    // H-Move, +0x34
     int formFatigue7 = 0;    // col 17 "O-Form"   -> stat7 fatigue on formation change (severityClass 2)
     int formFatigue8 = 0;    // col 18 "H-Form"   -> stat8 fatigue on formation change (severityClass 2)
     int attackDamage7 = 0;   // col 23 "O-Attack" -> stat7 damage, attacker role (severityClass 4)
@@ -207,21 +209,6 @@ private:
 
 TerrFxTable parseTerrFx(const uint8_t* data, size_t size, const std::string& name);
 TerrFxTable loadTerrFx(const std::filesystem::path& path);
-
-// A TILEINFO-derived per-hex terrain-fx bitmask: an OR of the hex's BASE
-// tile row's TileInfoRow::terrFx bit plus every resolving overlay row's bit
-// (mhx.md field 3's list3, 99999-sentinel-skipped) -- the "per-hex effective
-// mask" formula tileinfo.md establishes. No game code reads it: the original's
-// state_BuildTerrainEffects (00414c40), road-following (00415200), the AI
-// structure tests, the LOS lookup (Stage 14 Lane D, re/notes/orders.md) and
-// the unit panel's terrain thumbnail (FUN_0049b720, Stage 35) all read hex
-// +0xc = MapHex::u2 (MHX field 2, verbatim), not this mask -- which drops the
-// Grass bit on every shipped tree hex (u2 32769 Grass|Tree vs this mask's
-// 32768). Tests use it to build u2 from tile fixtures. nullopt
-// if the hex's own base tile id doesn't resolve in `tileInfo` (never a
-// crash -- the same tolerance every other unresolved-id read in this
-// codebase gets).
-std::optional<uint32_t> effectiveTerrFxMask(const MapHex& hex, const TileInfoTable& tileInfo);
 
 // Typed view of SPREAD/TRANSFX.TXT (docs/formats/spread.md: "Terrain-
 // transition/overlay graphics"; 7 columns x 309 rows). Spec-review fix

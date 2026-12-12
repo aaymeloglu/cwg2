@@ -482,11 +482,7 @@ git-ignored path (comment-only), and adds S15-D36; it is the stage's final code 
 
 ## Stage 35 deferred refactors (open; fold in at the next touch of the file)
 
-- S35-1: `effectiveTerrFxMask` (`gamedata/terrfx.h/.cpp`) has no src caller since the thumbnail moved
-  to u2; only tests use it, to build u2 from tile fixtures (`combat_test_util.h`, `terrain_u2_test.cpp`,
-  `terrfx_test.cpp`). Move it into the test utilities. Next touch of `terrfx.h`. Deferred, not
-  folded in Stage 35 although `terrfx.h` was touched: the move spans three test files and the
-  shared test utilities, outside the thumbnail change.
+- S35-1 paid with march fatigue (#112).
 
 Stage 35 re-check: `battle_screen.cpp` (one comment), `battle_screen_test.cpp` (the camera corpus
 case), `main.cpp` and `screen.h` (the S33-1 font) were touched; S7-2, S7-9, S9-2, S9-5, S10-5, S11-4,
@@ -559,10 +555,7 @@ reworks the `orders.h` / `presentation.h` / `combat_eligibility.cpp` include gra
 
 ## Stage 44 deferred refactors (open; fold in at the next touch of the file)
 
-- S44-C1: `engine/src/rules/retreat.cpp` asks `directionToward` only whether two hexes are adjacent in
-  two places (the trapped capture mode and 00498990's step 2). `adjacentOnOriginalMap`
-  (`rules/rout_flight.h`, 004748a0) answers that; the two differ only off the original map. Fold them
-  onto it at the next touch.
+- S44-C1 paid with march fatigue (#112).
 
 ## Stage 45 deferred refactors (open; fold in at the next touch of the file)
 

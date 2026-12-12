@@ -107,7 +107,7 @@ struct RoutFlightResult {
 // the Supply cell 497dad credits (body headline 6), so it is the caller's: it adds supplyCaptured to
 // that cell.
 RoutFlightResult executeRoutFlight(BattleState& state, int unitIdx, std::optional<FleeAttackHexes> attack,
-                                   const RuleTables& tables);
+                                   const RuleTables& tables, const StatRollInputs& rolls = {});
 
 // ---- The stop hex (pins-rout-target.md §3) ----
 

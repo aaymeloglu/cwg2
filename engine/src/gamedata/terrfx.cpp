@@ -58,6 +58,10 @@ TerrFxTable parseTerrFx(const uint8_t* data, size_t size, const std::string& nam
     // Stage 8 W3 columns (terrfx.h's own citation on the formFatigue7/8 +
     // attackDamage7/8 + defendDamage7/8 fields): exact header names, same
     // findColumn convention as the rest/dig-in columns above.
+    // Shipped TERRFX has a trailing space on O-Move.
+    const int oMove = findColumn(t, "O-Move ");
+    const int moveFatigue7Col = oMove >= 0 ? oMove : findColumn(t, "O-Move");
+    const int moveFatigue8Col = findColumn(t, "H-Move");
     const int formFatigue7Col = findColumn(t, "O-Form");
     const int formFatigue8Col = findColumn(t, "H-Form");
     const int attackDamage7Col = findColumn(t, "O-Attack");
@@ -88,6 +92,8 @@ TerrFxTable parseTerrFx(const uint8_t* data, size_t size, const std::string& nam
         row.digInRecover8 = cellIntAt(t, int(r), digInRecover8Col, 0);
         row.restRecover7 = cellIntAt(t, int(r), restRecover7Col, 0);
         row.restRecover8 = cellIntAt(t, int(r), restRecover8Col, 0);
+        row.moveFatigue7 = cellIntAt(t, int(r), moveFatigue7Col, 0);
+        row.moveFatigue8 = cellIntAt(t, int(r), moveFatigue8Col, 0);
         row.formFatigue7 = cellIntAt(t, int(r), formFatigue7Col, 0);
         row.formFatigue8 = cellIntAt(t, int(r), formFatigue8Col, 0);
         row.attackDamage7 = cellIntAt(t, int(r), attackDamage7Col, 0);
@@ -108,18 +114,6 @@ TerrFxTable parseTerrFx(const uint8_t* data, size_t size, const std::string& nam
 TerrFxTable loadTerrFx(const std::filesystem::path& path) {
     const std::vector<uint8_t> bytes = readFileBytes(path);
     return parseTerrFx(bytes.data(), bytes.size(), path.string());
-}
-
-std::optional<uint32_t> effectiveTerrFxMask(const MapHex& hex, const TileInfoTable& tileInfo) {
-    const int baseRow = tileInfo.rowForId(hex.tileId);
-    if (baseRow < 0) return std::nullopt;
-    uint32_t mask = tileInfo.rows[size_t(baseRow)].terrFx;
-    for (const int overlayId : hex.list3) {
-        if (overlayId == kNoOverlayId) continue;
-        const int row = tileInfo.rowForId(overlayId);
-        if (row >= 0) mask |= tileInfo.rows[size_t(row)].terrFx;
-    }
-    return mask;
 }
 
 const TransFxRow* TransFxTable::find(uint32_t rawValue) const {

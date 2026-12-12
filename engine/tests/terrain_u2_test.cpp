@@ -1,3 +1,4 @@
+#include "tile_mask_fixture.h"
 #include <catch2/catch_test_macros.hpp>
 
 #include <filesystem>

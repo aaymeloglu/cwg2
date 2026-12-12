@@ -1,3 +1,4 @@
+#include "rules/combat.h"
 // Tests for rules/movement.h (Stage 6 Task 8): moveCost's TileInfo->TransFx
 // bit->TerrFxTable chain (sum across decomposed bits), legalMoves' Dijkstra
 // flood-fill (MP budget, enemy-occupied exclusion, stacking-cap exclusion),
@@ -1640,4 +1641,79 @@ TEST_CASE("#76 a step into a hex the mover does not own with list8[0] != 0 submi
     CHECK(undoableAfter(0, 0, 25, std::nullopt));        // only list8[1] set
     CHECK(undoableAfter(1, 0, 25, 0));                   // only list8[1], even for the Union
     CHECK(undoableAfter(0, 50, 0, 0));                   // already the mover's own
+}
+
+TEST_CASE("March fatigue uses the real terrain columns, order, seat and day phase", "[march]") {
+    const auto types = makeUnitTypes();
+    const auto map = makeUniformMap(6, 6);
+    const auto tiles = makeUniformTileInfo();
+    const auto trans = makeUniformTransFx();
+    auto terrain = makeUniformTerrFx();
+    const RuleTables t{types, emptyWeaponTable(), map, tiles, terrain, trans};
+    auto state = buildBattleState(makeSet({makeUnit(1000, 0, 202, 0, 9001, 10)}, types));
+    auto& unit = state.units.front();
+    REQUIRE(terrain.rows.front().moveFatigue7 == 2);
+    for (auto& row : terrain.rows) row.moveFatigue8 = 1;
+    unit.stat7 = 50;
+    unit.stat8 = 60;
+    struct Rolls final : Rng {
+        int count = 0, value = 0, limit = 11;
+        int roll(int lo, int hi) override {
+            REQUIRE(lo == 0);
+            REQUIRE(hi == limit);
+            ++count;
+            return value;
+        }
+    } rng;
+    UndoStack undo;
+    SECTION("Beginner and a refused order consume nothing") {
+        CHECK_FALSE(executeMove(state, 0, 202, t, &undo, {1, 0, nullptr, &rng}).ok);
+        REQUIRE(executeMove(state, 0, 204, t, &undo, {0, 0, nullptr, &rng}).ok);
+        CHECK(rng.count == 0);
+        CHECK(unit.stat7 == 50);
+        CHECK(unit.stat8 == 60);
+    }
+    SECTION("Two steps, day, both columns, Undo restores before the entry refresh") {
+        unit.stat9 = 19;
+        rng.value = 11;
+        REQUIRE(executeMove(state, 0, 204, t, &undo, {1, 0, nullptr, &rng}).ok);
+        CHECK(rng.count == 6);
+        CHECK(unit.stat8 == 56);
+        CHECK(unit.stat7 == 42);
+        REQUIRE(undo.undoLast(state));
+        CHECK(unit.stat7 == 50);
+        CHECK(unit.stat8 == 60);
+        CHECK(unit.stat9 == 19);
+    }
+    SECTION("AI only gets the second intermediate table on health") {
+        state.aiControlled[0] = true;
+        state.currentSide = 0;
+        rng.value = 4;
+        applyMarchFatigue(state, 0, 202, 203, t, {1, 2, nullptr, &rng});
+        CHECK(unit.stat8 == 60);
+        CHECK(unit.stat7 == 48);
+        rng.value = 5;
+        applyMarchFatigue(state, 0, 202, 203, t, {1, 4, nullptr, &rng});
+        CHECK(unit.stat8 == 59);
+    }
+    SECTION("Advanced inclusive threshold, health uses pre-loss organization") {
+        rng.limit = 99;
+        unit.stat11 = 90;
+        unit.stat10 = 75;
+        unit.stat9 = 95 - 2 * leaderU7For(state, unit);  // base 440, 28600 / 440 = 65
+        rng.value = 65;
+        applyMarchFatigue(state, 0, 202, 203, t, {2, 0, nullptr, &rng});
+        CHECK(unit.stat7 == 48);
+        CHECK(unit.stat8 == 59);
+        state.aiControlled[0] = true;
+        state.currentSide = 0;
+        rng.value = 41;
+        applyMarchFatigue(state, 0, 202, 203, t, {2, 0, nullptr, &rng});
+        CHECK(unit.stat7 == 48);
+        unit.stat7 = unit.stat8 = 1;
+        rng.value = 0;
+        applyMarchFatigue(state, 0, 202, 203, t, {2, 4, nullptr, &rng});
+        CHECK(unit.stat7 == 1);
+        CHECK(unit.stat8 == 1);
+    }
 }
