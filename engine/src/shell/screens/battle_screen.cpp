@@ -150,13 +150,6 @@ BattleScreen::CampaignCalls BattleScreen::defaultCampaignCalls() {
             }};
 }
 
-std::optional<int> BattleScreen::findFirstPlayerUnit(int side) const {
-    // The front of 00449cb0's queue (UnitCycle::order), as a roster index.
-    const std::vector<int> queue = UnitCycle::order(model_, unitTypes_, side);
-    if (queue.empty()) return std::nullopt;
-    return model_.state.units[size_t(queue.front())].rosterIndex;
-}
-
 void BattleScreen::centerCameraOnFirstPlayerUnit() {
     if (!camera_) return;
     // model_.state.currentSide, NOT model_.playerSide (Stage 6 Task 7 fix):
@@ -168,14 +161,9 @@ void BattleScreen::centerCameraOnFirstPlayerUnit() {
     // opening half belongs to firstPlayer's side. currentSide tracks every
     // subsequent half too (endTurn()), so this same call re-centers correctly
     // at every handover, not just turn 1.
-    const std::optional<int> rosterIdx = findFirstPlayerUnit(model_.state.currentSide);
-    if (!rosterIdx) return;
-    // findFirstPlayerUnit's own gate never checks hexId (see its doc), so a
-    // candidate could in principle be off-board and have no state.units
-    // entry at all -- never hit by the shipped corpus (every eligible
-    // candidate there is on the map), but this degrades to "don't recenter"
-    // rather than reading a stale/garbage hex if it ever happens.
-    const std::optional<int> stateIdx = model_.state.stateIndexForRoster(*rosterIdx);
+    // enter() builds the queue here. On later halves selectFirstPlayerUnit already synced it.
+    unitCycle_.sync(model_, unitTypes_);
+    const std::optional<int> stateIdx = unitCycle_.front();
     if (!stateIdx || !model_.state.unitVisible(*stateIdx)) return;
     const BattleUnit& u = model_.state.units[size_t(*stateIdx)];
     // FUN_004b7660 (battlefield.md "CAMERA CENTRING -- PARTIAL", Task 13
@@ -1747,7 +1735,7 @@ void BattleScreen::onTurnModalDismissed(AppContext& ctx) {
     // arrival modal, the handover modal, or the new-side arrival modal --
     // whichever is left) or, once the queue is drained, runs the
     // auto-select/camera-center tail. Re-centering on the tail is a no-op
-    // change of scrollTo target on turn 1 (findFirstPlayerUnit hasn't moved
+    // change of scrollTo target on turn 1 (the queue head hasn't moved
     // between enter()'s own centering call and this dismiss) and a real
     // handover re-center on every half after.
     closeModal();

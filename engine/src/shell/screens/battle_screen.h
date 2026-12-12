@@ -408,28 +408,6 @@ public:
     };
 
 private:
-    // Index into model_.set.roster.units (a ROSTER index, NOT a
-    // model_.state.units index -- this scan needs org-table membership,
-    // which BattleUnit doesn't mirror, so it stays a roster-level lookup;
-    // callers convert via model_.state.stateIndexForRoster before writing
-    // to selectedUnit) of the unit FUN_00449cb0 (battlefield.md "SELECTION
-    // LOGIC -- ANSWERED", Task 13) selects for `side`: the first ORG-table-
-    // order org matching `side` (Corps echelon), then that org's highest-
-    // UNITTYPE.TXT-class-priority member (class 4 preferred, falling
-    // through 11/12/{7,8,9,10}/2/3/6/5/1) among units CURRENTLY on the map
-    // (live BattleUnit::arrivalTurn < 1 -- Stage 6 Task 7: reads the
-    // on-board state, not the static roster snapshot, so a reinforcement
-    // that has since arrived is eligible too, matching the original's own
-    // live-struct read) with move points remaining -- NOT roster/file
-    // order, NOT simply "first unit of the matching side." nullopt if that
-    // side has no on-board units reachable this way. Stage 6 Task 7:
-    // parameterized by `side` (was hardcoded to model_.playerSide) so the
-    // SAME scan drives auto-select at every half's start, not just the
-    // battle's opening one -- centerCameraOnFirstPlayerUnit/
-    // selectFirstPlayerUnit both call it with model_.state.currentSide,
-    // the authority for "whose half is this" (plan: "BattleState::
-    // currentSide replaces every Stage 5 playerSide proxy").
-    std::optional<int> findFirstPlayerUnit(int side) const;
     void centerCameraOnFirstPlayerUnit();
     void selectFirstPlayerUnit();
     // Select Next / Previous Unit (0x9c77 / 0x9c78): the queue's pick, selected and centred.

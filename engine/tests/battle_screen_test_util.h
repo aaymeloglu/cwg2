@@ -42,7 +42,7 @@ inline const std::string kTileInfoText =
     "1\t1\tTest\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
 
 // UNITTYPE.TXT: one data row, id 9001 -> class 4 ("Infantry HQ", the Task 13
-// org-priority scan's top-priority group, findFirstPlayerUnit's own
+// org-priority scan's top-priority group, UnitCycle's
 // classPriorityGroups()) -- both sides' test units below use it, so the
 // auto-select scan's class-resolution step (roster.unitTypeIndex + this
 // table's "class" column, same lookup MapRenderer's drawOccupant already
@@ -177,7 +177,7 @@ inline Roster resolveTestRoster(std::vector<UnitRecord> units, std::vector<OrgRe
     return resolveRoster(std::move(units), {}, std::move(orgs), unitTypes, weapons);
 }
 
-// One unit per side. Task 13: findFirstPlayerUnit() scans by ORG-table-order
+// One unit per side. Task 13: UnitCycle::order scans by ORG-table-order
 // + UNITTYPE class priority -- each side needs its own Corps-level
 // (orgLevel==0) org, and each unit needs a class-4 unitTypeId, nonzero
 // movePoints, and an orgNodeId resolving to that side's org to be a
