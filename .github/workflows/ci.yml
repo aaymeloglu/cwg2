@@ -20,6 +20,10 @@ jobs:
         run: cmake --build build
       - name: Test
         run: ctest --test-dir build --output-on-failure
+      - name: Launch and render a battle using only the checkout
+        run: |
+          ./run.sh --scenario BULL1 --screenshot build/bull1.ppm
+          test -s build/bull1.ppm
       - name: Reject a missing data override
         run: |
           set +e

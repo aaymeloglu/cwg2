@@ -71,15 +71,9 @@
 
 namespace fs = std::filesystem;
 using namespace cwg2;
-using cwg2::test::corpusDataRoot;
+using cwg2::test::bundledGamePaths;
 
 namespace {
-
-fs::path corpusRoot() { return corpusDataRoot() / "CWG2DATA"; }
-
-bool haveCorpus() {
-    return fs::exists(corpusRoot() / "PICS" / "BACKDRP5.LBM") && fs::exists(corpusRoot() / "SCENARIO");
-}
 
 // The SAME factory shape main.cpp wires (main.cpp's own ScreenManager
 // lambda): Battle/Briefing consume ctx.pendingBattle through the SAME
@@ -191,10 +185,8 @@ TEST_CASE("Stage 7 Task 15 fix round: the REAL BATTLES menu walk (main menu -> "
          "scenario select -> Confederate flag -> briefing -> battle) seats the "
          "AI on the Union side inside the LIVE BattleScreen [INV]",
          "[corpus]") {
-    if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
-
     AppContext ctx{};
-    ctx.paths = GameDataPaths{corpusRoot()};
+    ctx.paths = bundledGamePaths();
     ScreenManager screens([&ctx](GamePhase p) { return makeScreen(ctx, p); });
     ctx.screens = &screens;
 
@@ -219,10 +211,8 @@ TEST_CASE("Stage 7 Task 15 fix round: the AI driver silently clears its own "
          "dismiss from the caller, matching the real interactive loop's own "
          "event-then-update ordering [INV]",
          "[corpus]") {
-    if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
-
     AppContext ctx{};
-    ctx.paths = GameDataPaths{corpusRoot()};
+    ctx.paths = bundledGamePaths();
     ScreenManager screens([&ctx](GamePhase p) { return makeScreen(ctx, p); });
     ctx.screens = &screens;
 
@@ -478,10 +468,8 @@ TEST_CASE("Stage 7 Task 15 fix round: a human map click issuing a move order "
 // continueCampaign.
 TEST_CASE("Stage 39: a campaign walks from the main menu through one battle to the next briefing",
           "[corpus][campaign-merge][stage40-c]") {
-    if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
-
     AppContext ctx{};
-    ctx.paths = GameDataPaths{corpusRoot()};
+    ctx.paths = bundledGamePaths();
     ScreenManager screens([&ctx](GamePhase p) { return makeScreen(ctx, p); });
     ctx.screens = &screens;
 
@@ -617,7 +605,7 @@ enum class ForcedEnd { kDevReport, kElimination };
 void saveLoadResume(ForcedEnd end) {
     cwg2::test::TempDir saves{"campaign_resume"};
     AppContext ctx{};
-    ctx.paths = GameDataPaths{corpusRoot()};
+    ctx.paths = bundledGamePaths();
     ctx.userSaveDir = saves.path();
     ScreenManager screens([&ctx](GamePhase p) { return makeScreen(ctx, p); });
     ctx.screens = &screens;
@@ -721,7 +709,6 @@ void saveLoadResume(ForcedEnd end) {
 
 TEST_CASE("Stage 39: a 651 save loads into the result screen and resumes the campaign once (audit F2)",
           "[corpus][campaign-merge]") {
-    if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
     SECTION("a dev-forced end") { saveLoadResume(ForcedEnd::kDevReport); }
     SECTION("an elimination end") { saveLoadResume(ForcedEnd::kElimination); }
 }
@@ -802,7 +789,7 @@ struct LeesHarness {
     AppContext ctx{};
     std::unique_ptr<ScreenManager> screens;
     LeesHarness() {
-        ctx.paths = GameDataPaths{corpusRoot()};
+        ctx.paths = bundledGamePaths();
         ctx.userSaveDir = saves.path();
         screens = std::make_unique<ScreenManager>([this](GamePhase p) { return makeScreen(ctx, p); });
         ctx.screens = screens.get();
@@ -822,7 +809,6 @@ struct LeesHarness {
 
 TEST_CASE("Stage 40: a save in battle 2 loads the same army and the same battle over it",
           "[corpus][stage40-c][campaign-merge]") {
-    if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
     LeesHarness h;
     BattleScreen* battle = h.toBattle2();
     const std::optional<SaveGame> sg = BattleScreenTestApi::snapshotForSaveForTest(*battle, h.ctx);
@@ -857,7 +843,6 @@ TEST_CASE("Stage 40: a save in battle 2 loads the same army and the same battle 
 
 TEST_CASE("Stage 40: a 651 save in battle 2, resumed, ends with the army of the straight-through run",
           "[corpus][stage40-c][campaign-merge]") {
-    if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
     LeesHarness h;
     BattleScreen* battle = h.toBattle2();
     endBattleToNextBriefing(*h.screens, h.ctx, *battle, "END2");  // saved at 651, then straight on
@@ -924,7 +909,6 @@ bool anyStatDelta(const InterludeReport& r) {
 }  // namespace
 
 TEST_CASE("Stage 41: a 651 save in battle 2, resumed, replays growth once", "[corpus][stage41-merge]") {
-    if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
     if (!growthResumeMerged()) SKIP("[stage41-merge] needs lane B's save keys and lane C's write-back");
     LeesHarness h;
     BattleScreen* battle = h.toBattle2();
