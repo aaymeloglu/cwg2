@@ -14,6 +14,7 @@
 #include "battle/battle_model.h"
 #include "battle/camera.h"
 #include "battle/map_bits.h"
+#include "ui/map_reports.h"
 #include "battle/map_renderer.h"
 #include "battle/modifier_cells.h"
 #include "battle/tile_set.h"
@@ -1148,6 +1149,8 @@ private:
     // default (the port's normal look; the HUD "Toggle the Menu Bar" button
     // shows it). laid out in enter() once ctx.menuFont exists.
     MenuBar menuBar_;
+    MapReports reports_;
+    void syncMapReports();
     // Display > "Show Victory Point Locations" (menu_cmd::kShowVpLocations).
     // Gates renderUnits' captured-hex VP flag. Default true = the always-on
     // Stage 6 Task 12 rendering; the menu item toggles it. NOTE (honest

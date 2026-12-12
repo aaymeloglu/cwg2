@@ -692,6 +692,8 @@ struct BlankScreen : Screen {
 // letter stays UiKey::None so it still reaches edit boxes via SDL_TEXTINPUT
 // like every other printable key, unaffected by this table.
 UiKey mapKey(SDL_Keycode k, Uint16 mod) {
+    if (k >= SDLK_F2 && k <= SDLK_F12 && !(mod & (KMOD_SHIFT | KMOD_CTRL | KMOD_GUI | KMOD_ALT)))
+        return static_cast<UiKey>(int(UiKey::F2) + (k - SDLK_F2));
     if (k >= SDLK_a && k <= SDLK_z) return (mod & (KMOD_CTRL | KMOD_GUI)) ? UiKey::Ctrl : UiKey::None;
     switch (k) {
         case SDLK_TAB: return UiKey::Tab;
@@ -1233,7 +1235,10 @@ int main(int argc, char** argv) {
                                 screens.handleEvent(ctx, UiEvent::text(*c));
                         break;
                     case SDL_KEYDOWN:
-                        if (e.key.keysym.sym == SDLK_F12) {
+                        // F12 toggles map labels in battle. Shift+F12 always takes a screenshot.
+                        if (e.key.keysym.sym == SDLK_F12 &&
+                            ((e.key.keysym.mod & KMOD_SHIFT) || !screens.current() ||
+                             screens.current()->phase() != GamePhase::Battle)) {
                             saveScreenshot(rgba, shotCounter);
                             break;
                         }

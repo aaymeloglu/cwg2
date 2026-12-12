@@ -6,6 +6,7 @@
 #include <stdexcept>
 
 #include "assets/lbm.h"
+#include "battle/map_report_paint.h"
 #include "gamedata/aiprefs.h"
 #include "gamedata/roster.h"
 #include "gamedata/spread.h"
@@ -821,7 +822,20 @@ void BattleScreen::undoLastOrder() {
     }
 }
 
+void BattleScreen::syncMapReports() {
+    for (size_t i = 0; i < kMapReportCommands.size(); ++i)
+        menuBar_.setChecked(kMapReportCommands[i], reports_.active(static_cast<MapReport>(i)));
+}
+
 void BattleScreen::dispatchMenuCommand(AppContext& ctx, int command) {
+    for (size_t i = 0; i < kMapReportCommands.size(); ++i) {
+        if (kMapReportCommands[i] != command) continue;
+        if (!anyModalOpen()) {
+            reports_.toggle(static_cast<MapReport>(i));
+            syncMapReports();
+        }
+        return;
+    }
     // Only the WIRED items reach here (MenuBar consumes greyed items inert);
     // every case reuses an existing lane rather than forking a parallel path.
     switch (command) {
@@ -2181,6 +2195,9 @@ void BattleScreen::enter(AppContext& ctx) {
     // pendingResupply_/overlay_ above (the modal itself is already cleared by
     // closeModal() at the top of this function).
     pendingManualRally_.reset();
+    reports_ = {};
+    for (int cmd : kMapReportCommands) menuBar_.setEnabled(cmd, true);
+    syncMapReports();
     showVpLocations_ = true;
     if (ctx.menuFont) menuBar_.layout(*ctx.menuFont);
     for (int cmd : {menu_cmd::kNew, menu_cmd::kExit, menu_cmd::kEndTurn,
@@ -2514,6 +2531,12 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
             default:
                 break;
         }
+        return;
+    }
+
+    if (e.type == UiEvent::KeyDown && e.keycode >= UiKey::F2 && e.keycode <= UiKey::F12) {
+        if (!e.isRepeat && !e.shift)
+            dispatchMenuCommand(ctx, kMapReportCommands[int(e.keycode) - int(UiKey::F2)]);
         return;
     }
 
@@ -2856,7 +2879,8 @@ void BattleScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
         // MapLabel (004b72f0) doesn't name which font/ink it selects in the
         // shard chased so far, so this is matched to the capture rather than
         // a further decompile hop.
-        renderer_->renderTerrain(fb, *camera_, model_, ctx.menuFont.get());
+        const FontAtlas* labels = reports_.active(MapReport::Labels) ? ctx.menuFont.get() : nullptr;
+        renderer_->renderTerrain(fb, *camera_, model_, labels);
         // Stage 6 Task 8: moveRange_ (nullopt when no own-side unit is
         // selected -- BattleScreenInput::recomputeMoveRange's own citation)
         // drives the movement-range shading overlay; render() only reads the
@@ -2881,11 +2905,16 @@ void BattleScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
             animSprite = MoveAnimSprite{ma.unitIdx, hex, input_.visibleOnWalk(ma.unitIdx, hex)};
         }
         // Stage 14 T4 (P-13): input_.indirectBlindPtr() is the mark-2 subset.
+        std::optional<MapReportPaint> reportPaint;
+        if (reports_.hasNumbers() && ctx.menuFont)
+            reportPaint.emplace(reports_, input_.ruleTables(), *ctx.menuFont, rulesDifficulty(ctx.prefs),
+                                [this](int i) { return model_.state.unitVisible(i); });
         // AI orders still need the planner's range caches. Their shading would give away a hidden unit.
         const bool showRanges = !model_.selectedUnit || model_.state.unitVisible(*model_.selectedUnit);
         renderer_->renderUnits(fb, *camera_, model_, showRanges ? input_.moveRangePtr() : nullptr,
                                showRanges ? input_.attackRangePtr() : nullptr, showVpLocations_,
-                               animSprite ? &*animSprite : nullptr, showRanges ? input_.indirectBlindPtr() : nullptr);
+                               animSprite ? &*animSprite : nullptr, showRanges ? input_.indirectBlindPtr() : nullptr,
+                               reportPaint ? &*reportPaint : nullptr);
     }
 
     // Task 11: the real HUD -- needs a live camera for the minimap's

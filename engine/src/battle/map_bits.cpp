@@ -53,4 +53,14 @@ std::optional<CellRef> MapBitsSet::attackRangeIndirectBlind() const {
     return gridCell(sheet_.get(), 1, 7, HexGeometry::kCellW, HexGeometry::kCellH);
 }
 
+std::optional<CellRef> MapBitsSet::vpValueSide(int side) const {
+    if (!sheet_ || side < 0 || side > 1) return std::nullopt;
+    return gridCell(sheet_.get(), 7, side, HexGeometry::kCellW, HexGeometry::kCellH);
+}
+
+std::optional<CellRef> MapBitsSet::vpValueOwner(int owner) const {
+    if (!sheet_ || owner < 0 || owner > 2) return std::nullopt;
+    return gridCell(sheet_.get(), owner == 2 ? 4 : 5 + owner, 0, HexGeometry::kCellW, HexGeometry::kCellH);
+}
+
 }  // namespace cwg2

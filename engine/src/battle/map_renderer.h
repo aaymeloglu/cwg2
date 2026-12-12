@@ -21,6 +21,8 @@
 
 namespace cwg2 {
 
+struct MapReportPaint;
+
 // Hex-outline selection chrome (blue at-rest / white selected friendly / red
 // selected enemy — unitgfx.md gap 6) and the VP/objective flag marker (gap
 // 5), both drawn in the original from an UNNAMED UI-overlay sheet
@@ -158,11 +160,13 @@ public:
     // `indirectBlindHexes`: 00433150 mark 2 (an indirect weapon's in-range
     // no-LOS target, Line of Fire on): drawn with attackRangeIndirectBlind()
     // instead of being left unshaded. nullptr = no mark-2 hexes.
+    // reports supplies the per-frame numeric report, including F11 value-mode art.
     void renderUnits(IndexedFramebuffer& fb, const Camera& cam, const BattleModel& model,
                      const std::unordered_map<int, int>* reachableHexes = nullptr,
                      const std::unordered_set<int>* attackableHexes = nullptr,
                      bool showVpFlags = true, const MoveAnimSprite* animSprite = nullptr,
-                     const std::unordered_set<int>* indirectBlindHexes = nullptr) const;
+                     const std::unordered_set<int>* indirectBlindHexes = nullptr,
+                     const MapReportPaint* reports = nullptr) const;
 
 private:
     // One occupant's full marker stack (figure/counter -> org marker ->

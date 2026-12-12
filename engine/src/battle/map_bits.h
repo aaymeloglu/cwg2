@@ -97,6 +97,10 @@ public:
     // registers MAPBITS.LBM rect (70,420,70,60) -- the cell right of the shade tile.
     std::optional<CellRef> attackRangeIndirectBlind() const;
 
+    // 00443dd0, full-size MAPBITS cuts used by 0045ae60 in the F11 report.
+    std::optional<CellRef> vpValueSide(int side) const;
+    std::optional<CellRef> vpValueOwner(int owner) const;
+
 private:
     std::unique_ptr<IndexedImage> sheet_;
 };
