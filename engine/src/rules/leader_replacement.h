@@ -3,7 +3,7 @@
 #include <span>
 
 #include "gamedata/spread.h"
-#include "rules/battle_state.h"
+#include "rules/org_chart.h"
 #include "rules/rng.h"
 
 namespace cwg2 {
@@ -42,7 +42,6 @@ int leaderOrgIdx(const BattleState& state, int leaderIdx);
 // The leader row 00408b70 resolves a leader id to: the last row holding it (no break), or -1.
 int lastLeaderRowWithId(const BattleState& state, int id);
 
-inline bool validLeader(const BattleState& s, int idx) { return idx >= 0 && size_t(idx) < s.leaders.size(); }
 inline bool validSide(int side) { return side == 0 || side == 1; }
 
 // Org +0xd0 != 99999, "the org has a unit", as 00408b70 re-derives it from the units still in

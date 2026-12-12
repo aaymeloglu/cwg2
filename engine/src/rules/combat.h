@@ -605,24 +605,18 @@ MoraleDelta comboMoraleAndVp(int attackerMen, CombatOutcomeKind attackerOutcome,
 // the clamp) rescales the copied record's u6/u7/u8 by that record's own health
 // (`+0x78`, `LeaderState::health`): `leaderHealthRescale`. Identity at health
 // 98..100. The stored record is not changed.
-// PORT BOUNDS (not ported): at difficulty != 0 `0044aed0` blends one or two
-// neighbouring-echelon leaders, each rescaled by its own health first: the first
-// blend (`44af7e..44b0a3`) when roster `+0xdc` > 0 and `0044acf0` finds a unit; the
-// second (`44b0c7..44b191`) when roster `+0xe0` > 0, the unit is not attached, and
-// `0044ade0` finds a unit with an in-range `+0xc4`. At difficulty 0 the block is
-// exactly record, rescale, clamp. The writers of `+0xc0`/`+0xc4` in play
-// (`0044d610`, `0046bc16`, `004165ba`) are not ported.
+// At Intermediate and Advanced, blend each nearby echelon before clamping.
+// See re/notes/commanders.md for the distance snapshots and display gates.
 enum class LeaderInfluenceSlot {
     kMoraleBlend,   // +0x68 / u6 -- refreshUnitMorale's leaderBlend
     kSeverityBias,  // +0x6c / u7 -- statDamageSuccessProbability's difficulty-2 arm (via leaderU7For); applyRestDigInCap
     kBreakpoint,    // +0x70 / u8 -- calcAttackNumber's leaderStat, routCheck's breakPoint input
 };
-double leaderInfluenceValue(const BattleState& state, const BattleUnit& unit, LeaderInfluenceSlot slot);
 // 0044b8f0: `stat * (100 + (health - 99) / 2) / 100`, both divisions truncating toward zero. Not
 // clamped (0044aed0 clamps after its blends).
 int leaderHealthRescale(int stat, int health);
 // leaderHealthRescale clamped to [1, 99]: one leader stat as 0044aed0 / 0044b220 hand it
-// out at difficulty 0 (the echelon blends between the two steps are unported, #54).
+// out at difficulty 0.
 int leaderStatInfluence(int stat, int health);
 // Which leader record a unit reads, as a BattleState::leaders index (-1 = none): its own
 // leader, or its attached org's commander. kAttachedAlways is 0044aed0 (combat); the
@@ -630,6 +624,9 @@ int leaderStatInfluence(int stat, int health);
 // (kAttachedOwnSide; unitLeaderRecordIdx's body has the gate).
 enum class LeaderPick { kAttachedAlways, kAttachedOwnSide };
 int unitLeaderRecordIdx(const BattleState& state, const BattleUnit& unit, LeaderPick pick);
+
+double leaderInfluenceValue(const BattleState& state, const BattleUnit& unit, LeaderInfluenceSlot slot,
+                            LeaderPick pick = LeaderPick::kAttachedAlways);
 
 // Small shared reader (Stage 8 W3; Stage 9 ledger 8+12 fold): `unit`'s own
 // commanding leader's `LeaderState::u7` (roster.h's own `LeaderRecord::u7`

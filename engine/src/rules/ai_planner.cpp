@@ -228,11 +228,10 @@ double vpHexRatio(const BattleState& state, int a, int b, const ScenarioMap* map
 // and is counted there, where the port has zeroed its men.
 double menRatio(const BattleState& state, int a, int b) {
     long sumA = 0, sumB = 0;
-    for (const auto* units : {&state.units, &state.pendingReinforcements})
-        for (const BattleUnit& u : *units) {
-            if (u.side == a) sumA += u.men;
-            else if (u.side == b) sumB += u.men;
-        }
+    for (const BattleUnit& u : state.rosterRecords()) {
+        if (u.side == a) sumA += u.men;
+        else if (u.side == b) sumB += u.men;
+    }
     return sumB == 0 ? 1000.0 : double(sumA) / double(sumB);
 }
 

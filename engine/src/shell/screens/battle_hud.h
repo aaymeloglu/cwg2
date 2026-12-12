@@ -92,7 +92,7 @@ std::array<bool, 2> statCapUnderlines(const BattleState& state, const BattleUnit
 // "Leader box" and "Leader box: delta digit strips and the helper"). The record
 // is unitLeaderRecordIdx's kAttachedOwnSide pick (0044b220 / 0044b7a0), which the
 // name strip's leader slot (0049aa30) also reads. value = I, 0044b220's rescaled
-// and clamped stat; delta = I - B, B being 0044b7a0's clamped raw stat. Order
+// and blended stat after clamping; delta = I - B, B being 0044b7a0's clamped raw stat. Order
 // Infl / Org / Loyl = u6 / u7 / u8. health is the record's raw +0x78, unset with
 // no leader (B and I then read 1, as leaderInfluenceValue's 0 -> clamp does).
 struct LeaderBoxStats {

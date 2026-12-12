@@ -49,7 +49,7 @@ std::vector<MenuColumn> buildBattleMenu102() {
                   E::item("Select Previous Unit", "-", 0x9c78),
                   E::item("Center on Current Unit", "C", 0x9c8c),
                   E::item("Skip Unit", "S", 0x9c9e), E::sep(),
-                  E::item("Re-Assign Division Commanders", "A", 0x9c9f), E::sep(),
+                  E::item("Re-Assign Division Commanders", "A", menu_cmd::kReassignCommander), E::sep(),
                   E::item("Talk (Multiplayer Chat Mode)", "T", 0x9ca3)}});
 
     m.push_back({"Display",

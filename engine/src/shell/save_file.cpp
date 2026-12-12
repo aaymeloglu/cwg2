@@ -607,28 +607,26 @@ void validateSaveState(const SaveGame& save) {
     require(state.turn >= 1, "invalid turn");
     require(!save.selectedUnit || (*save.selectedUnit >= 0 && size_t(*save.selectedUnit) < state.units.size()),
             "selected unit is out of range");
-    for (const auto* units : {&state.units, &state.pendingReinforcements}) {
-        for (const auto& unit : *units) {
-            require(side(unit.side), "invalid unit side");
-            require(unit.men >= 0 && unit.origMen >= 0 && unit.supply >= 0 && unit.mp >= 0,
-                    "negative unit strength, supply or movement points");
-            require(unit.formation == 0 || unit.formation == 1, "invalid unit formation");
-            require(unit.arrivalTurn >= 0, "invalid arrival turn");
-            require((unit.hexId >= 0 && unit.hexId < 10000) || unit.hexId == 99999, "invalid unit hex");
-            require(unit.orgIdx == -1 || (unit.orgIdx >= 0 && size_t(unit.orgIdx) < state.orgs.size()),
-                    "unit references an absent org");
-            require(unit.attachedOrgIdx == -1 ||
-                        (unit.attachedOrgIdx >= 0 && size_t(unit.attachedOrgIdx) < state.orgs.size()),
-                    "unit is attached to an absent org");
-            require(unit.defensesThisTurn >= 0, "negative defenses this turn");
-            require(unit.combatCounter >= 0 && unit.menAtRemoval >= -1 && unit.menAtStart >= 0,
-                    "negative combat counter or recorded men");
-            // The domains 00405ff0 clamps .udt f30 and f34 to.
-            require(unit.fleeMode >= 0 && unit.fleeMode <= 2 &&
-                        ((unit.fleeTargetHexId >= 0 && unit.fleeTargetHexId < 10000) ||
-                         unit.fleeTargetHexId == kNoFleeTarget),
-                    "invalid unit flee state");
-        }
+    for (const auto& unit : state.rosterRecords()) {
+        require(side(unit.side), "invalid unit side");
+        require(unit.men >= 0 && unit.origMen >= 0 && unit.supply >= 0 && unit.mp >= 0,
+                "negative unit strength, supply or movement points");
+        require(unit.formation == 0 || unit.formation == 1, "invalid unit formation");
+        require(unit.arrivalTurn >= 0, "invalid arrival turn");
+        require((unit.hexId >= 0 && unit.hexId < 10000) || unit.hexId == 99999, "invalid unit hex");
+        require(unit.orgIdx == -1 || (unit.orgIdx >= 0 && size_t(unit.orgIdx) < state.orgs.size()),
+                "unit references an absent org");
+        require(unit.attachedOrgIdx == -1 ||
+                    (unit.attachedOrgIdx >= 0 && size_t(unit.attachedOrgIdx) < state.orgs.size()),
+                "unit is attached to an absent org");
+        require(unit.defensesThisTurn >= 0, "negative defenses this turn");
+        require(unit.combatCounter >= 0 && unit.menAtRemoval >= -1 && unit.menAtStart >= 0,
+                "negative combat counter or recorded men");
+        // The domains 00405ff0 clamps .udt f30 and f34 to.
+        require(unit.fleeMode >= 0 && unit.fleeMode <= 2 &&
+                    ((unit.fleeTargetHexId >= 0 && unit.fleeTargetHexId < 10000) ||
+                     unit.fleeTargetHexId == kNoFleeTarget),
+                "invalid unit flee state");
     }
     for (const auto& leader : state.leaders) require(side(leader.side), "invalid leader side");
     auto leaderRef = [&](int idx) { return idx == -1 || (idx >= 0 && size_t(idx) < state.leaders.size()); };

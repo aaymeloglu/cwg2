@@ -2,6 +2,8 @@
 
 #include <array>
 #include <optional>
+#include <ranges>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -83,9 +85,12 @@ struct BattleUnit {
     // roster +0xc4: index into BattleState::orgs of the org named by .UDT f22 (roster
     // +0xc0, 99999 = none), whose commander rides with this unit; -1 when none. 0044aed0
     // reads that commander's leader record instead of the unit's own (leaderInfluenceValue).
-    // Mutable in the original: 0044d610 ('C' order), 0046bc16 (org dialog) and 004165ba
-    // (map click) rewrite +0xc0/+0xc4. Port bound: none of those writers is ported yet.
+    // 0044d610 moves this reference between subordinates.
     int attachedOrgIdx = -1;
+    // 0044abe0 on load and at half start. The next move or reassignment changes
+    // the live partner but leaves these two bands alone until the next refresh.
+    int hqBand = 0;           // +0xdc, 1 within three hexes, 2 within eight
+    bool commanderNear = false;  // +0xe0, second echelon within three hexes
     int arrivalTurn = 0;       // .UDT column 13; cleared when placed
 
     // +0xa4..+0xa9: direction order from 004747e0; rear attacks read
@@ -274,6 +279,18 @@ struct BattleState {
     // The .SCF `level=` key ([0x4ec18c]); 0044acf0 reads it (commandingHqUnit). A load-time fact:
     // not saved, restoreBattle takes the scenario's.
     int scenarioLevel = 0;
+    // Bound from pre-battle preferences on entry, including a restore. Beginner
+    // ignores both distance bands, so we omit its otherwise unused refresh.
+    bool blendCommanders = false;
+
+    // Original roster order across the two storage groups is given by rosterIndex.
+    // These views traverse the placed group then the pending group, including removed slots.
+    auto rosterRecords() const {
+        return std::views::join(std::array{std::span{units}, std::span{pendingReinforcements}});
+    }
+    auto rosterRecords() {
+        return std::views::join(std::array{std::span{units}, std::span{pendingReinforcements}});
+    }
     // Civilwar.ini's [main] VP constants (ScenarioSet::vpRules, 0045ab90). A load-time fact: not saved,
     // restoreBattle takes the current one.
     VpRules vpRules;

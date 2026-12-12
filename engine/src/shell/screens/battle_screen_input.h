@@ -418,6 +418,9 @@ public:
     std::optional<BattleHud::ButtonBar1Art> buttonBar1Art() const;
     // The selected unit when it belongs to the side playing the half (the orders' common gate).
     std::optional<int> ownSideSelection() const;
+    // The panel selection persists when inspecting the other side (00417010).
+    // Returns nullopt for an unset or stale index.
+    std::optional<int> resolvePanelUnit(int side) const;
 
     // The tail every executed order ends with (Move 0044d4e0:26-34, Attack 0044d2b0, Rest 0044cbf0,
     // Dig In 0044cda0, Formation 0044cee0, Rally 0044c850 / 0044ca90): when 0044a670 says the unit can
@@ -703,12 +706,6 @@ private:
     // fills timeOfDayBonus and eligibility (S11-1 posture: no
     // trailing-parameter tail).
     AttackResult finalizeAttack(int unitIdx, int toHexId, AttackOptions opts);
-
-    // Stage 11 Task 5 fold: the shared "which unit is THIS panel showing"
-    // resolution prepareManualRally() and toggleCharge() both need (own
-    // citation, at the definition) -- nullopt for an unset or stale/
-    // out-of-range lastSelected() index, never a crash.
-    std::optional<int> resolvePanelUnit(int side) const;
 
     // Complete read-only direct/approach ordinary feasibility. Runs before
     // the stack picker and validates indices before any attacker dereference.

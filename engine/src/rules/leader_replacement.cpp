@@ -8,8 +8,7 @@
 #include <unordered_set>
 #include <vector>
 
-#include "gamedata/roster.h"      // organizationStrength
-#include "rules/combat_basics.h"  // unitClassOf
+#include "rules/combat_basics.h"  // unitClassOf, effectiveStrength
 #include "rules/org_chart.h"      // firstOrgWithId
 
 namespace cwg2 {
@@ -54,12 +53,11 @@ int lastLeaderRowWithId(const BattleState& s, int id) {
 bool orgHasUnit(const BattleState& s, int orgIdx) {
     if (!s.orgs[size_t(orgIdx)].hasUnit) return false;
     bool named = false;
-    for (const auto* units : {&s.units, &s.pendingReinforcements})
-        for (const BattleUnit& u : *units) {
-            if (u.orgIdx != orgIdx) continue;
-            if (!s.removedFromRoster(u)) return true;
-            named = true;
-        }
+    for (const BattleUnit& u : s.rosterRecords()) {
+        if (u.orgIdx != orgIdx) continue;
+        if (!s.removedFromRoster(u)) return true;
+        named = true;
+    }
     return !named;
 }
 
@@ -74,9 +72,8 @@ std::vector<bool> referencedLeaders(const BattleState& s) {
     const auto mark = [&](int idx) {
         if (validLeader(s, idx)) ids.insert(s.leaders[size_t(idx)].id);
     };
-    for (const auto* units : {&s.units, &s.pendingReinforcements})
-        for (const BattleUnit& u : *units)
-            if (!s.removedFromRoster(u)) mark(u.leaderIdx);
+    for (const BattleUnit& u : s.rosterRecords())
+        if (!s.removedFromRoster(u)) mark(u.leaderIdx);
     for (const OrgState& org : s.orgs) {
         mark(org.commanderIdx);
         mark(org.u18LeaderIdx);
@@ -238,23 +235,19 @@ int tier6Mint(BattleState& s, int orgIdx, Rng& rng) {
     }
     minted.id = nextMintedLeaderId(s.leaders, org.side);  // 463154 -> 0041de30
     s.leaders.push_back(minted);
-    // The mint's closing resolve (4631ad). No org names the new row yet, so its +0x84 is the stack
-    // record's unset value (pins-writeback §6; port: kNoneId) and no other row changes.
-    deriveHomeOrgIds(s);
+    // No org names this row yet, so 4631ad would leave its home org unset.
     return int(s.leaders.size()) - 1;
 }
 
 // 004637e0 (4637e0..46383c): in the org at leader L's +0x88, every pool slot whose
 // resolved index is L is emptied (46382b sets the id to 99999; the stale index is
 // harmless because every reader tests the id first). The original re-resolves only at
-// the apply that follows; re-deriving +0x84 here as well gives the same values, since
-// nothing reads them in between.
+// the apply that follows.
 void removeFromOrgPool(BattleState& s, int L) {
     const int orgIdx = leaderOrgIdx(s, L);
     if (orgIdx == kNoIndex) return;
     for (int& slot : s.orgs[size_t(orgIdx)].poolIdx)
         if (slot == L) slot = kNoIndex;
-    deriveHomeOrgIds(s);
 }
 
 // The two apply steps the tier chain runs with.
@@ -342,7 +335,7 @@ LeaderCasualtyOutcome rollLeaderCasualty(BattleState& state, int unitIdx, double
 
     // 00462b80: chance from the effective strength (00475180) on CURRENT men (+0xbc),
     // the severity and a rear-attack bonus; an HQ (class 4) halves it.
-    const int strength = organizationStrength(unit.stat7, unit.stat8, unit.men);
+    const int strength = effectiveStrength(unit);
     double pctWound = (strength * 3.0 + 1500.0) * (1.0 / 6000.0) * severity;
     if (rearAttack) pctWound += 0.05;
     if (unitClassOf(unit, unitTypes) == 4) pctWound *= 0.5;

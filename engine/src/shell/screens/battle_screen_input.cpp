@@ -273,18 +273,19 @@ std::optional<int> BattleScreenInput::ownSideSelection() const {
     return unitIdx;
 }
 
+// 0045db30, 004bb9d0 and 004bb500 gate both the button art and the orders on 004ffa08.
 OrderResult BattleScreenInput::checkFormationToggle(std::optional<int> unitIdx) const {
-    if (!unitIdx) return {false, ""};
+    if (!unitIdx || model_.placingCommanderOrg) return {false, ""};
     return cwg2::checkFormationToggle(model_.state, *unitIdx, ruleTables());
 }
 
 OrderResult BattleScreenInput::checkDigIn(std::optional<int> unitIdx) const {
-    if (!unitIdx) return {false, ""};
+    if (!unitIdx || model_.placingCommanderOrg) return {false, ""};
     return cwg2::checkDigIn(model_.state, *unitIdx, unitTypes_, model_.set.map, tileInfo_, terrFx_, transFx_);
 }
 
 OrderResult BattleScreenInput::checkRest(std::optional<int> unitIdx) const {
-    if (!unitIdx) return {false, ""};
+    if (!unitIdx || model_.placingCommanderOrg) return {false, ""};
     return cwg2::checkRest(model_.state, *unitIdx, unitTypes_, model_.set.map, tileInfo_, terrFx_, transFx_);
 }
 

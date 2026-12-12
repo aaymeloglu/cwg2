@@ -8,6 +8,7 @@
 #include "gamedata/turn_schedule.h"
 #include "rules/combat_basics.h"  // roundHalfAway (00475250)
 #include "rules/movement.h"  // hexColRow/hexIdOf/hexNeighbors
+#include "rules/org_chart.h"
 #include "rules/retreat.h"   // admitsUnit (004dca30)
 #include "rules/vp_accrual.h"  // accrueHeldHexVp (0045a8a0)
 
@@ -174,6 +175,7 @@ EndHalfResult TurnController::startNextHalf(BattleState& state, const RuleTables
     //    buildBattleState's roster-snapshot seeded it with.
     result.arrivals = arriveReinforcements(state, state.currentSide, state.turn, tables);
     resetUnitsForNewTurn(state, unitTypes);
+    refreshCommanderBands(state);  // 004c02d0, after arrivals and reset
     if (state.fogOfWar) refreshSpotting(state, tables);  // 004bf710 after 004c02d0
 
     return result;

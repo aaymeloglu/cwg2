@@ -9493,6 +9493,8 @@ seeded 2) moves to #45 with the flee.
 
 ## Stage 28 — #54 part 1: `0044b8b0`, the leader health rescale (2026-11-26)
 
+For part 2, see [commander reassignment and influence](commanders.md).
+
 Pins: `re/export/stage28-evidence/pins-54.md` (bytes via `re/export/stage15-evidence/disasm.py`; one pass).
 
 - **Formula.** `0044b8f0(stat, health)` (`44b8f0..44b90d`): `stat * (100 + (health − 99) / 2) / 100`, both
