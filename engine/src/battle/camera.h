@@ -1,5 +1,9 @@
 #pragma once
 
+#include <algorithm>
+
+#include "battle/hex_geometry.h"
+
 namespace cwg2 {
 
 // An inclusive [colLo,colHi] x [rowLo,rowHi] rectangle of hex indices —
@@ -11,52 +15,36 @@ struct VisibleHexRange {
     int rowLo = 0, rowHi = -1;
 };
 
-// The scroll state for a battle map view: (scrollCol, scrollRow) is the hex
-// whose screen position is given by the pixelOffset formulas below — with
-// the current kCenterX/kCenterY == 0 that places it at the viewport's
-// top-left edge, but that is a placeholder, not a guaranteed convention: once
-// Task 10/13 pins the real centring constants (re/notes/battlefield.md "Open
-// items"), the scroll hex lands wherever those constants put it. Clamped so
-// the map's last column/row lands exactly kHalfSpanX/Y hexes from the scroll
-// hex (render_ClampViewport's own maxScroll = mapDimension - halfSpan
-// formula, Round-3 Item 3 disassembly chase -- NOT "the map's edge reaches
-// the raw 640x480 screen edge", which is a DIFFERENT, larger bound: the
-// original's own halfSpan is derived from a viewport-height constant smaller
-// than the full screen, since 115px of it is the battle HUD's own bottom bar
-// (battle_hud.cpp's kBarY), not scrollable map. Mirrors state_SetMapScroll
-// (004845f0) + render_ClampViewport (0049fde0); re/notes/unitgfx.md Q5.
+// The scroll position is a hex ID split into column and row. Both zoom
+// levels share this state, including the content shift when the menu opens.
 class Camera {
 public:
-    // render_ClampViewport's (0049fde0) own dynamic per-viewport-state
-    // formula (ceil((DAT_005f39a4+DAT_005f2940)/kXPitch), ceil((DAT_005f39a8+
-    // DAT_005f452c)/(kYHalf*2))) evaluated at the battle-open window state's
-    // fixed inputs (Round-3 Item 3 disassembly chase, fresh Ghidra pass, not
-    // assumed: DAT_005f39a4=17, DAT_005f2940=0x27a=634 -> ceil(651/53)=13;
-    // DAT_005f39a8=30, DAT_005f452c=DAT_005f4de8+0x16a -> with the menu-shown
-    // battle-start state DAT_005f4de8=0 (already pinned, battle_hud.cpp's own
-    // kBarY citation), DAT_005f452c=362 -> ceil(392/60)=7). Stage 5 never
-    // re-derives half-spans for a resized/zoomed window, so these are safe
-    // compile-time constants rather than a re-implementation of the dynamic
-    // formula. Shared by scroll clamping (below) AND camera-centring
-    // (BattleScreen::centerCameraOnFirstPlayerUnit's own scrollTo(col-6,
-    // row-3) -- FUN_004b7660 halves these same two constants).
+    // 0049fde0 at the battle window's 634 by 362 client area and
+    // 00454970 for the fixed half-size map. See map-zoom.md Z1.
     static constexpr int kHalfSpanX = 13, kHalfSpanY = 7;
 
     Camera(int mapCols, int mapRows);
 
+    void toggleZoom();
+    bool halfZoom() const { return halfZoom_; }
+    int spanX() const { return halfZoom_ ? 24 : kHalfSpanX; }
+    int spanY() const { return halfZoom_ ? 12 : kHalfSpanY; }
+    int pitchX() const { return halfZoom_ ? 27 : HexGeometry::kXPitch; }
+    int cellW() const { return HexGeometry::width(halfZoom_); }
+    int cellH() const { return HexGeometry::height(halfZoom_); }
     void scrollTo(int col, int row);
+    void scrollToFocus(int col, int row);  // 00432290, centre on unit or overview click
     void scrollBy(int deltaCol, int deltaRow) { scrollTo(scrollCol_ + deltaCol, scrollRow_ + deltaRow); }
 
     int scrollCol() const { return scrollCol_; }
     int scrollRow() const { return scrollRow_; }
-    int maxScrollCol() const { return maxScrollCol_; }
-    int maxScrollRow() const { return maxScrollRow_; }
+    int maxScrollCol() const { return std::max(0, mapCols_ - spanX()); }
+    int maxScrollRow() const { return std::max(0, mapRows_ - spanY() - int(halfZoom_)); }
 
     int mapCols() const { return mapCols_; }
     int mapRows() const { return mapRows_; }
 
-    // g_ScrollPixelX/Y (state_SetMapScroll 004845f0): kXPitch*scrollCol -
-    // kCenterX, kYHalf*scrollRow*2 - kCenterY.
+    // 004845f0 and 00443610 use the current pitch and scroll inset.
     int pixelOffsetX() const;
     int pixelOffsetY() const;
 
@@ -85,7 +73,7 @@ public:
 private:
     int mapCols_, mapRows_;
     int scrollCol_ = 0, scrollRow_ = 0;
-    int maxScrollCol_, maxScrollRow_;
+    bool halfZoom_ = false;
     int contentTopY_ = 0;  // menu-bar content shift; see setContentTopY()
 };
 

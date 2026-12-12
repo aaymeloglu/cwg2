@@ -18,7 +18,8 @@ struct MapReportPaint {
     int difficulty;
     std::function<bool(int)> unitVisible;
 
-    void draw(IndexedFramebuffer& fb, const BattleModel& model, int hexId, ScreenXY pos, int top) const;
+    void draw(IndexedFramebuffer& fb, const BattleModel& model, int hexId, ScreenXY pos, int top,
+              bool halfZoom = false) const;
 };
 
 }  // namespace cwg2

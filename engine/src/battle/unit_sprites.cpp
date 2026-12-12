@@ -7,11 +7,12 @@
 
 namespace cwg2 {
 
-UnitSpriteSet UnitSpriteSet::load(const GameDataPaths& paths) {
+UnitSpriteSet UnitSpriteSet::load(const GameDataPaths& paths, bool halfZoom) {
     UnitSpriteSet us;
+    us.halfZoom_ = halfZoom;
     us.sheets_.resize(2 * kSheetsPerSide);
     for (int side = 0; side < 2; ++side) {
-        const std::string prefix = side == 0 ? "SOUTH" : "NORTH";
+        const std::string prefix = halfZoom ? (side == 0 ? "S" : "N") : (side == 0 ? "SOUTH" : "NORTH");
         for (int file = 0; file < kSheetsPerSide; ++file) {
             const std::string filename = prefix + std::to_string(file + 1) + ".LBM";
             us.sheets_[side * kSheetsPerSide + file] =
@@ -50,7 +51,7 @@ std::optional<CellRef> UnitSpriteSet::cell(int gfxClass, int side, int state, in
 
     const int row = state + (gfxClass & 3) * 2;
     const int col = (facing < 3) ? (facing * 3 + tier) : 7;
-    return gridCell(sheet, col, row, HexGeometry::kCellW, HexGeometry::kCellH);
+    return gridCell(sheet, col, row, HexGeometry::width(halfZoom_), HexGeometry::height(halfZoom_));
 }
 
 }  // namespace cwg2

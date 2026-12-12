@@ -563,7 +563,7 @@ TEST_CASE("corpus #255 [RE 00485090, 00453f70]: a pressed strip button shows its
         {BattleHud::kTentButtonIndex, false, 0xcd, 0x52, 0xcd, 0x3d, 0x24, kBB, 113},
         {BattleHud::kMenuButtonIndex, false, 0xf1, 0x52, 0xf1, 0x3d, 0x24, kBB, 150},
         {BattleHud::kUndoButtonIndex, false, 0xeb, 0x101, 0xeb, 0xec, 0x22, kTurn, 36},
-        {7 /* Zoom, unwired */, false, 0x10f, 0x101, 0x10f, 0xec, 0x22, kTurn, 73},
+        {BattleHud::kZoomButtonIndex, false, 0x10f, 0x101, 0x10f, 0xec, 0x22, kTurn, 73},
         {BattleHud::kEndTurnButtonIndex, false, 0x115, 0x52, 0x115, 0x3d, 0x24, kTurn, 143},
     };
     constexpr int kCutH = 0x13, kStripY = 458, kBlockW = 190;
@@ -1143,7 +1143,7 @@ TEST_CASE("minimap: drag by the title bar moves the window; click inside recente
 
     // Click inside the content area recenters the camera.
     const Rect content = hud.minimapContentRect();
-    hud.handleEvent(UiEvent::mouseDown(content.x + 6, content.y + 9), cam);  // -> col2,row3
+    hud.handleEvent(UiEvent::mouseDown(content.x + 17, content.y + 14), cam);  // (17 - 11, 14 - 5) / 3
     CHECK(cam.scrollCol() == 2);
     CHECK(cam.scrollRow() == 3);
 

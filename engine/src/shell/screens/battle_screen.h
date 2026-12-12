@@ -571,12 +571,13 @@ private:
 
     // Stage 36 (#146, re/notes/night-reload.md): the day or night art set -- the
     // MAINSCRN/NMAINSCR palette and everything resolved against it (battlePalette_,
-    // the styles, menuBar_, chrome_), tiles_, mods_, mapBits_ -- and model_.night.
+    // the styles and menuBar_), map sheets -- and model_.night.
     // Loads into locals first -- the palette, modifier and mapbits sheets, and every
     // HEX page the map draws -- so a missing file throws before anything changes; then
     // assigns the members in place, so renderer_'s and hud_'s references stay valid.
     // Needs tileInfo_. Called by enter() and at a day/night crossing (finishEndTurn).
     void loadPeriodArt(AppContext& ctx, bool night);
+    void toggleZoom(AppContext& ctx);
     // The battle music for `night`, campaignSideFlag() and the Options pref (battleMusicList).
     // An unchanged list keeps playing (004aff71). Called by enter(), on an overlay's close and on
     // every advance (004bfc96), after any art reload. `sameId`: the advance stayed in the period, so
@@ -884,23 +885,24 @@ private:
     // learn "this battle already has a name").
     std::string currentSaveName_;
 
-    // Built in enter(); all borrowed by renderer_, which must not outlive
-    // them (map_renderer.h's lifetime contract) — hence plain members here,
-    // not locals, all owned by this screen for exactly as long as it lives.
-    // (A SEPARATE TileInfoTable copy IS a member now too, Task 8 --
-    // TileSet::load() still copies its own internal one rather than
-    // borrowing, but rules::moveCost/legalMoves need their own resolvable
-    // table independent of TileSet's private one; see enter()'s own load.)
-    TileSet tiles_;
-    ModifierCells mods_;
+    // The overview always borrows the full-resolution tiles. The half-size
+    // sheets and font load on the first zoom and stay cached for this battle.
+    struct PeriodArt {
+        TileSet tiles;
+        ModifierCells mods;
+        MapBitsSet bits;
+        UnitChromeSet chrome;
+    };
+    PeriodArt mapArt(const GameDataPaths& paths, bool night, bool halfZoom,
+                     const std::array<Color, 256>& palette) const;
+    PeriodArt fullArt_;
     UnitSpriteSet sprites_;
-    MapBitsSet mapBits_;
-    // Default-constructed here; enter() replaces this with
-    // UnitChromeSet::generate(ctx.palette.master()) once the live palette is
-    // known (Item 2 — see map_renderer.h's own citation). Outline art is
-    // real as of that fix; vpFlag() is a SEPARATE, still-unpinned gap
-    // (source .lbm never identified) and stays nullopt regardless.
-    UnitChromeSet chrome_;
+    struct HalfMap {
+        PeriodArt art;
+        UnitSpriteSet sprites;
+        FontAtlas font;
+    };
+    std::optional<HalfMap> halfMap_;
     SpreadTable unitTypes_;
     // Stage 6 Task 8.5: WEAPON.TXT, the supply-pool ladder's own cost source
     // (rules::weaponSupplyInfo's own citation) -- loaded alongside
@@ -1133,15 +1135,7 @@ private:
     MenuBar menuBar_;
     MapReports reports_;
     void syncMapReports();
-    // Display > "Show Victory Point Locations" (menu_cmd::kShowVpLocations).
-    // Gates renderUnits' captured-hex VP flag. Default true = the always-on
-    // Stage 6 Task 12 rendering; the menu item toggles it. NOTE (honest
-    // deferral): this gates the existing OWNED-hex flag, the closest VP
-    // rendering the port has -- NOT an all-objective-locations overlay (the
-    // original item's fuller intent, unrendered here). Default-checked
-    // diverges from menu.md's default-unchecked so toggling never hides the
-    // gameplay-important ownership flags by surprise; flagged for Task 15.
-    bool showVpLocations_ = true;
+    void syncDisplayMenu();
     // S10-5 fold: ONE ConfirmModal slot shared by three purposes that used to
     // be three separate members (confirmModal_/stackChoiceModal_/rallyModal_)
     // -- openModal_ (below) says which is current. Safe because the three

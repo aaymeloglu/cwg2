@@ -30,11 +30,11 @@ struct ReportFixture {
         model.state.units[0].spotted = false;
     }
 
-    IndexedFramebuffer paint(int hex = 101, ScreenXY pos = {100, 100}) const {
+    IndexedFramebuffer paint(int hex = 101, ScreenXY pos = {100, 100}, bool half = false) const {
         IndexedFramebuffer fb;
         MapReportPaint layer{reports, {fx.unitTypes, fx.weapons, model.set.map, fx.tileInfo, fx.terrFx, fx.transFx},
                              font, 0, [this](int i) { return model.state.unitVisible(i); }};
-        layer.draw(fb, model, hex, pos, 0);
+        layer.draw(fb, model, hex, pos, 0, half);
         return fb;
     }
 };
@@ -174,4 +174,22 @@ TEST_CASE("F11 reads both changed VP values, omits zero and uses value-mode MAPB
     CHECK(bits.vpValueOwner(0)->srcX == 350);
     CHECK(bits.vpValueOwner(1)->srcX == 420);
     CHECK(bits.vpValueOwner(kUnownedHex)->srcX == 280);
+}
+
+TEST_CASE("Half-map reports use the compact offsets and field widths", "[map-zoom][map-reports]") {
+    ReportFixture f;
+    f.model.state.units[0].mp = 2;
+    f.reports.toggle(MapReport::MaxMp);
+    f.reports.toggle(MapReport::RemainingMp);
+    f.reports.toggle(MapReport::HexNumber);
+    f.model.set.map.hexes[1 * f.model.set.map.info.ysize + 1].hexId = 101;
+    auto fb = f.paint(101, {100, 100}, true);
+    CHECK(fb.pixel(120, 99) == '5');
+    CHECK(fb.pixel(120, 113) == '2');
+    CHECK(fb.pixel(111, 120) == '1');
+    f.reports.toggle(MapReport::VictoryPoints);
+    f.model.state.setVpPair(101, {6, 3});
+    fb = f.paint(101, {100, 100}, true);
+    CHECK(fb.pixel(122, 109) == '6');
+    CHECK(fb.pixel(122, 99) == '3');
 }

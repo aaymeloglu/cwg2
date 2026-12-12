@@ -12,6 +12,15 @@ namespace cwg2 {
 // Authored scenario plus mutable battle state. Selection indexes state.units,
 // not the roster (off-board units and reinforcements make those spaces differ).
 struct BattleModel {
+    // 00455ff0, Ctrl-F2 through Ctrl-F7. Only one Overview highlight is active.
+    enum class Highlight { VictoryPoints, Ready, Fleeing, LowSupply, Commanders, Reinforcements };
+    struct Display {
+        bool grid = false;
+        bool defended = true;
+        bool grayout = true;
+        std::optional<Highlight> highlight;
+    } display;
+
     explicit BattleModel(ScenarioSet s) : set(std::move(s)), state(buildBattleState(set)) {}
 
     // Restoration preserves the state's validated membership AND stack order.

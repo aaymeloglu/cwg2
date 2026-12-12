@@ -283,7 +283,8 @@ struct BattleScreenTestApi {
         const MapBitsSet& mapBits;
     };
     static PeriodArt periodArtForTest(const BattleScreen& s) {
-        return {s.battlePalette_, s.tiles_, s.mods_, s.mapBits_};
+        const auto& art = s.camera_ && s.camera_->halfZoom() ? s.halfMap_->art : s.fullArt_;
+        return {s.battlePalette_, art.tiles, art.mods, art.bits};
     }
 
 private:

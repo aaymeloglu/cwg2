@@ -45,7 +45,7 @@ struct MapReportPaint;
 // unrelated to this fix, its own .lbm gap is untouched.
 class UnitChromeSet {
 public:
-    enum class Outline { kBlueAtRest, kWhiteSelected, kRedSelectedEnemy };
+    enum class Outline { kBlueAtRest, kWhiteSelected, kRedSelectedEnemy, kGrid };
 
     // vpFlag()-only test seam (unchanged from before this task).
     static UnitChromeSet forTest(IndexedImage sheet);
@@ -54,12 +54,12 @@ public:
     // a test wants to control the exact ring pixels (e.g. proving draw
     // order) rather than exercising generate()'s real geometry.
     static UnitChromeSet forTestOutline(IndexedImage sheet);
-    // The real, production ring art (Item 2): draws all three Outline states
+    // The real, production ring art: grid ink 0x76 and three unit outline states
     // into a small generated sheet, coloured via nearestIndex against
     // battlefield.md's directly-sampled oracle RGB triples (blue (0,0,245),
     // white (255,255,255), red (234,51,35) — see map_renderer.cpp's own
     // citation).
-    static UnitChromeSet generate(const std::array<Color, 256>& palette);
+    static UnitChromeSet generate(const std::array<Color, 256>& palette, bool halfZoom = false);
 
     // Friendly at-rest (blue) / friendly selected (white) / enemy selected
     // (red) hex outline.
@@ -71,6 +71,7 @@ public:
 
 private:
     std::unique_ptr<IndexedImage> sheet_;         // vpFlag only
+    bool halfZoom_ = false;
     std::unique_ptr<IndexedImage> outlineSheet_;  // outline only (generate()/forTestOutline())
 };
 
@@ -141,13 +142,6 @@ public:
     // (or empty) means "no attack overlay" — every unreachable hex shades, the
     // pre-bug-10 behavior. Only consulted when `reachableHexes` is non-null
     // (shading is off entirely without a selected current-side unit anyway).
-    // `showVpFlags` (Stage 6 Task 14, Display > "Show Victory Point
-    // Locations" menu toggle): when false, the per-hex owned-side VP flag is
-    // suppressed. Default true = the always-on Stage 6 Task 12 behavior every
-    // other caller keeps. NOTE: this gates the CAPTURED-hex ownership flag the
-    // port already draws, the closest existing VP rendering -- not an
-    // all-objective-locations overlay (the original menu item's fuller intent,
-    // which the port doesn't render yet); see battle_screen.cpp's own citation.
     // `animSprite` (Stage 6 playtest bug 9, gameplay.md §1 "Movement
     // animation: hex-by-hex slide (not instant)"): when non-null, the named
     // unit is NOT drawn at its committed BattleState hex — it is drawn at
@@ -164,7 +158,7 @@ public:
     void renderUnits(IndexedFramebuffer& fb, const Camera& cam, const BattleModel& model,
                      const std::unordered_map<int, int>* reachableHexes = nullptr,
                      const std::unordered_set<int>* attackableHexes = nullptr,
-                     bool showVpFlags = true, const MoveAnimSprite* animSprite = nullptr,
+                     const MoveAnimSprite* animSprite = nullptr,
                      const std::unordered_set<int>* indirectBlindHexes = nullptr,
                      const MapReportPaint* reports = nullptr) const;
 

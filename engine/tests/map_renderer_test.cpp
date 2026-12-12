@@ -409,8 +409,7 @@ TEST_CASE("renderUnits: unit figure draws at its hex; markers stack in original 
     // per-marker offset. Marking every layer's cell at local (0,0) means the
     // final framebuffer pixel at the hex origin is whichever layer drew LAST;
     // this single pixel therefore pins the full order figure(1)->org(2)->
-    // dugIn(4)->outline(5) in one assertion (pips are excluded here — they
-    // only draw on a stacked hex, covered by the next test).
+    // dugIn(4)->outline(5) in one assertion (the defense count is zero).
     std::vector<IndexedImage> sheets;
     for (int i = 0; i < 8; ++i) sheets.push_back(blankSheet(640, 480));
     sheets[0].pixels[0 * 640 + 0] = 1;  // type1/gfxClass0,state0,facing0,tier0 -> rect(0,0,70,60)
@@ -430,8 +429,7 @@ TEST_CASE("renderUnits: unit figure draws at its hex; markers stack in original 
     ModifierCells mods = ModifierCells::forTest(blankSheet(70, 60));
 
     // side0, unitTypeId1 (gfxClass0), attachedOrgId=555 (org marker gate),
-    // dugIn=1 (dug-in gate); a single occupant, so pips (gated on a stacked
-    // hex) never fire.
+    // dugIn=1 (dug-in gate), no defenses this turn.
     // row=1, not 0 (Stage 7 Task 9 hex-parity fix): odd column 1 no longer
     // carries the +30 y-offset (hex_geometry.h's own citation), so (1,0)'s
     // own screen y goes negative -- row=1 keeps this test's own hex safely
@@ -499,7 +497,7 @@ TEST_CASE("renderUnits: a mid-move unit draws at its slide hex, not its committe
     // The unit is mid-slide, currently occupying (1,1) -- one hex north of its
     // committed (1,2) destination.
     const MoveAnimSprite anim{/*unitIdx=*/0, /*hexId=*/1 * 100 + 1};
-    renderer.renderUnits(fb, cam, model, nullptr, nullptr, true, &anim);
+    renderer.renderUnits(fb, cam, model, nullptr, nullptr, &anim);
 
     const ScreenXY committed = hexToScreen(cam, 1, 2);
     const ScreenXY slide = hexToScreen(cam, 1, 1);
@@ -1573,7 +1571,37 @@ TEST_CASE("renderUnits: an indirect target without LOS draws the mark-2 cell", "
             blind.insert(102);
         IndexedFramebuffer fb;
         fb.clear(0);
-        renderer.renderUnits(fb, cam, model, &reachable, &attackable, true, nullptr, &blind);
+        renderer.renderUnits(fb, cam, model, &reachable, &attackable, nullptr, &blind);
         CHECK(fb.pixel(p.x + 4, p.y + 4) == (lof ? 11 : 0));
     }
+}
+
+TEST_CASE("Times Defended draws the side's capped count even for a lone unit", "[display]") {
+    IndexedImage sheet = blankSheet(640, 480);
+    // Side 1, no stack, n = 1..3. The center is clear of outlines.
+    for (int n = 1; n <= 3; ++n)
+        sheet.pixels[(3 * 60 + 30) * 640 + (2 + n) * 70 + 35] = uint8_t(100 + n);
+    auto bits = MapBitsSet::forTest(std::move(sheet));
+    auto sprites = blankUnitSprites();
+    auto chrome = blankChrome();
+    auto types = miniUnitTypes();
+    auto tiles = TileSet::forTest(miniTileInfo(), {blankSheet(640, 480)});
+    auto mods = ModifierCells::forTest(blankSheet(70, 60));
+    MapRenderer renderer(tiles, mods, sprites, bits, chrome, types);
+    BattleModel model(makeRosterSet({makeUnit(1, 1, 1, 1, 1, 100, 100)}));
+    Camera cam(3, 3);
+    const auto pos = hexToScreen(cam, 1, 1);
+    IndexedFramebuffer fb;
+    auto pixel = [&]() {
+        fb.clear(0);
+        renderer.renderUnits(fb, cam, model);
+        return fb.pixel(pos.x + 35, pos.y + 30);
+    };
+    CHECK(pixel() == 0);
+    for (int n : {1, 2, 3, 4}) {
+        model.state.units[0].defensesThisTurn = n;
+        CHECK(pixel() == 100 + std::min(3, n));
+    }
+    model.display.defended = false;
+    CHECK(pixel() == 0);
 }

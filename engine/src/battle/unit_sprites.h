@@ -11,16 +11,14 @@
 namespace cwg2 {
 
 // Unit figure sprites: SOUTH1-4.LBM (side 0, Confederate) / NORTH1-4.LBM
-// (side 1, Union) — full zoom only; the half-zoom N1-4.LBM/S1-4.LBM twins are
-// out of scope (unitgfx.md Q1). Each side's 4 sheets carry 16 gfx-classes, 4
-// per sheet (file index = gfxClass/4); a sheet is the same 9x8 grid of 70x60
-// cells (HexGeometry::kCellW/kCellH) as terrain hex sheets. A class occupies
+// (side 1, Union), S1-4 and N1-4 at half zoom. Each side has four
+// sheets with four classes each (file index = gfxClass/4). A class uses
 // 2 sheet rows (row = state + (gfxClass&3)*2) and 9 columns (col =
 // facing*3+tier for facing<3, fixed col 7 for facing==3) — the cellIndex
 // formula from sprite_LoadUnitSprites (004d8c30) / sprite_SelectUnitCell
 // (004d9740, unitgfx.md Q2):
 //   cellIndex = (((((gfxClass*2+side)*2+zoom)*2+state)*4+facing)*3+tier)
-// with zoom fixed to full (0) here.
+// One set holds one zoom level.
 //
 // Gating: 004d8c30's loader guards which (gfxClass,state,facing,tier) combos
 // actually get a pixel copy — gfxClass >= 13 gets none at all; gfxClass 10 on
@@ -49,9 +47,8 @@ namespace cwg2 {
 // set) — the UnitSpriteSet must outlive any CellRef taken from it.
 class UnitSpriteSet {
 public:
-    static UnitSpriteSet load(const GameDataPaths& paths);
-    // sheets.size() must be 8 (full zoom only, half-zoom slots are not
-    // modeled): [south1,south2,south3,south4,north1,north2,north3,north4],
+    static UnitSpriteSet load(const GameDataPaths& paths, bool halfZoom = false);
+    // sheets.size() must be 8: [south1,south2,south3,south4,north1,north2,north3,north4],
     // i.e. side*4+fileIndex, matching sheetFor's indexing.
     static UnitSpriteSet forTest(std::vector<IndexedImage> sheets);
 
@@ -64,6 +61,7 @@ public:
     const IndexedImage* sheetForTest(int side, int fileIndex) const;
 
 private:
+    bool halfZoom_ = false;
     static constexpr int kClassesPerSheet = 4;
     static constexpr int kSheetsPerSide = 4;
 

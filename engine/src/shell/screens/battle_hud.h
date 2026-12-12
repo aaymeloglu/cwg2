@@ -349,7 +349,7 @@ public:
     // panel's. BattleScreen refuses a left click here during an AI half
     // (unit-panel-strip.md "AI-half gate").
     bool panelWindowAt(int x, int y) const {
-        return !minimapRect_.contains(x, y) && (panelRect(0).contains(x, y) || panelRect(1).contains(x, y));
+        return !minimapRect().contains(x, y) && (panelRect(0).contains(x, y) || panelRect(1).contains(x, y));
     }
     static Rect messageRect();
     // Left-to-right on screen: 0-2 = ButtonBar1 (dig-in/rest/formations),
@@ -372,6 +372,7 @@ public:
     // TurnDisplay's own trio (index 6-8: undo/zoom/end turn -- kButtonCount's
     // own citation). Stage 6 Task 7 wires end-turn; Task 8 wires undo.
     static constexpr int kEndTurnButtonIndex = 8;
+    static constexpr int kZoomButtonIndex = 7;
     static constexpr int kUndoButtonIndex = 6;
     // ButtonBar1's own trio (index 0-2 -- kHints' own citation, battle_hud.cpp).
     // Stage 6 Task 8.5 wires all three.
@@ -438,7 +439,13 @@ public:
     // the title-bar height its own h-formula's "+12" budgets for.
     static constexpr int kMinimapHexPx = 3;
     static constexpr int kMinimapTitleH = 12;
-    Rect minimapRect() const { return minimapRect_; }
+    // 004d03b0 ShowWindow keeps the dragged location for the next restore.
+    void setOverviewVisible(bool visible) {
+        overviewVisible_ = visible;
+        if (!visible) minimapDragging_ = minimapFocused_ = false;
+    }
+    bool overviewVisible() const { return overviewVisible_; }
+    Rect minimapRect() const { return overviewVisible_ ? minimapRect_ : Rect{}; }
     Rect minimapContentRect() const;
     // The camera's visible-hex window, converted to minimap pixels and CLAMPED
     // fully inside minimapContentRect() -- battlefield.md's documented,
@@ -568,7 +575,7 @@ private:
     // The "is this point HUD chrome" predicate handleEvent's return value is
     // built from.
     bool coversPoint(int x, int y) const {
-        return bottomBarRect().contains(x, y) || minimapRect_.contains(x, y);
+        return bottomBarRect().contains(x, y) || minimapRect().contains(x, y);
     }
 
     bool sheetLoaded_ = false;
@@ -620,6 +627,7 @@ private:
 
     int mapCols_ = 0, mapRows_ = 0;
     Rect minimapRect_{300, 40, 0, 0};
+    bool overviewVisible_ = true;
     bool minimapFocused_ = false;
     bool minimapDragging_ = false;
     int dragOffsetX_ = 0, dragOffsetY_ = 0;

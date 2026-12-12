@@ -21,14 +21,9 @@ namespace {
 constexpr int kNoLabel = 99999;     // .MHX field 9 sentinel (mhx.md, mlb.md)
 constexpr int kModCellCount = 72;   // .MHX field 16 valid range [0, 72); 99999 = none
 
-// render_DrawMapLabel (004b72f0): the hex's own screen position gets a fixed
-// full-zoom +0xd (13px) vertical offset first, then BOTH the measure call
-// (FUN_004b7440) and the actual blit (render_CopyPixelRectTransparent) draw
-// at (x+3, y+3) on top of that — i.e. the final full-zoom origin is
-// (hexX+3, hexY+13+3) = (hexX+3, hexY+16). The half-zoom variant (+3 instead
-// of +13, same trailing +3,+3) is out of scope this stage.
+// 004b72f0 adds three pixels to both axes after the scale-dependent y offset.
 constexpr int kLabelXOffset = 3;
-constexpr int kLabelYOffset = 13 + 3;
+
 
 void blit(IndexedFramebuffer& fb, const CellRef& cell, int x, int y) {
     blitImageRect(fb, *cell.sheet, cell.srcX, cell.srcY, cell.w, cell.h, x, y, /*colorKey0=*/true);
@@ -193,17 +188,26 @@ constexpr int kOutlineCellH = HexGeometry::kCellH + 1;   // 61
 constexpr int kRingHalfWidth = 17;
 constexpr int kRingSplitY = 31;
 
-void drawHexRingCell(IndexedImage& img, int originX, uint8_t colorIndex) {
-    for (int y = 0; y < kOutlineCellH; ++y) {
-        double x;
-        if (y <= kRingSplitY) {
-            x = kRingHalfWidth * (1.0 - double(y) / kRingSplitY);
-        } else {
-            x = kRingHalfWidth * (double(y - kRingSplitY) / (kOutlineCellH - 1 - kRingSplitY));
-        }
-        const int left = static_cast<int>(std::floor(x + 0.5));
-        const int right = (kOutlineCellW - 1) - left;
-        if (y == 0 || y == kOutlineCellH - 1) {
+int fullRingInset(int y) {
+    double x;
+    if (y <= kRingSplitY) {
+        x = kRingHalfWidth * (1.0 - double(y) / kRingSplitY);
+    } else {
+        x = kRingHalfWidth * (double(y - kRingSplitY) / (kOutlineCellH - 1 - kRingSplitY));
+    }
+    return static_cast<int>(std::floor(x + 0.5));
+}
+
+void drawHexRingCell(IndexedImage& img, int width, int slot, uint8_t colorIndex) {
+    // 00454970, g_UnitOutlineSheetBaseHalf. Insets from the oracle mask
+    // hex_outline_halfzoom.png, mirrored across the cell (map-zoom.md Z3).
+    static constexpr int halfInsets[] = {9,8,7,7,6,6,5,5,4,3,3,2,2,1,1,0,
+                                          0,1,1,2,2,3,3,4,5,5,6,6,7,7,8};
+    const int originX = slot * width;
+    for (int y = 0; y < img.height; ++y) {
+        const int left = img.height == kOutlineCellH ? fullRingInset(y) : halfInsets[y];
+        const int right = width - 1 - left;
+        if (y == 0 || y == img.height - 1) {
             for (int px = left; px <= right; ++px) img.pixels[size_t(y) * img.width + (originX + px)] = colorIndex;
         } else {
             img.pixels[size_t(y) * img.width + (originX + left)] = colorIndex;
@@ -226,7 +230,7 @@ UnitChromeSet UnitChromeSet::forTestOutline(IndexedImage sheet) {
     return c;
 }
 
-UnitChromeSet UnitChromeSet::generate(const std::array<Color, 256>& palette) {
+UnitChromeSet UnitChromeSet::generate(const std::array<Color, 256>& palette, bool halfZoom) {
     // Oracle-sampled RGB triples, battlefield.md: blue (0,0,245) — the
     // friendly at-rest outline, directly sampled off
     // 12-battle-open-turn-modal.png's Confederate units; white (255,255,255)
@@ -245,25 +249,27 @@ UnitChromeSet UnitChromeSet::generate(const std::array<Color, 256>& palette) {
 
     UnitChromeSet c;
     IndexedImage img;
-    img.width = kOutlineCellW * 3;
-    img.height = kOutlineCellH;
+    c.halfZoom_ = halfZoom;
+    const int width = HexGeometry::width(halfZoom) + 1;
+    img.width = width * 4;
+    img.height = HexGeometry::height(halfZoom) + 1;
     img.pixels.assign(size_t(img.width) * size_t(img.height), 0);
     img.palette = palette;
 
-    drawHexRingCell(img, 0 * kOutlineCellW, nearestIndex(palette, kBlue));
-    drawHexRingCell(img, 1 * kOutlineCellW, nearestIndex(palette, kWhite));
-    drawHexRingCell(img, 2 * kOutlineCellW, nearestIndex(palette, kRed));
+    drawHexRingCell(img, width, 0, nearestIndex(palette, kBlue));
+    drawHexRingCell(img, width, 1, nearestIndex(palette, kWhite));
+    drawHexRingCell(img, width, 2, nearestIndex(palette, kRed));
 
+    drawHexRingCell(img, width, 3, 0x76);  // 004b7a40
     c.outlineSheet_ = std::make_unique<IndexedImage>(std::move(img));
     return c;
 }
 
 std::optional<CellRef> UnitChromeSet::outline(Outline kind) const {
     if (!outlineSheet_) return std::nullopt;
-    const int cellX = kind == Outline::kBlueAtRest      ? 0
-                     : kind == Outline::kWhiteSelected   ? 1
-                                                          : 2;
-    return CellRef{outlineSheet_.get(), cellX * kOutlineCellW, 0, kOutlineCellW, kOutlineCellH};
+    const int width = halfZoom_ ? HexGeometry::width(true) + 1 : kOutlineCellW;
+    const int height = halfZoom_ ? HexGeometry::height(true) + 1 : kOutlineCellH;
+    return gridCell(outlineSheet_.get(), int(kind), 0, width, height);
 }
 
 std::optional<CellRef> UnitChromeSet::vpFlag(int side) const {
@@ -375,19 +381,19 @@ void MapRenderer::renderTerrain(IndexedFramebuffer& fb, const Camera& cam, const
             if (!text || text->empty()) continue;
             const ScreenXY pos = hexToScreen(cam, col, row);
             // render_DrawMapLabel (004b72f0): draws at the hex's own screen
-            // position plus the (+3, +16) full-zoom offset above.
+            // position plus 004b72f0's offset for this zoom level.
             // battlefield.md observed gold text with a drop shadow; the
             // shard's ink table (DAT_005f2930) isn't pixel-verified yet, so
             // this draws a single preserve-ink pass — Task 13 adds the shadow
             // pass once the two ink indices are pinned against the oracle.
-            labelFont->drawTextPreserve(fb, pos.x + kLabelXOffset, pos.y + kLabelYOffset, *text);
+            labelFont->drawTextPreserve(fb, pos.x + kLabelXOffset, pos.y + (cam.halfZoom() ? 6 : 16), *text);
         }
     }
 }
 
 void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const BattleModel& model,
                               const std::unordered_map<int, int>* reachableHexes,
-                              const std::unordered_set<int>* attackableHexes, bool showVpFlags,
+                              const std::unordered_set<int>* attackableHexes,
                               const MoveAnimSprite* animSprite,
                               const std::unordered_set<int>* indirectBlindHexes,
                               const MapReportPaint* reports) const {
@@ -419,6 +425,9 @@ void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const B
             const ScreenXY pos = hexToScreen(cam, col, row);
             const int hexId = col * 100 + row;
 
+            if (model.display.grid) {  // 004b7a40, before movement shading
+                if (auto cell = chrome_->outline(UnitChromeSet::Outline::kGrid)) blit(fb, *cell, pos.x, pos.y - 1);
+            }
             // 0045ae60 draws F11 backgrounds independently of Display's VP toggle.
             if (values) {
                 const auto vp = model.state.vpPairAt(map, hexId);
@@ -489,7 +498,7 @@ void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const B
             // 0045c1e0) is Stage 6 Task 12's. vpFlag has no production sheet,
             // and neither the unowned sprite (005a8bb0) nor the supply icon has
             // art here: those draw nothing. re/export/stage29-evidence/pins-77.md R1.
-            if (showVpFlags && !values) {
+            if (!values) {
                 const MapHex* hex = hexAt(map, hexId);
                 const bool supply = hex && (isSupplyHex(*hex, 0) || isSupplyHex(*hex, 1));
                 // The cell's live list8 (melee and drift change it; a melee-created hex gains its flag).
@@ -531,7 +540,7 @@ void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const B
             if (animSprite && animSprite->visible && hexId == animSprite->hexId)
                 drawOccupant(fb, model, animSprite->unitIdx, 1, 0, pos, classThresholds);
 
-            if (reports) reports->draw(fb, model, hexId, pos, cam.contentTopY());
+            if (reports) reports->draw(fb, model, hexId, pos, cam.contentTopY(), cam.halfZoom());
         }
     }
 }
@@ -646,28 +655,11 @@ void MapRenderer::drawOccupant(IndexedFramebuffer& fb, const BattleModel& model,
         if (marker) blit(fb, *marker, pos.x, pos.y);
     }
 
-    // Stack-size pips (004d9180:111-128): a TOP-LEVEL check, sibling to —
-    // NOT nested inside — the attachedOrgId!=99999 block above (confirmed
-    // re-reading the shard for spec review: `local_18->unk_0xc0+0xc` is
-    // read and tested unconditionally at line 112-113, after the org-marker
-    // `if` already closed at line 110).
-    //
-    // NOT DRAWN (Stage 6 playtest bug 6, oracle-grounded reversal of the
-    // Stage 5 "always draw when stacked" simplification): the original's draw
-    // gates on `DAT_004f2e24 != 0`, a "show stack pips" DISPLAY TOGGLE, AND on
-    // the unit's org-unit-count field (`unk_0xc0+0xc != 0`). The prior port
-    // dropped BOTH gates and drew a pip per occupant on every stacked hex —
-    // but MAPBITS' pip cell (g_UnitStackPipsFull) is a grey smoke/burst puff,
-    // so a stacked hex spuriously grew one such "fired-upon"-looking puff per
-    // unit (owner playtest report; reproduced via `--select 61,36 --move
-    // 61,35` on BULL1). The stacked-hex ORACLE (re/oracle/18-battle-stacked-
-    // hex.png) is the ground truth: a real 3-unit stack renders as the units'
-    // own figures ONLY (two infantry + a cannon) with NO pip overlay — i.e.
-    // `DAT_004f2e24` is OFF in normal play. The port models no display-option
-    // state, so the faithful default is the observed one: don't draw pips.
-    // MapBitsSet::stackPip stays (unit-tested, ready for a future Display
-    // menu toggle) — this just stops calling it unconditionally. (`stackPos`
-    // is still read by the dug-in marker below and the org marker above.)
+    // 004d9180: +0xcc is the defense count, independent of stack size.
+    if (model.display.defended && bu.defensesThisTurn > 0) {
+        if (const auto pip = mapBits_->stackPip(bu.side, stackPos, std::min(3, bu.defensesThisTurn)))
+            blit(fb, *pip, pos.x, pos.y);
+    }
 
     if (bu.dugIn) {
         if (const auto dug = mapBits_->dugInMarker(bu.side, stackPos)) blit(fb, *dug, pos.x, pos.y);
@@ -711,7 +703,8 @@ void MapRenderer::drawOccupant(IndexedFramebuffer& fb, const BattleModel& model,
         outlineKind = UnitChromeSet::Outline::kRedSelectedEnemy;
     }
     if (outlineKind) {
-        if (const auto o = chrome_->outline(*outlineKind)) blit(fb, *o, pos.x, pos.y);
+        if (const auto o = chrome_->outline(*outlineKind))
+            blit(fb, *o, pos.x, pos.y - (o->h == kOutlineCellH ? 0 : 1));  // 004b9990
     }
 }
 

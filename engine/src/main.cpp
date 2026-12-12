@@ -692,6 +692,11 @@ struct BlankScreen : Screen {
 // letter stays UiKey::None so it still reaches edit boxes via SDL_TEXTINPUT
 // like every other printable key, unaffected by this table.
 UiKey mapKey(SDL_Keycode k, Uint16 mod) {
+    // Accelerator 107's Display bindings require Ctrl/Cmd without Shift or Alt.
+    const bool displayCtrl = (mod & (KMOD_CTRL | KMOD_GUI)) && !(mod & (KMOD_SHIFT | KMOD_ALT));
+    if (k == SDLK_m) return displayCtrl ? UiKey::Ctrl : UiKey::None;
+    if (k >= SDLK_F2 && k <= SDLK_F7 && displayCtrl)
+        return static_cast<UiKey>(int(UiKey::CtrlF2) + (k - SDLK_F2));
     if (k >= SDLK_F2 && k <= SDLK_F12 && !(mod & (KMOD_SHIFT | KMOD_CTRL | KMOD_GUI | KMOD_ALT)))
         return static_cast<UiKey>(int(UiKey::F2) + (k - SDLK_F2));
     if (k >= SDLK_a && k <= SDLK_z) return (mod & (KMOD_CTRL | KMOD_GUI)) ? UiKey::Ctrl : UiKey::None;
