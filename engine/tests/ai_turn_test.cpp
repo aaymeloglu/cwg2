@@ -794,7 +794,9 @@ TEST_CASE("an AI ranged attacker the 00464e50 worthiness rung refuses never fire
     // Everything else about the order is legal, so the control run proves the
     // refused run is refused by rung 6.
     const auto runHalf = [](int stat10And11) {
-        Harness h;
+        // Give the deployed class-7 unit an affordable attack so both runs reach rung 6 (#317).
+        Harness h(kTerrFxText +
+                  "1\tGrass\t7\t1\tTest\t0\t1\t3\t1\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n");
         ScenarioSet set = makeBareMap();
         const int confedHex = 10 * 100 + 10;
         const int unionHex = 13 * 100 + 10;
@@ -816,6 +818,7 @@ TEST_CASE("an AI ranged attacker the 00464e50 worthiness rung refuses never fire
         BattleScreen s(std::move(m));
         s.enter(h.ctx);
         dismissEnterModal(s, h.ctx);
+        REQUIRE(s.aiUnitSelectable(0));
         Deps deps(h.ctx.paths);
         AiTurnDriver driver = makeDriver(s, deps);
 
@@ -1585,6 +1588,22 @@ struct RallyRun {
 };
 
 }  // namespace
+
+TEST_CASE("#317: an unrouted unit that cannot act skips ordinary orders before selection", "[ai]") {
+    for (const int action : {AiAction::kDigIn, AiAction::kRest, AiAction::kMoveAdjacent,
+                             AiAction::kAttack, AiAction::kAttackVariant, AiAction::kMoveToCombatLine}) {
+        CAPTURE(action);
+        RallyRun r(0, 0, 99, {1000, 0}, costlyTerrFx());
+        r.state().units[0].outcomeCode = 0;
+        REQUIRE_FALSE(r.s.aiUnitSelectable(0));
+        r.plan({action});
+        r.tick();
+        CHECK(r.s.model().selectedUnit == std::optional<int>(1));
+        CHECK(r.u().mp == 5);
+        CHECK_FALSE(r.u().dugIn);
+        CHECK(r.u().formation == 0);
+    }
+}
 
 TEST_CASE("#318: only visible computer rallies center the map and play the success cue", "[ai]") {
     for (const bool spotted : {false, true}) {

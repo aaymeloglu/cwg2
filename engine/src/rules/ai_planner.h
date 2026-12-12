@@ -10,6 +10,7 @@
 #include "gamedata/tileinfo.h"
 #include "rules/battle_state.h"
 #include "rules/rng.h"
+#include "rules/rule_tables.h"
 
 namespace cwg2 {
 
@@ -168,6 +169,15 @@ inline constexpr int kMoveToScoredHex = 9;
 // Same driver dispatch shape as kMoveToScoredHex above.
 inline constexpr int kAttackNearbyTarget = 6;
 }  // namespace AiAction
+
+// True when ai_DrlExecuteOrder 00475b00 sends `action` (for a unit of type class `unitClass`) to
+// ai_DrlRedirectOrder 00436230: actions 6/7/9/0xa (475b6f..475ba0), and action 3 for classes
+// 2/3/4/5/6/0xb/0xc (475ba6..475bce). Its routed rewrite (436274) comes before any selectable test. The
+// port's kAttackNearbyTarget (6) and kMoveToScoredHex (9) carry the original's own action numbers.
+bool redirectsBeforeSelectable(int action, int unitClass);
+
+// ai_DrlIsUnitSelectable 00475930. All state.units records are on the board (placementGate == 0).
+bool aiUnitSelectable(const BattleState& state, int unitIdx, const RuleTables& tables);
 
 // Wave 8 Task H: the map-derived inputs the real per-arm scorers need (a
 // per-hex, per-side VP value -- the live list8[side], BattleState::vpValueAt -- and terrain effects

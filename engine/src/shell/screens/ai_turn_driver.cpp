@@ -51,22 +51,6 @@ bool hexHasLiveEnemy(const BattleState& state, int hexId, int mySide) {
 
 }  // namespace
 
-bool redirectsBeforeSelectable(int action, int unitClass) {
-    switch (action) {
-        case 6: case 7: case 9: case 0xa:
-            return true;
-        case 3:
-            switch (unitClass) {
-                case 2: case 3: case 4: case 5: case 6: case 0xb: case 0xc:
-                    return true;
-                default:
-                    return false;
-            }
-        default:
-            return false;
-    }
-}
-
 std::optional<int> nearestHexInRange(const std::unordered_map<int, int>& range, int toHex, int minDist,
                                      int maxDist, int tieHex) {
     int best = -1, bestDist = INT_MAX, bestTie = INT_MAX;
@@ -219,17 +203,16 @@ void AiTurnDriver::dispatchOrder(AppContext& ctx, const AiOrder& order) {
     const BattleUnit* unit = liveUnit(state, order.unitNum);
     if (!unit) return;
 
-    // An order for a unit routed when it runs becomes order 0x47 (#116, #302): both gates sit ahead of every
-    // move, attack, rest and dig-in, and only the 0x49 terminator gets past them. The orders that go through
-    // ai_DrlRedirectOrder are rewritten first thing there (436274). Every other order is rewritten at 475c36,
-    // after the selectable test at 475bf2, which turns it into action 1 (nothing, not even a select) when it
-    // fails. The funnel's case 0x47 then selects the unit (47727c) and clicks its Rally (0047b6f0 ->
-    // 00417d20), with the computer's answers (BattleScreen::aiRally).
+    // 00475b00 checks every non-redirect order at 475bf2, before even selecting the unit (#317).
+    // Failure becomes action 1 at 475c10, so no Dig In fallback or Rally runs.
+    if (!redirectsBeforeSelectable(order.action, unitClassOf(*unit, unitTypes_)) &&
+        !screen_.aiUnitSelectable(order.unitNum))
+        return;
+
+    // Routed orders become Rally (0x47) at 436274 on the redirect path and 475c36 otherwise.
+    // The funnel selects at 47727c and clicks Rally (0047b6f0 -> 00417d20) with the computer's answers.
     if (isRouted(*unit)) {
-        if (unit->side != state.currentSide) return;  // 00476e60's prologue, either path
-        if (!redirectsBeforeSelectable(order.action, unitClassOf(*unit, unitTypes_)) &&
-            !screen_.aiUnitSelectable(order.unitNum))
-            return;  // 475c10: action 1
+        if (unit->side != state.currentSide) return;  // 00476e60's prologue
         if (screen_.aiSelectUnit(order.unitNum)) screen_.aiRally(ctx, order.unitNum);
         return;
     }

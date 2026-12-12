@@ -356,8 +356,10 @@ the 'Y' result notice (`0044c850`) audience 0 (`483f28..483f3e`), both answered 
 computer's turn. `[0x4fd4cc]`'s other writers, `0042719c` (`FUN_00427070`, dead) and `0047b8b4`
 (`0047b6f0`'s `g_ScenarioLoaded == 0` branch), are not on this path.
 
-Port (Stage 57): `AiTurnDriver::dispatchOrder` applies the split (`redirectsBeforeSelectable`,
-`BattleScreen::aiUnitSelectable`), selects, and calls `BattleScreen::aiRally`: the panel click's
+In the port (#317), `AiTurnDriver::dispatchOrder` applies this split before checking routed status.
+Failure at `475bf2` skips even an unrouted unit, including the formation and Rest fallbacks for Dig In.
+For a routed unit that reaches the funnel (#302), the driver selects and calls `BattleScreen::aiRally`,
+which uses the panel click's
 `manualRallyRequest` / `commitRally` with `computerAcceptsRally` (orders.h) for 0x70. Ruled a deviation
 (#302, deviations.md row 33): the answer reads the computer's own side's pool. The paid Charge's confirm
 uses the same 0x70 answer, so it reads the attacker's own pool too (`computerAcceptsMoraleSpend`).
