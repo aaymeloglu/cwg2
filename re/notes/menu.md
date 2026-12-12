@@ -220,3 +220,12 @@ funnel through the same three-statement pattern, differing only in
 whatever phase `DAT_004feca8`/the surrounding call site sets up (not
 individually resolved to a literal phase id per item this pass — bounded,
 same class of gap as the Tent's own `WM_LBUTTONDOWN` (`0x201`) target).
+
+## Resupply and the battle menu (#264)
+
+On creation both ladder windows disable the main window at [005f4ec4]
+with EnableWindow(hwndMain, FALSE) (004bc930 at 004bc9f5..004bc9fc,
+004bde40 at 004bdf00..004bdf08). The OK handlers (zone 0x367) restore it
+before destroying the ladder. Route both ladders through the modal switch
+ahead of the menu, including the File and Game Controls columns. Input
+queued during the OK flash still runs after the action (00485090).

@@ -305,7 +305,7 @@ TEST_CASE("Next and Previous are refused on the AI's half and under a modal", "[
     BattleScreenTestApi::setAiSide(s, 0, false);
     CHECK(press(s, h, "=") == std::vector<int>{kD});
 
-    // The resupply ladder does not block the menu bar: the command refuses itself.
+    // The resupply ladder owns menu clicks too (004bc930, 004bde40).
     REQUIRE(typeOrderKey(s, h.ctx, 'r'));
     REQUIRE(s.resupplyModalOpen());
     clickMenu(s, h, menu_cmd::kSelectNextUnit);

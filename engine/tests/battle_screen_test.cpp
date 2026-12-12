@@ -5927,7 +5927,7 @@ TEST_CASE("Task 4: a named quick-save writes straight to the current name, no ov
     CHECK(secondWrite->state.currentSide == 1);  // the SECOND write's own state -- a real re-save happened
 }
 
-TEST_CASE("Task 4 [INV]: Save/Save As are refused with a notice while a modal is open") {
+TEST_CASE("#264: the resupply ladder owns input even over a visible battle menu", "[resupply]") {
     Harness h;
     installMenuFont(h.ctx);
     RecordingScreenManager rec;
@@ -5935,29 +5935,27 @@ TEST_CASE("Task 4 [INV]: Save/Save As are refused with a notice while a modal is
     h.ctx.userSaveDir = h.dir / "SAVEGAME";
     BattleScreen s(makeSaveableTestModel());
     s.enter(h.ctx);
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
-
-    // Show the bar BEFORE opening the resupply modal -- the "Toggle the Menu
-    // Bar" HUD button click is itself an ordinary event a subsequently-open
-    // resupplyModal_ would swallow just like any other (clickFileMenuEntry's
-    // own citation on showBar).
+    pressEnter(s, h.ctx);
+    BattleScreenTestApi::setSupplyPoolForTest(s, 0, 10000);
     REQUIRE(pressHudButton(s, h.ctx, BattleHud::kMenuButtonIndex));
+    REQUIRE(s.menuBar().barVisible());
 
-    // The bulk-resupply modal (Task 8.5's own end-turn-opens-it-first
-    // behavior) is the ONE modal that does NOT structurally block a menu-bar
-    // click from reaching dispatchMenuCommand (checked AFTER menuBar_ in
-    // handleEvent, unlike turnModal_/confirmModal_/stackChoiceModal_/
-    // overlay_, which all swallow-and-return earlier) -- the case
-    // anyModalOpen()'s own citation calls out as load-bearing, not merely
-    // defensive.
-    s.handleEvent(h.ctx, UiEvent::ctrl('T'));
+    SECTION("end of turn") { s.handleEvent(h.ctx, UiEvent::ctrl('T')); }
+    SECTION("individual unit") { REQUIRE(typeOrderKey(s, h.ctx, 'R')); }
     REQUIRE(s.resupplyModalOpen());
 
-    clickFileMenuEntry(s, h.ctx, menu_cmd::kSaveAs, /*showBar=*/false);
-    CHECK(rec.noticeShown);
-    CHECK_FALSE(s.overlayOpen());
-    CHECK(s.resupplyModalOpen());  // untouched -- the click never disturbed it
-    REQUIRE_FALSE(fs::exists(h.ctx.userSaveDir));
+    s.handleEvent(h.ctx, clickHeaderOf(s.menuBar(), 0));
+    CHECK_FALSE(s.menuBar().menuOpen());
+    for (int cmd : {menu_cmd::kCommandTent, menu_cmd::kWeaponPurchase, menu_cmd::kSaveGame,
+                    menu_cmd::kSaveAs, menu_cmd::kLoadGame}) {
+        CAPTURE(cmd);
+        REQUIRE(clickMenuItem(s, h.ctx, cmd));
+        REQUIRE(s.resupplyModalOpen());
+        CHECK_FALSE(s.overlayOpen());
+        CHECK_FALSE(BattleScreenTestApi::confirmModalOpen(s));
+        CHECK_FALSE(rec.noticeShown);
+    }
+    CHECK_FALSE(fs::exists(h.ctx.userSaveDir));
 }
 
 TEST_CASE("Task 4: Load Saved Game routes through the abort confirm; Yes opens Load mode, No cancels") {
@@ -6000,30 +5998,6 @@ TEST_CASE("Task 4: Load Saved Game routes through the abort confirm; Yes opens L
     s.handleEvent(h.ctx, UiEvent::mouseDown(back.x + back.w / 2, back.y + back.h / 2));
     CHECK_FALSE(s.overlayOpen());
     CHECK(s.model().state.units.size() == 2);  // the battle is still right here
-}
-
-TEST_CASE("Task 4 [INV]: Load Saved Game is refused with a notice while a modal is open") {
-    Harness h;
-    installMenuFont(h.ctx);
-    RecordingScreenManager rec;
-    h.ctx.screens = &rec;
-    h.ctx.userSaveDir = h.dir / "SAVEGAME";
-    BattleScreen s(makeSaveableTestModel());
-    s.enter(h.ctx);
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
-
-    // Show the bar BEFORE opening the resupply modal -- same ordering
-    // requirement as the Save/Save As gate test above (clickFileMenuEntry's
-    // own showBar citation).
-    REQUIRE(pressHudButton(s, h.ctx, BattleHud::kMenuButtonIndex));
-    s.handleEvent(h.ctx, UiEvent::ctrl('T'));
-    REQUIRE(s.resupplyModalOpen());
-
-    clickFileMenuEntry(s, h.ctx, menu_cmd::kLoadGame, /*showBar=*/false);
-    CHECK(rec.noticeShown);
-    CHECK_FALSE(BattleScreenTestApi::confirmModalOpen(s));  // never even reaches the abort confirm
-    CHECK_FALSE(s.overlayOpen());
-    CHECK(s.resupplyModalOpen());
 }
 
 // ---------------------------------------------------------------------------

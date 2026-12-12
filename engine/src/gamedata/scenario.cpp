@@ -14,7 +14,7 @@ namespace {
 // (measured: every shipped SCF has fyear/lyear in {0,1,2,3}; cross-checked
 // against 2Fred1.scf, which is historically May 1863 and stores fyear=2).
 int toYear(const std::string& s, const std::string& context) {
-    return 1861 + parseInt(s, context);
+    return kScfYearBase + parseInt(s, context);
 }
 
 std::vector<int> toIntList(const std::string& s, const std::string& context) {
