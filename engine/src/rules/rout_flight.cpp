@@ -221,7 +221,7 @@ std::vector<int> fleeBuffer(const FleeReach& reach, int fromHexId, int toHexId) 
 }  // namespace
 
 RoutFlightResult executeRoutFlight(BattleState& state, int unitIdx, std::optional<FleeAttackHexes> attack,
-                                   const RuleTables& t) {
+                                   const RuleTables& t, const StatRollInputs& rolls) {
     RoutFlightResult out;
     BattleUnit& unit = state.units[size_t(unitIdx)];  // nothing below adds a unit
     const int side = unit.side;
@@ -287,7 +287,7 @@ RoutFlightResult executeRoutFlight(BattleState& state, int unitIdx, std::optiona
     refreshUnitMorale(state, unitIdx, t);
     // 497d68: 0045c1e0(unit, stop, 0, 1, 0) re-floods from the flight MP and walks its own path to the stop.
     if (stop != kNoFleeTarget && stop != unit.hexId)
-        walkFleePath(state, unitIdx, stop, t, attack, FleeMode::kRoutFlight, &out.record.hexes);  // 497d68
+        walkFleePath(state, unitIdx, stop, t, attack, FleeMode::kRoutFlight, &out.record.hexes, rolls);  // 497d68
     unit.attackedFromDir = {};  // 004946c0 (497d71)
     if (attack) {
         // 497d98..497dad: the whole supply to the enemy, not gated on [0x4f9ef8].

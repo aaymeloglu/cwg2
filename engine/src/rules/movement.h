@@ -13,6 +13,7 @@
 #include "gamedata/tileinfo.h"
 #include "rules/battle_state.h"
 #include "rules/rule_tables.h"
+#include "rules/stat_roller.h"
 
 namespace cwg2 {
 
@@ -616,9 +617,14 @@ bool closeUnitOrder(BattleState& state, int unitIdx, const RuleTables& tables);
 // STAT9 (Stage 28, #104): a completed move stores a refreshed stat9 for the mover at the hex
 // it ends on (0045c1e0's tail, 45cbaf / 45cbc7), after the undo snapshot, so an undo restores
 // the pre-move value with the rest of the record. A refused order stores nothing.
-OrderResult executeMovePath(BattleState&, int unitIdx, std::span<const int> path, const RuleTables&, UndoStack*);
+void applyMarchFatigue(BattleState& state, int unitIdx, int from, int to, const RuleTables& tables,
+                       const StatRollInputs& rolls);
 
-OrderResult executeMove(BattleState& state, int unitIdx, int toHexId, const RuleTables& tables, UndoStack* undo);
+OrderResult executeMovePath(BattleState&, int unitIdx, std::span<const int> path, const RuleTables&, UndoStack*,
+                            const StatRollInputs& rolls = {});
+
+OrderResult executeMove(BattleState& state, int unitIdx, int toHexId, const RuleTables& tables, UndoStack* undo,
+                        const StatRollInputs& rolls = {});
 
 // ---- The rout flight's movement (Stage 44, #45; pins-rout-target.md §3-§4) ----
 //
@@ -673,6 +679,7 @@ std::vector<int> fleePath(const FleeReach& reach, int fromHexId, int toHexId);
 // movedThisHalf, no board exit. `stepped`, when given, receives the hexes the unit stepped into, in
 // order: the steps 0045cdd0 ran, each one preceded by the executor's off-screen centre (45c68b / 45c829).
 int walkFleePath(BattleState& state, int unitIdx, int stopHexId, const RuleTables& tables,
-                 std::optional<FleeAttackHexes> attack, FleeMode mode, std::vector<int>* stepped = nullptr);
+                 std::optional<FleeAttackHexes> attack, FleeMode mode, std::vector<int>* stepped = nullptr,
+                 const StatRollInputs& rolls = {});
 
 }  // namespace cwg2

@@ -209,6 +209,6 @@ AttackerRelocation chooseAttackerRelocation(const BattleState& state, int attack
 // attacker's supply (497dad); any other value -> no tail, kind kNone. The caller writes its own rout store first
 // (collapseRoutedUnit; 0048e740 48f450 / 48f46c) when its outcome is 2.
 MoraleOutcomeResult relocateBrokenAttacker(BattleState& state, int attackerIdx, int slotOutcome, int attackerHex,
-                                           int defenderHex, const RuleTables& tables);
+                                           int defenderHex, const RuleTables& tables, const StatRollInputs& rolls = {});
 
 }  // namespace cwg2

@@ -2254,3 +2254,23 @@ TEST_CASE("An approach whose attack the port's second ladder refuses after the m
     REQUIRE(moveStore != stat9Before);
     CHECK(after.units[0].stat9 == moveStore);
 }
+
+TEST_CASE("An approach rechecks eligibility with pre-march stats and fights with depleted stats", "[march]") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    auto m = makeChargeableAttackModel(10, 90, 8, 1000);
+    standFastChargeDefender(m, true);
+    forceChargeApproach(m);
+    BattleScreen screen(std::move(m), 42, 43);
+    enterAndDismissTurnModal(screen, h.ctx);
+    REQUIRE(chargeScreenPlan(h, screen).result.ok);
+    bool walked = false;
+    BattleScreenTestApi::setAfterApproachMoveForTest(screen, [&](BattleState& state) {
+        walked = true;
+        state.units[0].stat7 = state.units[0].stat8 = 24;
+    });
+    const auto result = screen.devIssueAttack(h.ctx, 5, 6);
+    REQUIRE(walked);
+    REQUIRE(result.ok);
+    CHECK(screen.model().state.units[0].stat7 <= 24);
+    CHECK(screen.model().state.units[0].stat8 <= 24);
+}

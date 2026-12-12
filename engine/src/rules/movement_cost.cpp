@@ -1,6 +1,9 @@
 #include "rules/movement.h"
 
+#include <algorithm>
 #include <array>
+
+#include "rules/combat.h"
 
 #include "gamedata/spread.h"
 #include "rules/combat_basics.h"  // unitClassOf
@@ -352,6 +355,60 @@ FleeStepCost fleeStepCost(const BattleState& state, int unitIdx, int fromHexId, 
     if (enemyOccupied(state, unit.side, toHexId)) flee = 0;  // 41518d
     out.flee = flee;
     return out;
+}
+
+// 00414e30 (414f4e..41507a) and 00414b30. The road loop clears both fatigue
+// fields and adds them for every retained row, even when Contig is zero.
+void applyMarchFatigue(BattleState& state, int unitIdx, int from, int to, const RuleTables& t,
+                       const StatRollInputs& rolls) {
+    if (rolls.difficulty == 0 || !rolls.marchRng) return;
+    BattleUnit& unit = state.units[size_t(unitIdx)];
+    const auto* hex = hexAt(t.map, to);
+    if (!hex) return;
+    uint32_t mask = uint32_t(hex->u2);
+    if (roadFollowId(t.map, t.transFx, from, to)) mask &= ~(0x20u | 0x40u);
+    int health = 0, org = 0;
+    for (int id : terrFxIdsForMask(mask, t.transFx)) {
+        const auto* row = t.terrFx.find(id, unitClassOf(unit, t.unitTypes), unit.formation);
+        if (!row) continue;
+        health += row->moveFatigue8;
+        org += row->moveFatigue7;
+    }
+
+    // 45e100 before 45df00. The index into each table is day, twilight, night.
+    const int phase = rolls.timeOfDayBonus == 4 ? 2 : rolls.timeOfDayBonus == 2 ? 1 : 0;
+    const bool ai = state.aiControlled[size_t(state.currentSide)];
+    Rng& rng = *rolls.marchRng;
+    if (rolls.difficulty == 1) {
+        // 4f3fc0 and 4f4050, expressed as the first roll giving one and two points.
+        constexpr int regular[3][2] = {{6, 11}, {4, 11}, {3, 10}};
+        constexpr int autoPlay[3][2] = {{8, 12}, {7, 11}, {5, 11}};
+        const auto subtract = [&](int value, int n, const int* cut) {
+            for (int i = 0; i < n; ++i) {
+                const int draw = rng.roll(0, 11);
+                value -= (draw >= cut[0]) + (draw >= cut[1]);
+            }
+            return std::max(1, value);
+        };
+        unit.stat8 = subtract(unit.stat8, health, ai ? autoPlay[phase] : regular[phase]);
+        unit.stat7 = subtract(unit.stat7, org, regular[phase]);
+    } else {
+        constexpr int healthWeight[] = {327, 420, 513};
+        constexpr int orgWeight[] = {286, 368, 449};
+        constexpr int aiOrgWeight[] = {163, 245, 327};
+        const int base = 3 * unit.stat11 + 2 * leaderU7For(state, unit) + unit.stat10 + unit.stat9;
+        // 45e2b7 and 45e0b9 are inclusive. Compare as integers to avoid a
+        // rounded quotient at an exact boundary. The health roll reads pre-step org.
+        const auto subtract = [&](int value, int n, int weight, int divisor) {
+            for (int i = 0; i < n; ++i) {
+                const int draw = rng.roll(0, 99);
+                if (divisor > 0 && draw * divisor <= weight * 100) --value;
+            }
+            return std::max(1, value);
+        };
+        unit.stat8 = subtract(unit.stat8, health, healthWeight[phase], base + unit.stat7);
+        unit.stat7 = subtract(unit.stat7, org, (ai ? aiOrgWeight : orgWeight)[phase], base);
+    }
 }
 
 }  // namespace cwg2

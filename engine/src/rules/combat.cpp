@@ -1698,7 +1698,7 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
         if (attackerSlot == 2) collapseRoutedUnit(attacker);  // 48f450, 48f46c
         // g_ComboAttackerHex: 0048e740 never lifts its attacker (Q6), so it is the unit's hex.
         const MoraleOutcomeResult morale = relocateBrokenAttacker(state, attackerIdx, attackerSlot, attackerHexAtStart,
-                                                                  result.defenderHexIdAtStart, t);
+                                                                  result.defenderHexIdAtStart, t, in.rolls);
         result.attackerOutcomeKind = morale.kind;
         result.attackerRetreatHexId = morale.retreatHexId;
         result.supplyCaptured[1] += morale.supplyCaptured;  // counter 1: 6026d0
@@ -1712,7 +1712,7 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
     // No rout store (the unit is already routed) and no change to the attack's outcome kind.
     if (result.dispatch == CombatDispatch::kShortNoReturn && attackerSlot == 2) {
         const MoraleOutcomeResult morale = relocateBrokenAttacker(state, attackerIdx, attackerSlot, attackerHexAtStart,
-                                                                  result.defenderHexIdAtStart, t);
+                                                                  result.defenderHexIdAtStart, t, in.rolls);
         result.supplyCaptured[1] += morale.supplyCaptured;  // counter 1: 6026d0
         recordRoutFlight(in, result, attackerIdx, morale.flight);
     }
@@ -1737,7 +1737,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     const StackTargetChoice choice = opts.choice;
     AttackResult result;
     // Every stat-decrement call of this attack: its difficulty, day-phase boost and record.
-    const StatRollInputs rolls{opts.eligibility.difficulty, opts.timeOfDayBonus, &result.decrementLog};
+    const StatRollInputs rolls{opts.eligibility.difficulty, opts.timeOfDayBonus, &result.decrementLog, &rng};
     // Stage 14 #10: an indirect order (already rolled by the caller, rollIndirectShot)
     // is legal per 00490430's ladder at its AIMED hex and resolves at its FINAL hex
     // (0048e740 reads g_ComboDefenderHex, the post-scatter hex); the ordinary gates
@@ -1754,11 +1754,29 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     const AttackEligibilityOptions& eligibilityOpts = opts.eligibility;
     const bool charge = opts.chargeAccepted();
     const BattleUnit& attackerBefore = state.units[size_t(attackerIdx)];
-    const OrderResult legality =
-        shot ? indirectTargetEligibility(state, attackerIdx, shot->aimedHexId, unitTypes, weapons, map, tileInfo,
-                                         terrFx, transFx, eligibilityOpts)
-             : attackEligibilityFrom(state, attackerIdx, attackerBefore.hexId, attackerBefore.mp, targetHexId,
-                                     unitTypes, weapons, map, tileInfo, terrFx, transFx, eligibilityOpts);
+    const OrderResult legality = [&] {
+        // Only the second eligibility check uses the original stat block.
+        // Both 004651c0 and 00464e50 ran before march fatigue (416d70..416ddf).
+        BattleUnit& mover = state.units[size_t(attackerIdx)];
+        struct RestoreStats {
+            BattleUnit& unit;
+            ApproachStats after;
+            ~RestoreStats() {
+                unit.stat7 = after.org;
+                unit.stat8 = after.health;
+                unit.stat9 = after.morale;
+            }
+        } restore{mover, {mover.stat7, mover.stat8, mover.stat9}};
+        if (opts.beforeApproach) {
+            mover.stat7 = opts.beforeApproach->org;
+            mover.stat8 = opts.beforeApproach->health;
+            mover.stat9 = opts.beforeApproach->morale;
+        }
+        return shot ? indirectTargetEligibility(state, attackerIdx, shot->aimedHexId, unitTypes, weapons, map,
+                                                tileInfo, terrFx, transFx, eligibilityOpts)
+                    : attackEligibilityFrom(state, attackerIdx, attackerBefore.hexId, attackerBefore.mp, targetHexId,
+                                            unitTypes, weapons, map, tileInfo, terrFx, transFx, eligibilityOpts);
+    }();
     if (!legality.ok) {
         result.reason = legality.reason;
         result.refusal = legality.refusal;

@@ -604,3 +604,45 @@ TEST_CASE("A retreat goes round a hexside the flee flood refuses, or stays when 
         CHECK(g.state.ownerAt(201) == kUnownedHex);
     }
 }
+
+TEST_CASE("Only in-attack flight spends march rolls, health first", "[march]") {
+    for (int kind : {0, 1, 2}) {
+        FleeFixture f;
+        auto& unit = f.state.units[0];
+        unit.mp = 9;
+        for (auto& row : f.terrain.rows) row.moveFatigue7 = row.moveFatigue8 = 1;
+        struct Ordered : Rng {
+            int draws = 0;
+            int roll(int, int) override { return ++draws == 1 ? 11 : 0; }
+        } rng;
+        std::optional<FleeAttackHexes> attack;
+        if (kind != 0) attack = FleeAttackHexes{405, 406};
+        const auto mode = kind == 2 ? FleeMode::kRetreat : FleeMode::kRoutFlight;
+        REQUIRE(walkFleePath(f.state, 0, 203, f.tables(), attack, mode, nullptr, {1, 0, nullptr, &rng}) == 203);
+        CHECK(rng.draws == (kind == 1 ? 2 : 0));
+        CHECK(unit.stat8 == (kind == 1 ? 88 : 90));
+        CHECK(unit.stat7 == 90);
+    }
+}
+
+TEST_CASE("March rolls on a continuous road exclude river rows even with zero Contig", "[march]") {
+    FleeFixture f;
+    const std::string data = "TerrFX ID\tIndex\tGraphic id\tLOS Block?\tName\n"
+                             "1\t1\t0\t0\tGrass\n64\t3\t0\t0\tRiver\n256\t6\t0\t0\tRoad\n";
+    f.trans = parseTransFx(reinterpret_cast<const uint8_t*>(data.data()), data.size(), "TRANSFX.TXT");
+    for (auto& row : f.terrain.rows) {
+        row.contig = 0;
+        row.moveFatigue7 = 1;
+    }
+    f.hex(203).u2 = kGrass | kRoad | 0x40;
+    f.hex(203).roadCode = 1100000;
+    struct Count : Rng {
+        int n = 0;
+        int roll(int, int) override { ++n; return 0; }
+    } rng;
+    applyMarchFatigue(f.state, 0, 202, 203, f.tables(), {1, 0, nullptr, &rng});
+    CHECK(rng.n == 2);
+    f.hex(203).roadCode = 0;
+    applyMarchFatigue(f.state, 0, 202, 203, f.tables(), {1, 0, nullptr, &rng});
+    CHECK(rng.n == 5);
+}
