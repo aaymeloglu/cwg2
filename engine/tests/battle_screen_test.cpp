@@ -6191,6 +6191,26 @@ TEST_CASE("Stage 10 Task 12 [INV]: Yes on a FAILING confirm commits 'B' -- outco
     CHECK_FALSE(rec.noticeShown);  // 'B' has no result modal (orders.md's own effects table)
 }
 
+TEST_CASE("#318: both Rally results center the map, only success plays the Rally sound", "[rally]") {
+    for (const int stat9 : {99, 1}) {
+        CAPTURE(stat9);
+        Harness h(kWeaponText, kUnitTypeTextWithMp);
+        BattleScreen s(makeRoutedRallyModel());
+        enterAndSelectRoutedUnit(s, h.ctx, stat9, 5, 1000);
+        const int centered = s.camera()->scrollRow();
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Down));
+        REQUIRE(s.camera()->scrollRow() != centered);
+        clickConfedModeIcon(s, h.ctx);
+        REQUIRE(BattleScreenTestApi::rallyModalOpen(s));
+        CHECK(BattleScreenTestApi::devRowPlayCount(s, 6) == 0);
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        CHECK(s.camera()->scrollRow() == centered);
+        CHECK(BattleScreenTestApi::devRowPlayCount(s, 6) == int(stat9 == 99));
+        CHECK(BattleScreenTestApi::devRowPlayCount(s, 5) == 0);
+        CHECK(BattleScreenTestApi::devRowPlayCount(s, 7) == 0);
+    }
+}
+
 TEST_CASE("Stage 45: the Rally tail flags the unit done in the unit queue, rallied or not", "[stage45][tail]") {
     for (const int stat9 : {99, 1}) {  // the ladder succeeds ('Y', 0044c850) or fails ('B', 0044ca90)
         CAPTURE(stat9);

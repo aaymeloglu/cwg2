@@ -223,8 +223,14 @@ already annotated `av.tsv` rows; this pass resolves their shared
 | `movePoints` (`+0xa0`) | `= 0` unconditionally | `= 0` unconditionally |
 | `outcomeCode` (`+0xac`) | `= 0` (cleared — the ONLY writer of `+0xac==0` in the corpus, `av.tsv`'s own citation) | untouched (stays routed) |
 | roster `+0xe4` (`unk_0xd4+0x10`) | zeroed (`+0xe4..+0xe7` all 4 bytes) | untouched |
+| Visible unit (#318) | Centre the map (0044c8bb..0044c8cf), then play SOUNDFX row 7 for classes 11/12, otherwise 6 for side 0 or 5 for side 1 (visibility recheck at 0044c96c). | Centre the map (0044cafc..0044cb10), no sound. |
 | result modal | id **396** (`string_25.txt`) title **"Out of Flee"** / format id **203** (`string_13.txt`) **"To the flag, boys!\nShow them what you are made of !\n\n%s has rallied and will reform."** (`%s`=unit name, same `unk_0x4+0xc` field) | none |
 | `fired`/`formation` | untouched by either handler (only the fields listed above are written) | untouched |
+
+Both handlers call 004b79b0 before 004b7660(-1, unit). Visibility follows
+Full Visibility ([005f3dfb] zero), spotting (unit +0xd4 + 0x20), or the
+viewer's own side. The computer uses the same test. Use BattleState::unitVisible
+in the shared Rally commit, independently of the result notice.
 
 Neither handler is Combat.c/DRL-side — both are plain `input_Apply*`
 handlers off `input_ProcessCommandQueue`'s switch, confirming Rally is a
