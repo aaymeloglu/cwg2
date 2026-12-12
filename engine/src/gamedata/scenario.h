@@ -20,6 +20,8 @@ struct ScenarioManifest {
     std::string org;       // .org
 };
 
+inline constexpr int kScfYearBase = 1861;
+
 // SCF files store dates 0-based: fyear/lyear as offsets from 1861, and
 // fmonth/fday (l*) as 0-based month/day. Evidence: GETTY1 stores fday=0
 // (impossible 1-based); Antietam (Sept 17 1862) stores 8/16/1; Bull Run

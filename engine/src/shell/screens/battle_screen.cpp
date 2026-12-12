@@ -46,16 +46,9 @@ constexpr const char* kCampaignSavePromptText =
     "The smoke has cleared, General.\nDo you wish to save the game\nbefore proceeding to the campaign "
     "screens\nand re-equipping your army?";
 
-// UNPINNED: SpriteCursor (ui/cursor.h) exposes 46 raw mouse02.lbm frames with
-// no semantic shape table yet (that indirection is a Task 15+ concern per the
-// header's own note) — no capture or RE work has identified which raw frame
-// is the "sword over the map" cursor battlefield.md describes. Frames 1/0 are
-// placeholders: cursor ids 0/1 map to frame 0 (input_LoadCursors 0044f3f0), the
-// hand most screens use, and frame 1 is its sabre. Each screen's real pair comes
-// from its state_BuildPhaseControls (0043d060) cursor ids, as the main menu's
-// 8/9 do (main_menu_screen.h).
-constexpr int kPlaceholderSwordCursorFrame = 1;
-constexpr int kPlaceholderHandCursorFrame = 0;
+// Placeholder ids until the battle cursor pair is pinned (0043d060).
+constexpr int kPlaceholderSwordCursorFrame = SpriteCursor::frameForCursorId(2);
+constexpr int kPlaceholderHandCursorFrame = SpriteCursor::frameForCursorId(1);
 
 // Edge-scroll trigger geometry, ported from input_EdgeScrollTick (004d2eb0):
 // an edge hit is the EXACT outermost pixel (x==0, x==kWidth-1, y==0, or
@@ -524,7 +517,6 @@ EndedBattle BattleScreen::endedBattle() const {
     // from 1861; ScenarioInfo holds the real year), and its turn count 00470410 over the battle's
     // first and last dates: endTotalTurns_, which gradeBattle set from battleTurnCount on every path
     // here (pins-gaps §1.2; the bound in pins-interlude §7).
-    constexpr int kScfYearBase = 1861;  // gamedata/scenario.cpp toYear
     return EndedBattle{model_.state, rng_,
                        InterludeInputs{model_.set.info.level, model_.set.branches, model_.set.ranks,
                                        model_.set.info.lastTurn.year - kScfYearBase, endTotalTurns_},
@@ -2508,13 +2500,7 @@ void BattleScreen::enter(AppContext& ctx) {
     if (assetsLoaded_) beginHalfModalSequence(ctx, EndHalfResult{});
 
 
-    // Cursor split (battlefield.md "Scrolling & cursor"): sword over the map,
-    // hand over the bottom bar. BattleHud::bottomBarRect() now has the real
-    // hit-test rect (Task 11), but wiring the hover-based split itself is
-    // still not done here -- this just sets the screen's default shape (see
-    // kPlaceholderSwordCursorFrame above for why the literal frame index is a
-    // placeholder). Left for a follow-up polish pass.
-    if (ctx.cursor) ctx.cursor->setShape(kPlaceholderSwordCursorFrame);
+    updateCursor(ctx, false);
 }
 
 void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
@@ -2528,8 +2514,7 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
         buttonPress_.defer(e);
         return;
     }
-    // The ladder's OK flash (#280) holds everything, the menu bar included (routeEvent consults the bar
-    // before the ladder): the modal queues it for after the confirm.
+    // Input during the OK flash waits until the ladder has closed (00485090).
     if (resupplyOkFlashing()) {
         resupplyModal_->handleEvent(ctx, e);
         return;
@@ -2552,17 +2537,6 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
         return;
     }
 
-    // S10-5 fold: ONE switch replaces four of the five per-modal `if` blocks
-    // this used to be (turnModal_/confirmModal_/stackChoiceModal_/
-    // rallyModal_) -- each "swallows every event while open" contract is now
-    // a case dispatching to its own named onXDismissed handler (bodies
-    // unchanged, see their own definitions for the full per-modal citations).
-    // kResupply is deliberately EXCLUDED here and handled separately below,
-    // AFTER the menu bar -- anyModalOpen()'s own citation explains why:
-    // resupplyModal_ alone does NOT structurally block a menu-bar click from
-    // reaching dispatchMenuCommand (unlike the four below, all of which
-    // return before the menu bar is ever consulted); this fold preserves
-    // that load-bearing ordering verbatim rather than folding it away.
     switch (openModal_) {
         case ModalKind::kTurn:
             turnModal_->handleEvent(ctx, e);
@@ -2601,8 +2575,12 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
             if (confirmModal_->dismissed()) onCampaignSaveModalDismissed(ctx);
             return;
         case ModalKind::kResupply:
+            // Both ladders disable the main window, including its menu (004bc9f5, 004bdf00).
+            resupplyModal_->handleEvent(ctx, e);
+            if (resupplyModal_->dismissed()) onResupplyModalDismissed(ctx);
+            return;
         case ModalKind::kNone:
-            break;  // kResupply: handled below, after the menu bar; kNone: nothing open
+            break;
     }
 
     // Stage 6 Task 14: the menu bar (when visible) sees events before the map.
@@ -2615,16 +2593,6 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
         const bool consumed = menuBar_.handleEvent(e);
         if (const std::optional<int> cmd = menuBar_.consumeCommand()) dispatchMenuCommand(ctx, *cmd);
         if (consumed) return;
-    }
-
-    // Stage 6 Task 8.5: the supply-ladder modal (rest order or end-turn
-    // bulk pass, pendingResupply_ says which) -- same "swallows every event
-    // while open" contract as the switch above, but checked AFTER the menu
-    // bar (anyModalOpen()'s own citation on why this one case is load-bearing).
-    if (openModal_ == ModalKind::kResupply) {
-        resupplyModal_->handleEvent(ctx, e);
-        if (resupplyModal_->dismissed()) onResupplyModalDismissed(ctx);
-        return;
     }
 
     if (e.type == UiEvent::TextChar) {

@@ -510,16 +510,7 @@ private:
     void undoLastOrder();
     // The body of handleEvent: the modal, menu, key and mouse routing.
     void routeEvent(AppContext& ctx, const UiEvent& e);
-    // Stage 9 Task 4: true while ANY modal/overlay owns input -- the belt-
-    // and-suspenders gate save/save-as/load's own dispatch cases check
-    // before acting. Most of these (turnModal_/confirmModal_/
-    // stackChoiceModal_/overlay_) already structurally block a menu-bar
-    // click from ever reaching dispatchMenuCommand (handleEvent's own
-    // early-return-and-swallow blocks, all checked BEFORE the menuBar_
-    // branch) -- but resupplyModal_ is checked AFTER menuBar_, so a
-    // resupply ladder being open does NOT stop a save/load click from
-    // reaching here; this is the one case where the check is load-bearing,
-    // not merely defensive.
+    // Overlays and modals own input before the menu bar.
     bool anyModalOpen() const { return openModal_ != ModalKind::kNone || overlay_ != nullptr; }
     // Stage 9 Task 4: model_.set.manifestPath's stem, or nullopt + a shown
     // notice if empty -- a hand-built test/dev fixture ScenarioSet (never

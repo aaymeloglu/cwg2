@@ -542,7 +542,7 @@ reworks the `orders.h` / `presentation.h` / `combat_eligibility.cpp` include gra
   `loadArmyTables`, which loads UNITTYPE, WEAPON, BRANCH and RANK; it needs only WEAPON.
 - S41-A1: `rules/defenses_this_turn.{h,cpp}` now holds both wrapper-tail counters (+0xcc and the +0xd4
   combat counter, `stepCombatCounters`). Rename the file to say so (e.g. `tail_counters`) at its next touch.
-- S41-D1: `shell/screens/battle_screen.cpp` `kScfYearBase` (1861) duplicates the base in
+- S41-D1 (paid with #264): `shell/screens/battle_screen.cpp` `kScfYearBase` (1861) duplicates the base in
   `gamedata/scenario.cpp`'s `toYear`. Hoist one constant into `scenario.h`.
 - S41-D2: `rules/campaign_interlude.cpp`, the promotion's delta: the `gain` ternary repeats the `stat`
   ternary. Index both by the stat (`{&l.u6, &l.u7, &l.u8}`, `{&d.u6, &d.u7, &d.u8}`).
@@ -589,7 +589,7 @@ players' pumps; S7-4 stays WATCH (neither `play()` changed).
 
 ## Stage 50 deferred refactors (open; fold in at the next touch of the file)
 
-- S50-C1: `SpriteCursor::frameForCursorId` (`ui/cursor.{h,cpp}`, g_CursorShapeDefs) now resolves the original's
+- S50-C1 (constexpr lookup and battle screen paid with #264, Armory and main menu remain): `SpriteCursor::frameForCursorId` (`ui/cursor.{h,cpp}`, g_CursorShapeDefs) now resolves the original's
   cursor ids, but three screens still carry hand-translated frames: `armory_screen.cpp` `kCursorSabre = 5`
   (id 6), `main_menu_screen.h` `kCursorHand = 8` / `kCursorSword = 9` (ids 9 / 0x0a), and `battle_screen.cpp`'s
   `kPlaceholderSwordCursorFrame` / `kPlaceholderHandCursorFrame`. Make `frameForCursorId` constexpr and name
