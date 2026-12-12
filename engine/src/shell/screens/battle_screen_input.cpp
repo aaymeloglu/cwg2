@@ -367,7 +367,7 @@ OrderResult BattleScreenInput::issueRest(SupplyTier tier, const std::function<vo
     return result;
 }
 
-OrderResult BattleScreenInput::issueDigIn(SupplyTier tier) {
+OrderResult BattleScreenInput::issueDigIn(SupplyTier tier, const std::function<void(double)>& holdAudio) {
     const std::optional<int> selected = ownSideSelection();
     if (!selected) return {false, ""};
     const int unitIdx = *selected;
@@ -381,8 +381,11 @@ OrderResult BattleScreenInput::issueDigIn(SupplyTier tier) {
     hud_.setUndoEnabled(!undo_.empty());  // orders.h: applyDigIn CLEARS undo_ on success
     resetCharge(model_.state.currentSide);  // 0044cda0:25 -> input_SelectUnitAndSync -> 0042af20
     recomputeMoveRange();  // MP just zeroed -> everything shades
-    // input_ApplyDigInCommand (0044cda0, av.md): Action 5=Digin.
-    if (model_.state.unitVisible(unitIdx)) playUnitVoice(unitIdx, SoundFxAction::kDigin);
+    // 0044cda0 tests visibility (004b79b0) on both seats, including computer orders.
+    if (model_.state.unitVisible(unitIdx)) {
+        playUnitVoice(unitIdx, SoundFxAction::kDigin);
+        if (holdAudio) holdAudio(0.300);  // 44ce55, after the select and before the order tail
+    }
     closeOrder(unitIdx);  // 0044cda0's tail
     return result;
 }

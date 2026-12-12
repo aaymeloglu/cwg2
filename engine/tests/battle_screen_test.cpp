@@ -3183,6 +3183,37 @@ TEST_CASE("Stage 16 T2b: the human formation toggle pays 0045dc00's kind-2 fatig
     }
 }
 
+TEST_CASE("#326: the Dig In button pauses after the voice and before closing a successful order") {
+    for (const int supply : {1, 20}) {
+        CAPTURE(supply);
+        Harness h;
+        BattleScreen s(makeTestModel());
+        s.enter(h.ctx);
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        BattleScreenTestApi::setSupplyPoolForTest(s, 0, 10000);
+        BattleScreenTestApi::modelForTest(s).state.units[0].supply = supply;
+        const auto& entries = BattleScreenTestApi::unitCycleForTest(s).entries();
+        REQUIRE_FALSE(entries.empty());
+        REQUIRE(entries[0].unitIdx == 0);
+        std::vector<double> holds;
+        h.ctx.holdAudio = [&](double seconds) {
+            CHECK(s.model().state.units[0].dugIn);
+            CHECK(BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kDigin) == 1);
+            CHECK_FALSE(entries[0].done);
+            holds.push_back(seconds);
+        };
+        REQUIRE(pressHudButton(s, h.ctx, BattleHud::kDigInButtonIndex));
+        REQUIRE(s.resupplyModalOpen() == (supply == 1));
+        if (s.resupplyModalOpen()) {
+            CHECK(holds.empty());
+            BattleScreenTestApi::devConfirmResupply(s, h.ctx, SupplyTier::kFull);
+        }
+        CHECK(entries[0].done);
+        CHECK_FALSE(s.devIssueDigIn(h.ctx.holdAudio).ok);
+        CHECK(holds == std::vector<double>{0.300});
+    }
+}
+
 TEST_CASE("Task 8.5: the Dig-in button sets dugIn, zeroes MP, and clears undo") {
     Harness h;
     BattleScreen s(makeTestModel());
