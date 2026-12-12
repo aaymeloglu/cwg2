@@ -18,7 +18,7 @@ namespace cwg2 {
 // but nothing here ever touches a filesystem, BattleState, or AttackResult
 // directly (no SDL or shell dependency: the clip builder reads only
 // gamedata/videotable.h; the refusal table below reads rules/movement.h's
-// AttackRefusal and, in the .cpp, rules/orders.h's Charge texts). Sound
+// AttackRefusal). Sound
 // already fires in `finalizeAttack`, BEFORE this builder's own steps run
 // (av.md's own combat-sound-timing pin, cited again on PresentationStep
 // below) -- this builder never re-emits a sound step.
@@ -199,8 +199,37 @@ inline constexpr const char* kPortGateFallbackText = "Sir, there is no chance of
 // Port text (no original string): stale consent (Charge, indirect fire, flank WARNING) or a
 // plan that changed before execution.
 inline constexpr const char* kAttackChangedReason = "Sir, this attack has changed. Issue a new order.";
+// Rally (RT_STRING 199, 201..204). A continuation starting with a space joins
+// the preceding line. Other resource line breaks stay in the message.
+inline constexpr const char* kRallyNotEnoughMpText =
+    "Sir, you already tried that once.\nThe men just will not do it.";
+inline constexpr const char* kRallyInsufficientMoraleFormat =
+    "%d Army morale points are needed.  You have %d.\nUnable to rally";
+inline constexpr const char* kRallyConfirmSuccessFormat =
+    "You might talk them into reforming, General, but it will take %d Army morale points to do "
+    "it.\nDo you wish to try?";
+inline constexpr const char* kRallyConfirmFailureFormat =
+    "%s still doesn't want to fight.\nYour glib tongue may impress them, however.\nSpend %d Army "
+    "Morale Points to gain 5 morale points?";
+inline constexpr const char* kRallySuccessFormat =
+    "To the flag, boys!\nShow them what you are made of !\n\n%s has rallied and will reform.";
+
+// Charge (RT_STRING 36, 37, 39, 44). Keep the trailing space on the first line of 39.
+inline constexpr const char* kChargeInsufficientMoraleText =
+    "You can not talk those boys into chargin' now.\nGive 'em some time to recover,\nor win some "
+    "real victories and raise the Army's morale.";
+inline constexpr const char* kChargeConfirmFormat =
+    "They will do it for you, Sir,\nbut you need to put your silver tongue to work.\n(%d Army "
+    "morale points needed to charge).";
+inline constexpr const char* kChargeLosingHeartText =
+    "Sir, these lads might have \ncharged for you earlier today,\nbut they are losing heart.\nTry "
+    "again when the Army's morale is higher.";
+inline constexpr const char* kChargeNotEnoughSupplyText =
+    "Sir, cartridges are too low to last through a charge.\nIf we go in in line,\nwe can get off "
+    "one more good volley.";
+
 // RT_STRING texts (re/export-resources string_3.txt 40-42, string_12.txt 187), joined
-// with "\n" per orders.h's kCharge*Text convention. 41 keeps the port's existing
+// with "\n" as above. 41 keeps the port's existing
 // single-line form (its continuation line starts with a space).
 inline constexpr const char* kNoPathText =
     "Sir, there is no chance of attacking that enemy.\nTime is too short, they are too far away,\n"

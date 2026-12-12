@@ -251,7 +251,7 @@ TEST_CASE("The 00490330 table: one presentation per refusal code", "[stage15][la
     CHECK(attackRefusalModalText(AttackRefusal::kChargeRefused, "") == std::nullopt);
     CHECK(attackRefusalModalText(AttackRefusal::kChargeRefused, kChargeInsufficientMoraleText) ==
           std::optional<std::string>(kChargeInsufficientMoraleText));
-    // string_3.txt 40/42 and string_12.txt 187, verbatim, joined with "\n" (orders.h kCharge*Text convention).
+    // string_3.txt 40/42 and string_12.txt 187, verbatim, joined with "\n" (presentation.h kCharge*Text convention).
     CHECK(std::string(kNoPathText) == "Sir, there is no chance of attacking that enemy.\nTime is too short, they "
                                       "are too far away,\nand the countryside is unforgiving.");
     CHECK(std::string(kNoSupplyText) == "What shall we do, stone them?\nWe have no cartridges!");

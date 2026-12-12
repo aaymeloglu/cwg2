@@ -1243,6 +1243,13 @@ plays on any of its three rejection branches below).
   416e31..416e7c) has none either, so a routed unit in column still reforms to attack. The port's
   `applyFormationToggle` keeps only the applier's gates; `issueFormationToggle` asks `checkFormationToggle`
   first, as its callers (the button, the AI chain) come through `0045d9c0`.
+- **Morale after a formation change (#312).** Both a direct order and the reform before an
+  attack (00416e31..00416e7c, command builder 0044c200 writes 0x46) enter 0045dc00 at 0044cf29.
+  Its first store (0045de1e..0045de2c) uses the old formation. After the flip (0045de30..0045de4f)
+  the tail calls 004175e0 at 0045dee7. Selection (004175f6 → 0044a790) redraws the panel
+  at 0044a8a0 only if 004b79b0 reports the unit visible. That draw (0049de60) stores morale
+  again at 0049d31b or 0049c6e3 using the new formation (00414c93). This includes visible
+  computer units. An unspotted opposing unit under fog keeps the first value.
 - **Capability gate**: unit-type column `+0x4c` ("can change formation")
   must be nonzero, else a rejection modal (no MP spent).
 - **MP cost**: `state_BuildTerrainEffects`'s own `+0x14` field —
