@@ -1,5 +1,8 @@
 #pragma once
 
+#include <functional>
+#include <optional>
+
 #include "assets/indexed_image.h"
 #include "shell/prefs.h"
 #include "shell/screen.h"
@@ -25,9 +28,18 @@ class FontAtlas;
 // The dialog edits a LOCAL copy of Prefs; Confirm commits it into ctx.prefs and
 // saves to ctx.prefsPath, Escape discards (the local copy is dropped with the
 // screen). Line of Sight is available only with Full Visibility off.
-// Time Limit and Turn Separators are disabled before battle.
+// In battle the dialog sits over the live map. Its callbacks keep music
+// and dismissal local to that battle, without requesting a phase change.
 class OptionsScreen : public Screen {
 public:
+    struct Battle {
+        bool fullVisibility;
+        bool lineOfSight;
+        std::function<void(AppContext&)> musicChanged;
+        std::function<void()> close;
+    };
+    OptionsScreen() = default;
+    explicit OptionsScreen(Battle battle) : battle_(std::move(battle)) {}
     GamePhase phase() const override { return GamePhase::Options; }
     void enter(AppContext&) override;
     void handleEvent(AppContext&, const UiEvent&) override;
@@ -63,7 +75,7 @@ private:
     // baked original-asset defect on this screen's font row).
     static const FontAtlas* chromeFont(AppContext&);
 
-    AppContext* ctx_ = nullptr;  // for the Confirm-button callback (main_menu pattern)
+    std::optional<Battle> battle_;
     Prefs work_;                 // local working copy; committed only on Confirm
     bool confirmRequested_ = false;
 

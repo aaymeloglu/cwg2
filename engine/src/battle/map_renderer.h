@@ -92,6 +92,7 @@ struct MoveAnimSprite {
     int unitIdx;
     int hexId;
     bool visible = true;
+    ScreenXY offset{};
 };
 
 class MapRenderer {

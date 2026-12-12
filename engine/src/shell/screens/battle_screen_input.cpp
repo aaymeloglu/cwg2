@@ -1,6 +1,7 @@
 #include "shell/screens/battle_screen_input.h"
 
 #include <algorithm>
+#include <numeric>
 
 #include "rules/battle_state.h"
 #include "rules/spotting.h"
@@ -22,17 +23,29 @@ void BattleScreenInput::playUnitVoice(int unitIdx, SoundFxAction action) {
     if (const auto wav = voiceForUnit(unitIdx, action)) sfx_->play(*wav);
 }
 
-std::optional<std::string> BattleScreenInput::startWalkVoice(int unitIdx, SoundFxAction action, size_t steps) {
+double BattleScreenInput::stepSeconds(int from, int to) const {
+    if (!prefs_ || !prefs_->moveSpeed || !camera_) return kMoveStepSeconds;
+    // 004c5ce0 samples the longer axis every four pixels. Use the current camera's pitch.
+    const auto a = hexToScreen(*camera_, from / 100, from % 100);
+    const auto b = hexToScreen(*camera_, to / 100, to % 100);
+    const int points = (std::max(std::abs(a.x - b.x), std::abs(a.y - b.y)) + 7) / 4;
+    return kMoveStepSeconds + points * prefs_->moveSpeed / 1000.0;
+}
+
+double MoveAnimation::remainingSeconds() const {
+    return std::accumulate(durations.begin() + step, durations.end(), 0.0) - elapsed;
+}
+
+std::optional<std::string> BattleScreenInput::startWalkVoice(int unitIdx, SoundFxAction action, double seconds) {
     const std::optional<std::string> wav = voiceForUnit(unitIdx, action);
     // No step taken: 45c3f3's voice would end on the same step at 45cb64 (which runs on every exit, the
     // no-path arm included), so only the stop is presented.
-    if (steps == 0) {
+    if (seconds <= 0) {
         stopWalkVoice(wav);
         return std::nullopt;
     }
     ++unitVoicePlays_[int(action)];
     if (!wav) return wav;
-    const double seconds = double(steps) * kMoveStepSeconds;
     lastWalkVoice_ = std::pair{*wav, seconds};
     if (sfx_) sfx_->playLooped(*wav, seconds);
     return wav;
@@ -251,9 +264,17 @@ void BattleScreenInput::finishMove(int unitIdx, const std::vector<int>& path, in
     if (moveAnim_) stopWalkVoice(moveAnim_->voice);
     if (!path.empty()) {
         const bool audible = visibleOnWalk(unitIdx, originHex);
-        moveAnim_ = MoveAnimation{path, 0, 0.0, unitIdx, originHex,
-                                  audible ? startWalkVoice(unitIdx, SoundFxAction::kMovement, path.size())
-                                          : std::nullopt};
+        auto& walk = moveAnim_.emplace();
+        walk.path = path;
+        walk.unitIdx = unitIdx;
+        walk.originHex = originHex;
+        walk.durations.reserve(path.size());
+        int from = originHex;
+        for (int to : path) {
+            walk.durations.push_back(stepSeconds(from, to));
+            from = to;
+        }
+        if (audible) walk.voice = startWalkVoice(unitIdx, SoundFxAction::kMovement, walk.remainingSeconds());
     }
     // Stage 8 W1-C: logged AFTER the move fully resolves (sel.hexId/mp/
     // outcomeCode above already read the post-move values, sel being a live

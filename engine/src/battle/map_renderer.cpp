@@ -538,7 +538,8 @@ void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const B
             // transit hex is empty — draw the unit alone (occCount 1 / state 0,
             // no stack pip), the brisk single-figure step the original shows.
             if (animSprite && animSprite->visible && hexId == animSprite->hexId)
-                drawOccupant(fb, model, animSprite->unitIdx, 1, 0, pos, classThresholds);
+                drawOccupant(fb, model, animSprite->unitIdx, 1, 0,
+                             {pos.x + animSprite->offset.x, pos.y + animSprite->offset.y}, classThresholds);
 
             if (reports) reports->draw(fb, model, hexId, pos, cam.contentTopY(), cam.halfZoom());
         }

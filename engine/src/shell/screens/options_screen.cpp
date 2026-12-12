@@ -6,6 +6,7 @@
 #include "platform/framebuffer.h"
 #include "render/blit.h"
 #include "shell/screen_manager.h"
+#include "shell/sfx_player.h"
 #include "ui/font_atlas.h"
 
 namespace cwg2 {
@@ -16,6 +17,9 @@ namespace {
 // units sit below). Not from the template — the DLGTEMPLATE describes only the
 // client area; the caption is drawn by the frame.
 constexpr int kCaptionH = 18;
+// The port uses the game bitmap font for the Windows dialog. Allow the longer
+// labels to fit without moving the template centre or the speed controls.
+constexpr int kSidePadding = 18;
 
 // Every interactive control's template rect, in dialog units (client-relative).
 // Straight from re/export-resources/dialog_190.txt; the radio/checkbox groups
@@ -57,10 +61,10 @@ constexpr DuRect kFullVis{23, 96, 53, 10};
 constexpr DuRect kLineOfSight{23, 110, 55, 10};
 constexpr DuRect kLineOfFire{23, 123, 51, 10};
 constexpr DuRect kSoundFx{119, 148, 61, 10};
-constexpr DuRect kTurnSep{119, 161, 65, 10};
+constexpr DuRect kTurnSep{114, 161, 76, 10};
 constexpr DuRect kAutoRes{119, 174, 99, 10};
-constexpr DuRect kVideoClips{184, 148, 51, 10};
-constexpr DuRect kAutoSelect{184, 161, 84, 10};
+constexpr DuRect kVideoClips{190, 148, 51, 10};
+constexpr DuRect kAutoSelect{190, 161, 92, 10};
 constexpr DuRect kScrollBar{19, 222, 81, 12};
 constexpr DuRect kMoveBar{117, 222, 81, 12};
 constexpr DuRect kConfirm{224, 221, 37, 15};
@@ -71,8 +75,8 @@ constexpr GroupBox kGroups[] = {
     {{16, 33, 85, 50}, "Difficulty"},
     {{16, 86, 85, 50}, "Visibility Options"},
     {{16, 139, 85, 50}, "Time Limit"},
-    {{117, 32, 146, 50}, "Music"},
-    {{117, 87, 146, 50}, "Show After Combat Report?"},
+    {{117, 32, 162, 50}, "Music"},
+    {{117, 87, 162, 50}, "Show After Combat Report?"},
 };
 
 // Free static labels (column headers + speed captions).
@@ -93,7 +97,7 @@ constexpr StaticText kStatics[] = {
 // The two divider lines (a vertical rule between the columns, a horizontal rule
 // above the speed bar). Drawn etched.
 constexpr DuRect kVertDivider{109, 7, 1, 190};
-constexpr DuRect kHorizDivider{7, 197, 266, 1};
+constexpr DuRect kHorizDivider{-4, 197, 288, 1};
 
 }  // namespace
 
@@ -103,7 +107,6 @@ Rect OptionsScreen::du(int x, int y, int w, int h) const {
 }
 
 void OptionsScreen::enter(AppContext& ctx) {
-    ctx_ = &ctx;
     confirmRequested_ = false;
 
     // Center the client area (template cx=280 cy=263) plus a caption strip.
@@ -113,28 +116,27 @@ void OptionsScreen::enter(AppContext& ctx) {
     originX_ = (IndexedFramebuffer::kWidth - clientW) / 2;
     originY_ = (IndexedFramebuffer::kHeight - total) / 2 + kCaptionH;
 
-    // Resolve chrome against the palette the caller left installed (the select
-    // screen's parchment). The backdrop reload below keeps the same palette.
-    ctx.style.resolve(ctx.palette.master());
+    // Keep the battle palette underneath the dialog.
     backdropLoaded_ = false;
-    try {
-        backdrop_ = loadLbm(ctx.paths.picsDir() / "BACKDRP5.LBM");
-        backdropLoaded_ = true;
-        ctx.palette.setMaster(backdrop_.palette);
-        ctx.style.resolve(ctx.palette.master());
-    } catch (const std::exception&) {
-        // The parchment is decoration; the dialog stands on its own gray fill.
-        // No notice — a missing backdrop must not block the options screen.
+    if (!battle_) {
+        try {
+            backdrop_ = loadLbm(ctx.paths.picsDir() / "BACKDRP5.LBM");
+            backdropLoaded_ = true;
+            ctx.palette.setMaster(backdrop_.palette);
+        } catch (const std::exception&) {
+            // A missing parchment does not block the dialog.
+        }
     }
+    ctx.style.resolve(ctx.palette.master());
 
-    // Edit a LOCAL copy: Confirm commits it, Escape drops it with the screen.
+    // The setup screen can discard its copy. In battle, audio changes take effect immediately.
     work_ = ctx.prefs ? *ctx.prefs : Prefs{};
     build(ctx);
 
     if (ctx.cursor) ctx.cursor->setShape(0);  // HAND, per shellflow row 9
 }
 
-void OptionsScreen::build(AppContext&) {
+void OptionsScreen::build(AppContext& ctx) {
     auto addRadio = [&](const RadioOption* opts, int n, int selected, bool enabled) {
         auto* g = widgets_.add(std::make_unique<RadioGroup>());
         for (int i = 0; i < n; ++i)
@@ -153,22 +155,34 @@ void OptionsScreen::build(AppContext&) {
         return c;
     };
 
-    difficulty_ = addRadio(kDifficulty, 3, static_cast<int>(work_.difficulty), true);
+    difficulty_ = addRadio(kDifficulty, 3, static_cast<int>(work_.difficulty), !battle_);
     // Time Limit is greyed pre-battle (shellflow row 7).
     timeLimit_ = addRadio(kTimeLimit, 6, static_cast<int>(work_.timeLimit), false);
     music_ = addRadio(kMusic, 4, static_cast<int>(work_.music), true);
     combat_ = addRadio(kCombat, 4, static_cast<int>(work_.combatReport), true);
 
-    fullVis_ = addCheck(kFullVis, "Full Visibility", work_.fullVisibility, true);
+    // A resumed battle can have different visibility from the next scenario's defaults.
+    const bool full = battle_ ? battle_->fullVisibility : work_.fullVisibility;
+    const bool los = battle_ ? battle_->lineOfSight : work_.lineOfSight;
+    fullVis_ = addCheck(kFullVis, "Full Visibility", full, !battle_);
     // 004d3700 and 004d3150 (controls 0x4d9/0x4da).
-    lineOfSight_ = addCheck(kLineOfSight, "Line of Sight", !work_.fullVisibility && work_.lineOfSight,
-                            !work_.fullVisibility);
+    lineOfSight_ = addCheck(kLineOfSight, "Line of Sight", !full && los, !full && !battle_);
     fullVis_->onChange = [this](bool full) {
         lineOfSight_->enabled = !full;
         if (full) lineOfSight_->setChecked(false);
     };
-    lineOfFire_ = addCheck(kLineOfFire, "Line of Fire", work_.lineOfFire, true);
+    lineOfFire_ = addCheck(kLineOfFire, "Line of Fire", work_.lineOfFire, !battle_);
     soundFx_ = addCheck(kSoundFx, "Sound Effects", work_.soundFx, true);
+    if (battle_) {
+        // 004d3150 writes the audio flags immediately while the dialog is up.
+        music_->onChange = [this, &ctx](int choice) {
+            if (ctx.prefs) ctx.prefs->music = static_cast<MusicMode>(choice);
+            battle_->musicChanged(ctx);
+        };
+        soundFx_->onChange = [&ctx](bool enabled) {
+            if (ctx.sfx) ctx.sfx->setEnabled(enabled);
+        };
+    }
     // Turn Separators carries WS_DISABLED in the template (style 0x58...).
     turnSeparators_ =
         addCheck(kTurnSep, "Turn Separators", work_.turnSeparators, false);
@@ -188,6 +202,12 @@ void OptionsScreen::build(AppContext&) {
     moveSpeed_->setRange(0, Prefs::kMaxSpeed, 10);
     moveSpeed_->setValue(work_.moveSpeed);
 
+    // 004d35b8 compares with 100 before snapping to the 150 endpoint.
+    for (auto* speed : {scrollSpeed_, moveSpeed_})
+        speed->onChange = [speed](int value) {
+            if (value >= 100) speed->setValue(Prefs::kMaxSpeed);
+        };
+
     confirm_ = widgets_.add(std::make_unique<Button>(
         du(kConfirm.x, kConfirm.y, kConfirm.w, kConfirm.h), "Confirm",
         [this] { confirmRequested_ = true; }));
@@ -205,9 +225,11 @@ void OptionsScreen::commit(AppContext& ctx) {
     work_.timeLimit = static_cast<TimeLimit>(std::max(0, timeLimit_->selectedIndex()));
     work_.music = static_cast<MusicMode>(std::max(0, music_->selectedIndex()));
     work_.combatReport = static_cast<CombatReport>(std::max(0, combat_->selectedIndex()));
-    work_.fullVisibility = fullVis_->checked();
-    work_.lineOfSight = lineOfSight_->checked();
-    work_.lineOfFire = lineOfFire_->checked();
+    if (!battle_) {
+        work_.fullVisibility = fullVis_->checked();
+        work_.lineOfSight = lineOfSight_->checked();
+        work_.lineOfFire = lineOfFire_->checked();
+    }
     work_.soundFx = soundFx_->checked();
     work_.videoClips = videoClips_->checked();
     work_.turnSeparators = turnSeparators_->checked();
@@ -220,18 +242,24 @@ void OptionsScreen::commit(AppContext& ctx) {
         *ctx.prefs = work_;
         ctx.prefs->save(ctx.prefsPath);  // best-effort; a save failure is silent
     }
+    if (ctx.sfx && ctx.sfx->enabled() != work_.soundFx) ctx.sfx->setEnabled(work_.soundFx);
+    if (battle_) {
+        battle_->close();
+        return;
+    }
     // The music choice takes effect on the way back: the select screen's phaseMusic goes
     // through playMusic, which stops the music under No Music and otherwise restarts id 1
     // (Johny). ui_OptionsDlgProc (004d3150) does the same outside a battle as each radio
     // is clicked: 0x4ee only clears the flag, so the stream pump starves; 0x4ef/0x4f1/0x4f2
-    // play id 1 (id 0x13 in a battle, unreachable here: Options opens from the select screens).
+    // play id 1. The battle callback above picks id 0x13.
     if (ctx.screens) ctx.screens->requestPhase(ctx.screens->previousPhase());
 }
 
 void OptionsScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
-    // Escape discards (returns without committing the local copy).
+    // During play the original edits live settings. Setup retains its existing cancel behavior.
     if (e.type == UiEvent::KeyDown && e.keycode == UiKey::Escape) {
-        if (ctx.screens) ctx.screens->requestPhase(ctx.screens->previousPhase());
+        if (battle_) commit(ctx);
+        else if (ctx.screens) ctx.screens->requestPhase(ctx.screens->previousPhase());
         return;
     }
     // Enter = the default Confirm button, even if focus has moved elsewhere.
@@ -304,7 +332,7 @@ void OptionsScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
     // the dialog still reads as a centered Win95 modal.
     if (backdropLoaded_) {
         blitImage(fb, backdrop_, 0, 0);
-    } else {
+    } else if (!battle_) {
         ctx.style.drawPanel(fb, {0, 0, IndexedFramebuffer::kWidth,
                                  IndexedFramebuffer::kHeight});
     }
@@ -313,9 +341,9 @@ void OptionsScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
     const int clientH = units_.toPixelsY(263);
     // Whole window (caption + client) as one raised panel, then a caption strip.
     ctx.style.drawPanel(
-        fb, {originX_, originY_ - kCaptionH, clientW, kCaptionH + clientH});
+        fb, {originX_ - kSidePadding, originY_ - kCaptionH, clientW + 2 * kSidePadding, kCaptionH + clientH});
     ctx.style.drawSelectionBar(
-        fb, {originX_ + 3, originY_ - kCaptionH + 2, clientW - 6, kCaptionH - 3});
+        fb, {originX_ - kSidePadding + 3, originY_ - kCaptionH + 2, clientW + 2 * kSidePadding - 6, kCaptionH - 3});
 
     drawChrome(ctx, fb);
 

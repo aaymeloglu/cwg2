@@ -35,6 +35,7 @@
 #include "shell/screens/hospital_report_screen.h"
 #include "shell/screens/reinforcements_report.h"
 #include "shell/screens/load_save_screen.h"
+#include "shell/screens/options_screen.h"
 
 namespace cwg2 {
 
@@ -62,14 +63,6 @@ constexpr int kPlaceholderHandCursorFrame = 0;
 // vs. a kCornerBand-px corner band (the shard's literal 0x14=20) on each side
 // to choose a cardinal vs. a diagonal direction.
 constexpr int kCornerBand = 20;
-// UNPINNED cadence: input_EdgeScrollTick's own throttle is
-// util_DelayMs(DAT_005f3df2) inside input_ScrollMapView (00484350) -- a
-// blocking delay after each successful scroll step, apparently driven by
-// Prefs' Scrolling Speed slider (Options screen) -- which this port doesn't
-// wire up yet. This fixed period is a placeholder; Task 13's fidelity pass
-// should replace it with the real Prefs-driven value.
-constexpr double kEdgeScrollPeriod = 0.15;
-
 
 std::string sideName(int side) {
     // docs/formats/scf.md "first_player side assignment": 0 = Confederate,
@@ -929,6 +922,15 @@ void BattleScreen::dispatchMenuCommand(AppContext& ctx, int command) {
     // Only the WIRED items reach here (MenuBar consumes greyed items inert);
     // every case reuses an existing lane rather than forking a parallel path.
     switch (command) {
+        case menu_cmd::kOptions:
+            if (!anyModalOpen() && ctx.prefs) {
+                overlay_ = std::make_unique<OptionsScreen>(OptionsScreen::Battle{
+                    !model_.state.fogOfWar, model_.state.lineOfSight,
+                    [this](AppContext& app) { playBattleMusic(app, model_.night); },
+                    [this] { pendingOverlay_ = OverlayTransition::kCloseOptions; }});
+                overlay_->enter(ctx);
+            }
+            break;
         case menu_cmd::kNew:
             // 0x9c47 (004d03b0, 4d072a): 00486980(1) refuses New silently, as it does the tent
             // (#253 audit); Exit has no such gate.
@@ -1121,6 +1123,11 @@ void BattleScreen::applyOverlayTransition(AppContext& ctx) {
     pendingOverlay_ = OverlayTransition::kNone;
     switch (t) {
         case OverlayTransition::kNone:
+            return;
+        case OverlayTransition::kCloseOptions:
+            // Dialog 190 never changed phase, palette or track on dismissal.
+            overlay_.reset();
+            updateCursor(ctx, false);
             return;
         case OverlayTransition::kClose:
             // Back to the battle: drop the overlay and restore the battle's
@@ -1489,8 +1496,11 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
     // path has more than one entry (45c37f: a move to another hex). 0044d710 has no centre before the walk.
     // Port bound: across several defender slots the moves come before the flights, not interleaved per slot.
     double holdSeconds = 0;
-    for (const RetreatMove& move : result.retreatMoves)
-        holdSeconds = std::max(holdSeconds, presentFleeWalk(move.unitIdx, move.hexes));
+    for (const RetreatMove& move : result.retreatMoves) {
+        const int from = move.unitIdx == result.attackerIdx ? result.attackerHexIdAtStart
+                                                            : result.defenderHexIdAtStart;
+        holdSeconds = std::max(holdSeconds, presentFleeWalk(move.unitIdx, from, move.hexes));
+    }
     holdSeconds = std::max(holdSeconds, presentRoutFlights(result.routFlights));
     // 00416c10 sends every attack with weapon Range > 1 (416c48..416c52) through 00490430, whose accepted
     // arm (code 0, 490875) plays the Attack voice (4909b5), waits 00485680(300) (490a24), plays the shell
@@ -1501,9 +1511,7 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
     if (result.dispatch == CombatDispatch::kRangedMutual) holdSeconds = std::max(holdSeconds, kRangedFireSeconds);
     // An approach walk still in flight (#299: the port animates it after the attack): the original walks it,
     // Movement voice and all, before the attack, so its remaining bound joins the hold.
-    if (moveAnim_)
-        holdSeconds = std::max(holdSeconds, double(moveAnim_->path.size() - moveAnim_->step) * kMoveStepSeconds -
-                                                moveAnim_->elapsed);
+    if (moveAnim_) holdSeconds = std::max(holdSeconds, moveAnim_->remainingSeconds());
     playCombatClips(ctx, result, holdSeconds);
     // P-4: zero defenders (an indirect shot's empty final hex) -- 0048e740:95's
     // Attacker-fires clip only; 00462190/0048f7a0 (Morale/VPs, after-combat
@@ -1555,11 +1563,13 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
     if (result.attackerLeaderReplaced)
         modalQueue_.push_back("The attacking general fell to a lucky shot, and was replaced by his aide.");
 
-    // The terminal result modal. Its aligned ModalTable (item 3) is stashed for
-    // openNextModal to attach; the string here is the queue fallback + the
-    // lastQueuedModalMessage_ seam's tracked text (unchanged behavior).
-    pendingAttackTable_ = buildAttackResultModal(result);
-    modalQueue_.push_back(formatAttackResultModal(result));
+    // 0048f7a0 gates only this table. The other notices still run.
+    const auto report = ctx.prefs ? ctx.prefs->combatReport : CombatReport::Always;
+    if (report == CombatReport::Always || (report == CombatReport::OnlyAttack && !aiControlsCurrentSide()) ||
+        (report == CombatReport::OnlyDefend && aiControlsCurrentSide())) {
+        pendingAttackTable_ = buildAttackResultModal(result);
+        modalQueue_.push_back(formatAttackResultModal(result));
+    }
     openNextModal();
 }
 
@@ -1748,12 +1758,12 @@ double BattleScreen::presentRoutFlights(const std::vector<RoutFlight>& flights) 
         centerCameraOnHex(f.fromHexId);
         // 497d45..497d68: the executor runs only for a stop hex that is neither 99999 nor the unit's own.
         if (f.stopHexId == kNoFleeTarget || f.stopHexId == f.fromHexId) continue;
-        longest = std::max(longest, presentFleeWalk(f.unitIdx, f.hexes));
+        longest = std::max(longest, presentFleeWalk(f.unitIdx, f.fromHexId, f.hexes));
     }
     return longest;
 }
 
-double BattleScreen::presentFleeWalk(int unitIdx, const std::vector<int>& hexes) {
+double BattleScreen::presentFleeWalk(int unitIdx, int from, const std::vector<int>& hexes) {
     // 0045c1e0 45c3e0..45c3f3: action 2 (Rout) for fleeing_unit = 1, before the step loop, when the unit is
     // visible (004b79b0). It loops until 45cb64 ends it with the
     // walk, which the port bounds at the stepped hexes (startWalkVoice).
@@ -1762,12 +1772,17 @@ double BattleScreen::presentFleeWalk(int unitIdx, const std::vector<int>& hexes)
     // sequential, each ended at 45cb64 before the next starts. So a routed defender's retreat voice is cut
     // by its own flight's, and in a sweep only the last same-file flight's bound is heard (#296).
     if (!model_.state.unitVisible(unitIdx)) return 0;
-    input_.startWalkVoice(unitIdx, SoundFxAction::kRout, hexes.size());
+    double duration = 0;
+    for (int to : hexes) {
+        duration += input_.stepSeconds(from, to);
+        from = to;
+    }
+    input_.startWalkVoice(unitIdx, SoundFxAction::kRout, duration);
     // Each step that leaves the viewport re-centres on its hex before the unit steps in (45c68b / 45c829:
     // 00451d30 and the 004b79b0 fog test; no fleeing or retreat-mode gate, #260). The port snaps the walk
     // rather than animating it, so the re-centres run back to back.
     for (const int hexId : hexes) recenterCameraIfHexOutsideViewport(hexId);
-    return double(hexes.size()) * kMoveStepSeconds;
+    return duration;
 }
 
 void BattleScreen::endMoveAnimation() {
@@ -2276,7 +2291,7 @@ void BattleScreen::enter(AppContext& ctx) {
     renderer_.reset();
     assetsLoaded_ = false;
     mouseX_ = mouseY_ = -1;
-    edgeScrollAccum_ = 0.0;
+    scrollDelay_ = 0.0;
     // Stage 6 Task 8: a fresh battle has no orders issued yet.
     undo_.clear();
     model_.placingCommanderOrg.reset();
@@ -2320,7 +2335,7 @@ void BattleScreen::enter(AppContext& ctx) {
                     menu_cmd::kCommandTent, menu_cmd::kReinforcementsReport,
                     menu_cmd::kCasualtyReport, menu_cmd::kObjectivesReport, menu_cmd::kWeaponPurchase,
                     // Stage 9 Task 4: Save Game / Save As / Load Saved Game.
-                    menu_cmd::kSaveGame, menu_cmd::kSaveAs, menu_cmd::kLoadGame,
+                    menu_cmd::kSaveGame, menu_cmd::kSaveAs, menu_cmd::kLoadGame, menu_cmd::kOptions,
                     // Stage 45: never greyed in the original (U4); the handlers carry the gates.
                     menu_cmd::kSelectNextUnit, menu_cmd::kSelectPreviousUnit, menu_cmd::kSkipUnit,
                     menu_cmd::kCenterOnUnit, menu_cmd::kReassignCommander,
@@ -2674,6 +2689,9 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
     // arrives with Ctrl/Cmd held -- main.cpp's mapKey):
     if (e.type == UiEvent::KeyDown && e.keycode == UiKey::Ctrl) {
         switch (e.ch) {
+            case 'O':
+                if (!e.isRepeat && !e.shift) dispatchMenuCommand(ctx, menu_cmd::kOptions);
+                break;
             case 'M':
                 if (!e.isRepeat && !e.shift) dispatchMenuCommand(ctx, menu_cmd::kRangeGrayout);
                 return;
@@ -2844,6 +2862,9 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
     //   assigns dir codes in a completely different order, which would have
     //   produced a nonsensical Left-arrow-scrolls-southeast mapping if
     //   applied directly.
+    // 00484350 waits after scrolling. Throttle held arrows without losing distinct key presses.
+    if (e.isRepeat && scrollDelay_ > 0) return;
+    const int col = camera_->scrollCol(), row = camera_->scrollRow();
     switch (e.keycode) {
         case UiKey::Up:       camera_->scrollBy(0, -1); break;
         case UiKey::Down:     camera_->scrollBy(0, 1); break;
@@ -2855,6 +2876,8 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
         case UiKey::End:      camera_->scrollBy(-1, 1); break;
         default: break;
     }
+    if (ctx.prefs && (camera_->scrollCol() != col || camera_->scrollRow() != row))
+        scrollDelay_ = ctx.prefs->scrollSpeed / 1000.0;
 }
 
 void BattleScreen::update(AppContext& ctx, double dtSeconds) {
@@ -2939,9 +2962,11 @@ void BattleScreen::update(AppContext& ctx, double dtSeconds) {
     // still final from click time; this stays presentation-only.
     if (moveAnim_) {
         moveAnim_->elapsed += dtSeconds;
-        while (moveAnim_->elapsed >= kMoveStepSeconds && moveAnim_->step < moveAnim_->path.size()) {
-            moveAnim_->elapsed -= kMoveStepSeconds;
+        while (moveAnim_->step < moveAnim_->path.size()) {
             const int hex = moveAnim_->path[moveAnim_->step];
+            const double seconds = moveAnim_->durations[moveAnim_->step];
+            if (moveAnim_->elapsed < seconds) break;
+            moveAnim_->elapsed -= seconds;
             if (input_.visibleOnWalk(moveAnim_->unitIdx, hex)) recenterCameraIfHexOutsideViewport(hex);
             ++moveAnim_->step;
         }
@@ -3002,14 +3027,12 @@ void BattleScreen::update(AppContext& ctx, double dtSeconds) {
         dCol = -1; dRow = 1;                                        // bottom-left corner (SW)
     }
 
-    if (dCol == 0 && dRow == 0) {
-        edgeScrollAccum_ = 0.0;
-        return;
-    }
-    edgeScrollAccum_ += dtSeconds;
-    while (edgeScrollAccum_ >= kEdgeScrollPeriod) {
+    scrollDelay_ = std::max(0.0, scrollDelay_ - dtSeconds);
+    if ((dCol || dRow) && scrollDelay_ == 0) {
+        const int col = camera_->scrollCol(), row = camera_->scrollRow();
         camera_->scrollBy(dCol, dRow);
-        edgeScrollAccum_ -= kEdgeScrollPeriod;
+        if (ctx.prefs && (camera_->scrollCol() != col || camera_->scrollRow() != row))
+            scrollDelay_ = ctx.prefs->scrollSpeed / 1000.0;
     }
 }
 
@@ -3041,6 +3064,13 @@ void BattleScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
             const MoveAnimation& ma = *moveAnim_;
             const int hex = (ma.step == 0) ? ma.originHex : ma.path[ma.step - 1];
             animSprite = MoveAnimSprite{ma.unitIdx, hex, input_.visibleOnWalk(ma.unitIdx, hex)};
+            if (ma.step < ma.path.size()) {
+                const int to = ma.path[ma.step];
+                const auto a = hexToScreen(*camera_, hex / 100, hex % 100);
+                const auto b = hexToScreen(*camera_, to / 100, to % 100);
+                const double progress = std::min(1.0, ma.elapsed / ma.durations[ma.step]);
+                animSprite->offset = {int((b.x - a.x) * progress), int((b.y - a.y) * progress)};
+            }
         }
         // Stage 14 T4 (P-13): input_.indirectBlindPtr() is the mark-2 subset.
         std::optional<MapReportPaint> reportPaint;

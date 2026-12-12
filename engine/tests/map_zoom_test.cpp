@@ -200,3 +200,28 @@ TEST_CASE("Missing half-map art leaves the full view and Zoom check unchanged", 
     s.handleEvent(h.ctx, UiEvent::text('z'));
     CHECK(s.camera()->halfZoom());
 }
+
+TEST_CASE("Changing zoom during a walk preserves the original voice and step timing", "[battle-options][map-zoom]") {
+    test::Harness h;
+    installHalfArt(h);
+    Prefs prefs;
+    prefs.moveSpeed = 10;
+    h.ctx.prefs = &prefs;
+    BattleScreen s(test::makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    s.handleEvent(h.ctx, UiEvent::text('z'));
+    REQUIRE(s.camera()->halfZoom());
+    REQUIRE(s.devIssueMove(5, 7).ok);
+    const double duration = 2 * (kMoveStepSeconds + 9 * .01);
+    const auto voice = BattleScreenTestApi::devLastWalkVoice(s);
+    REQUIRE(voice);
+    CHECK(std::abs(voice->second - duration) < 1e-8);
+    s.update(h.ctx, .05);
+    s.handleEvent(h.ctx, UiEvent::text('z'));
+    REQUIRE_FALSE(s.camera()->halfZoom());
+    s.update(h.ctx, duration - .06);
+    REQUIRE(s.moveAnimating());
+    s.update(h.ctx, .02);
+    CHECK_FALSE(s.moveAnimating());
+}

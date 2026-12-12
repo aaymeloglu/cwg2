@@ -148,6 +148,7 @@ target_sources(cwg2_tests PRIVATE tests/spotting_test.cpp)
 # Stage 49: the occupant insert 0045d430 (#234).
 target_sources(cwg2_tests PRIVATE tests/occupant_order_test.cpp)
 target_sources(cwg2_tests PRIVATE tests/map_reports_test.cpp)
+target_sources(cwg2_tests PRIVATE tests/battle_options_test.cpp)
 target_sources(cwg2_tests PRIVATE tests/battle_display_test.cpp)
 target_sources(cwg2_tests PRIVATE tests/map_zoom_test.cpp)
 target_sources(cwg2_tests PRIVATE tests/reinforcements_report_test.cpp)

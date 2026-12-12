@@ -528,7 +528,8 @@ private:
     // keeps an unloadable, unidentified save from ever reaching disk.
     std::optional<std::string> requireScenarioStem(AppContext& ctx) const;
     // The overlay route a callback requests (pendingOverlay_; see the overlay section below).
-    enum class OverlayTransition { kNone, kClose, kOpenTent, kOpenReinforcements, kOpenCasualty, kOpenObjectives, kOpenResult, kOpenArmory };
+    enum class OverlayTransition { kNone, kClose, kCloseOptions, kOpenTent, kOpenReinforcements,
+                                   kOpenCasualty, kOpenObjectives, kOpenResult, kOpenArmory };
     // Stage 9 Task 4: Save As AND the unnamed-quick-save fallback both land
     // here -- builds the live SaveGame snapshot (buildSaveGame() +
     // scenarioStem), then opens LoadSaveShellScreen in Save mode as this
@@ -844,9 +845,8 @@ private:
     double presentRoutFlights(const std::vector<RoutFlight>& flights);
     // A walk 0045c1e0 runs with fleeing_unit 1 (a retreat move or a flight), which the port snaps: the Rout
     // walk voice for the stepped hexes (45c3f3; #262) and the per-step re-centre on each stepped hex that is
-    // off screen (45c68b / 45c829; #260). Returns the walk's time, its stepped hexes x kMoveStepSeconds (the
-    // voice's bound).
-    double presentFleeWalk(int unitIdx, const std::vector<int>& hexes);
+    // off screen (45c68b / 45c829; #260). Returns the same slider-dependent duration used for the voice.
+    double presentFleeWalk(int unitIdx, int from, const std::vector<int>& hexes);
     // Ends the M order's walk (004af080 at 45cb64): stops its voice and drops the animation. The walk's
     // end, Undo, the board exit and a battle re-entry come through here; a screen destroyed mid-walk relies
     // on the voice's finite bound (startWalkVoice).
@@ -1097,14 +1097,9 @@ private:
     std::unique_ptr<ResupplyModal> resupplyModal_;
     PendingResupply pendingResupply_ = PendingResupply::kNone;
 
-    // Edge-scroll (update(dt)): last known mouse position from MouseMove
-    // (-1,-1 = none yet, so a screen that never sees a MouseMove never edge-
-    // scrolls), and the accumulator driving the placeholder cadence — see
-    // battle_screen.cpp's update() for the UNPINNED-cadence citation
-    // (input_EdgeScrollTick 004d2eb0's real throttle is a Prefs-scrollSpeed-
-    // driven delay this port doesn't wire up yet).
+    // 00484350 delays after each successful scroll. A negative position means no mouse event yet.
     int mouseX_ = -1, mouseY_ = -1;
-    double edgeScrollAccum_ = 0.0;
+    double scrollDelay_ = 0.0;
     ButtonPressFlash buttonPress_;  // see pressHudButton()
 
     // Stage 6 Task 13: the active mid-battle/endgame overlay (nullptr = normal
