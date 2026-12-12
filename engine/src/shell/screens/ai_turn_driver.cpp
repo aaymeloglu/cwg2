@@ -311,8 +311,7 @@ void AiTurnDriver::issueDigInOrder(AppContext& ctx, int unitIdx) {
         return;
     }
     if (screen_.devIssueDigIn().ok) return;
-    // 004bbf30 -> 'D' with works flag 1 is #87's. It cannot pass here: 004bb9d0 returns 004bbf30's result for
-    // class 2, and 004bbf30 refuses every other class.
+    // devIssueDigIn includes 004bbf30's class-2 works probe. A refusal tries the other formation.
     const bool otherFormationDigs =
         mapCtx_.map && mapCtx_.tileInfo && mapCtx_.terrFx && mapCtx_.transFx &&
         terrainAllowsDigIn(*unit, unit->formation == 1 ? 0 : 1, unitTypes_, *mapCtx_.map, *mapCtx_.tileInfo,

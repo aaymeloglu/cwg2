@@ -473,7 +473,7 @@ TEST_CASE("prepareAttackFormation refuses the attack when the reform cost exceed
 TEST_CASE("applyDigIn sets dugIn, zeroes MP, and clears the undo stack") {
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
-    const ScenarioMap map = makeUniformMap(3, 3);
+    ScenarioMap map = makeUniformMap(3, 3);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeTerrFx(3, /*digIn=*/1, 1);
     const TransFxTable transFx = makeUniformTransFx();
@@ -504,7 +504,7 @@ TEST_CASE("applyDigIn sets dugIn, zeroes MP, and clears the undo stack") {
 TEST_CASE("applyDigIn rejects on terrain where Dig In? is 0, no state change") {
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
-    const ScenarioMap map = makeUniformMap(3, 3);
+    ScenarioMap map = makeUniformMap(3, 3);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeTerrFx(3, /*digIn=*/0, 1);
     const TransFxTable transFx = makeUniformTransFx();
@@ -525,7 +525,7 @@ TEST_CASE("applyDigIn still digs in (entrenchment) even when the pool can't affo
          "resupply -- opportunistic, not a blocking gate") {
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
-    const ScenarioMap map = makeUniformMap(3, 3);
+    ScenarioMap map = makeUniformMap(3, 3);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeTerrFx(3, 1, 1);
     const TransFxTable transFx = makeUniformTransFx();
@@ -550,7 +550,7 @@ TEST_CASE("applyDigIn refuses when ONE folded row's Dig In? is 0, even though th
     const SpreadTable weapons = makeWeapons();
     // Row A (id 1) Dig In?=1, row B (id 6) Dig In?=0 -- a sum would read 1
     // (nonzero, wrongly allowed); the original zeroes on ANY zero row.
-    const TwoRowTerrain fx = makeTwoRowTerrain(twoRowTerrFxTsv(1, 1, 0, 1));
+    TwoRowTerrain fx = makeTwoRowTerrain(twoRowTerrFxTsv(1, 1, 0, 1));
 
     ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/1, 9001, 501, /*supply=*/4)}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
@@ -570,7 +570,7 @@ TEST_CASE("applyDigIn allows dig-in when BOTH folded rows' Dig In? are nonzero")
     // zeroed) -- the complement of the mixed-row refusal test above.
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
-    const TwoRowTerrain fx = makeTwoRowTerrain(twoRowTerrFxTsv(1, 1, 1, 1));
+    TwoRowTerrain fx = makeTwoRowTerrain(twoRowTerrFxTsv(1, 1, 1, 1));
 
     ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/1, 9001, 501, /*supply=*/4)}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
@@ -1250,7 +1250,7 @@ TEST_CASE("applyDigIn: buffs stat7/stat8 from the O-digin/H-digin columns -- a D
           "than rest's O-Rest/H-Rest (dig-in gain 3 here, where rest would give 5)") {
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
-    const ScenarioMap map = makeUniformMap(3, 3);
+    ScenarioMap map = makeUniformMap(3, 3);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     // O-digin/H-digin = -3 (N=3), O-Rest/H-Rest = -8 (N=8) -- deliberately
     // distinct so "which column feeds the buff" is observable.
@@ -1321,7 +1321,7 @@ TEST_CASE("#56 applyRest / applyDigIn: flag 1, so the difficulty-2 +15 applies w
           "3 hexes in formation 1") {
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
-    const ScenarioMap map = makeUniformMap(3, 3);
+    ScenarioMap map = makeUniformMap(3, 3);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeTerrFxRecovery(-3, -3, -8, -8);
     const TransFxTable transFx = makeUniformTransFx();

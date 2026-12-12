@@ -2118,10 +2118,10 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
 
     // The ranged tails' 0040c920 (#61): 0048dee0 48e694 after its refresh, 0048e740 48f505 / 48f53c (it has
     // no refresh). The defender hex (g_ComboDefenderHex, an indirect shot's final hex) when every defender
-    // slot broke; then, 0048e740 only, the attacker's setup hex when its slot broke. Only the hex's Abatis
-    // is stripped; the Fort half is not ported.
-    if (broken && broken->defenders) stripAbatisAt(state, liveTables.map, tileInfo, resolveHexId);
-    if (broken && broken->attacker) stripAbatisAt(state, liveTables.map, tileInfo, attackerHexAtStart);
+    // slot broke; then, 0048e740 only, the attacker's setup hex when its slot broke. 0040c920 ruins forts
+    // and strips abatis on these hexes.
+    if (broken && broken->defenders) captureWorks(state, liveTables.map, tileInfo, liveTables.transFx, resolveHexId);
+    if (broken && broken->attacker) captureWorks(state, liveTables.map, tileInfo, liveTables.transFx, attackerHexAtStart);
 
     // The wrapper tails' +0xcc increment (defenses_this_turn.h), after all fire and resolution, over the
     // tail's defenders: 0048c510's exchange-2 tail (48dd0a) skips a defender whose out flag is set

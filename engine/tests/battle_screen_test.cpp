@@ -3341,6 +3341,13 @@ TEST_CASE("#255 [RE 004bad20 0x357, 4bb251..4bb271]: Formation flashes without t
     }
 }
 
+static void addEngineerTiles(Harness& h) {
+    writeTextFile(h.dir / "SPREAD" / "TILEINFO.TXT",
+                  kTileInfoText + "1096\t524288\tAbatis\t0\t0\t0\t9999999\t0\t1\t9999999\t0\t0\t0\t0\t0\t0\r\n");
+    writeTextFile(h.dir / "SPREAD" / "TRANSFX.TXT",
+                  kTransFxText + "524289\t0\t21\t0\tGrass/Abatis\t\t\r\n");
+}
+
 TEST_CASE("#255 [RE 004bad20 0x355, 4baed2 / 4baf37]: Dig In shows the class-2 cut for a class-2 unit and "
           "the ordinary cut otherwise", "[hud-255]") {
     for (const int unitClass : {4, 2}) {
@@ -3349,6 +3356,7 @@ TEST_CASE("#255 [RE 004bad20 0x355, 4baed2 / 4baf37]: Dig In shows the class-2 c
                                "9001\t1\t" + std::to_string(unitClass) + "\t1\t0\tInfantry\t1\r\n"
                                "9002\t1\t1\t1\t0\tCavalry\t1\r\n");
         // Grass rows for class 2 as well (the fixture's class-4 rows, reclassed), so Dig In is legal.
+        addEngineerTiles(h);
         writeTextFile(h.dir / "SPREAD" / "TERRFX.TXT",
                       kTerrFxText + "1\tGrass\t2\t0\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
                                     "1\tGrass\t2\t1\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n");
@@ -3600,6 +3608,7 @@ TEST_CASE("#281 [RE 004bad20 4baed2..4baf22]: a class-2 Dig In asks no ladder (i
     Harness h(kWeaponText, "ID\tGfx id#\tclass\tStack\t3Sizes?\tDescription\tForm Change\r\n"
                            "9001\t1\t2\t1\t0\tEngineer\t1\r\n"
                            "9002\t1\t1\t1\t0\tCavalry\t1\r\n");
+    addEngineerTiles(h);
     writeTextFile(h.dir / "SPREAD" / "TERRFX.TXT",
                   kTerrFxText + "1\tGrass\t2\t0\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
                                 "1\tGrass\t2\t1\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n");
@@ -3610,7 +3619,9 @@ TEST_CASE("#281 [RE 004bad20 4baed2..4baf22]: a class-2 Dig In asks no ladder (i
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
     REQUIRE(pressHudButton(s, h.ctx, BattleHud::kDigInButtonIndex));
     CHECK_FALSE(s.resupplyModalOpen());
-    CHECK(s.model().state.units[0].dugIn);  // the works themselves are #87
+    CHECK_FALSE(s.model().state.units[0].dugIn);
+    CHECK(s.model().state.units[0].mp == 0);
+    CHECK(s.model().state.abatisBuiltHexes == std::vector<int>{s.model().state.units[0].hexId});
     CHECK(s.model().state.units[0].supply == 0);
 }
 

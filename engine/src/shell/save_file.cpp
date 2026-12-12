@@ -638,10 +638,17 @@ void validateSaveState(const SaveGame& save) {
     }
     for (const auto& [hex, owner] : state.vpOwner)
         require(hex >= 0 && hex < 10000 && side(owner), "invalid victory hex ownership");
-    const auto& stripped = state.abatisStrippedHexes;
-    require(std::all_of(stripped.begin(), stripped.end(), [](int hex) { return hex >= 0 && hex < 10000; }) &&
-                std::adjacent_find(stripped.begin(), stripped.end(), std::greater_equal<>()) == stripped.end(),
-            "invalid stripped abatis hexes");
+    const auto validHexes = [](const std::vector<int>& ids) {
+        return std::all_of(ids.begin(), ids.end(), [](int id) { return id >= 0 && id < 10000; }) &&
+               std::adjacent_find(ids.begin(), ids.end(), std::greater_equal<>()) == ids.end();
+    };
+    require(validHexes(state.abatisStrippedHexes), "invalid stripped abatis hexes");
+    require(validHexes(state.abatisBuiltHexes) && validHexes(state.ruinedFortHexes), "invalid works hexes");
+    require(save.version >= 8 || (state.abatisBuiltHexes.empty() && state.ruinedFortHexes.empty()),
+            "works require save version 8");
+    for (int id : state.abatisBuiltHexes)
+        require(!std::binary_search(state.abatisStrippedHexes.begin(), state.abatisStrippedHexes.end(), id),
+                "conflicting abatis edits");
     require(state.hasValidUnitIndex(), "invalid occupancy index");
     if (const auto& c = save.campaign) {
         require(isPlainName(c->cmpFile) && isPlainName(c->currentStem), "invalid campaign file or battle name");
@@ -703,9 +710,16 @@ std::string writeSaveText(const SaveGame& save) {
             out << "hex" << hexId << "=" << csvJoinInts(order) << "\n";
     }
 
-    if (!save.state.abatisStrippedHexes.empty())
-        out << "\n[map]\n"
-            << "abatisstripped=" << csvJoinInts(save.state.abatisStrippedHexes) << "\n";
+    if (!save.state.abatisStrippedHexes.empty() || !save.state.abatisBuiltHexes.empty() ||
+        !save.state.ruinedFortHexes.empty()) {
+        out << "\n[map]\n";
+        const auto writeHexes = [&](const char* key, const std::vector<int>& ids) {
+            if (!ids.empty()) out << key << "=" << csvJoinInts(ids) << "\n";
+        };
+        writeHexes("abatisstripped", save.state.abatisStrippedHexes);
+        writeHexes("abatisbuilt", save.state.abatisBuiltHexes);
+        writeHexes("ruinedforts", save.state.ruinedFortHexes);
+    }
 
     {
         // Every entry, sorted, including those equal to the map: the round trip is exact.
@@ -832,8 +846,12 @@ std::optional<SaveGame> parseSaveText(const std::string& text, std::string* err)
             }
         }
 
-        if (hasSection(root, "map"))
-            save.state.abatisStrippedHexes = csvSplitInts(root.section("map").optValue("abatisstripped", ""));
+        if (hasSection(root, "map")) {
+            const IniDoc& terrain = root.section("map");
+            save.state.abatisStrippedHexes = csvSplitInts(terrain.optValue("abatisstripped", ""));
+            save.state.abatisBuiltHexes = csvSplitInts(terrain.optValue("abatisbuilt", ""));
+            save.state.ruinedFortHexes = csvSplitInts(terrain.optValue("ruinedforts", ""));
+        }
 
         if (hasSection(root, "vp")) {
             const IniDoc& vpSec = root.section("vp");

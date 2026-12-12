@@ -430,7 +430,7 @@ private:
     void dispatchDigIn(AppContext& ctx, const AiOrder& order);
     // An action-4 (Dig In) order for the selected `unitIdx`, as the original executes it. 00475b00 case 4:
     // a dug-in unit's order becomes Rest (action 5). Otherwise 00476e60 case 4 submits the first that passes:
-    // Dig In at Full (004bb9d0, 476f16); the Engineer's works (004bbf30, #87, not ported); a formation change
+    // Dig In at Full (004bb9d0, 476f16); the Engineer's works (004bbf30); a formation change
     // when the type can change formation, the other formation may dig in on this hex and 0045d9c0 passes
     // (476fe8..4770f1); else Rest at Full (004bb500, 4770fc). Also the move/attack tail's Dig In fallback
     // (the original queues an action-4 order there, 477574).

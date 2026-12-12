@@ -17,6 +17,8 @@
 
 namespace cwg2 {
 
+std::array<int, 7> mhxCodeDigits(int code);  // 00499de0, centre then six sides
+
 // (col, row) lies on `map`'s board (S15-D24: the one neighbour/hex bounds test).
 inline bool inMapBounds(const ScenarioMap& map, int col, int row) {
     return col >= 0 && col < map.info.xsize && row >= 0 && row < map.info.ysize;

@@ -1,4 +1,5 @@
 #include "rules/orders.h"
+#include "rules/abatis_strip.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -561,10 +562,11 @@ OrderResult checkDigIn(const BattleState& state, int unitIdx, const SpreadTable&
 
     // 004bb9d0 (silent twin 004bb8b0), in its order: routed (roster +0xac == 2), already dug in
     // (+0xd0 != 0). Class 2 (Engineer) then hands over to 004bbf30, whose terrain and MP tests below
-    // are the same; its works probe (004bbbc0's per-case 00410550/00410760/004100d0/004102b0/0040d710
-    // calls with argument 0) is #87's and not ported, so an Engineer passing these digs in plainly.
+    // are the same. Its probe (004bbbc0) must be able to commit the terrain change.
     if (isRouted(unit)) return {false, "Cannot dig in while routed"};
     if (unit.dugIn) return {false, "Already dug in"};
+    if (unitClassOf(unit, unitTypes) == 2 && !canWorkAt(map, tileInfo, transFx, unit.hexId))
+        return {false, "Cannot build or remove works here"};
     // Terrain: ALL-ROWS BOOLEAN, not a sum [RE 00414c40: the default record is
     // all-zero at raw PE file offset 0xebf10, then `_DAT_00501fd8` (Dig In?)
     // is set to 1 by the builder; RE 004149e0: each folded row zeroes it
@@ -602,12 +604,19 @@ OrderResult checkRest(const BattleState& state, int unitIdx, const SpreadTable& 
     return {true, ""};
 }
 
-OrderResult applyDigIn(BattleState& state, int unitIdx, const SpreadTable& unitTypes, const ScenarioMap& map,
+OrderResult applyDigIn(BattleState& state, int unitIdx, const SpreadTable& unitTypes, ScenarioMap& map,
                        const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
                        const SpreadTable& weapons, SupplyTier tier, const StatRollInputs& rolls, UndoStack* undo) {
     const OrderResult legal = checkDigIn(state, unitIdx, unitTypes, map, tileInfo, terrFx, transFx);
     if (!legal.ok) return legal;
     BattleUnit& unit = state.units[size_t(unitIdx)];
+
+    if (unitClassOf(unit, unitTypes) == 2) {
+        if (!engineerWorkAt(state, map, tileInfo, transFx, unit.hexId)) return {false, "Cannot change terrain"};
+        unit.mp = 0;
+        if (undo) undo->clear();
+        return {true, ""};
+    }
 
     // 004bc690: ui_ConsumeSupplyPool(unit, tier) first. An unaffordable pool does not block the dig-in
     // (the port's applyResupplyToUnit refuses the resupply alone).

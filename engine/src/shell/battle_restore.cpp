@@ -125,7 +125,8 @@ void seedMissingLeaderChain(BattleState& state, const BattleState& authored, con
 
 }  // namespace
 
-RestoredBattle restoreBattle(const SaveGame& save, ScenarioSet scenario, const TileInfoTable& tileInfo) {
+RestoredBattle restoreBattle(const SaveGame& save, ScenarioSet scenario, const TileInfoTable& tileInfo,
+                             const TransFxTable& trans) {
     validateSaveState(save);
     auto require = [](bool valid, const char* message) {
         if (!valid) throw std::runtime_error(message);
@@ -247,8 +248,8 @@ RestoredBattle restoreBattle(const SaveGame& save, ScenarioSet scenario, const T
                     "invalid saved AI order group");
         }
     }
-    // The live map carries the saved Abatis strips (#61); each must be an Abatis hex of the scenario.
-    require(applyAbatisStrips(scenario.map, tileInfo, state), "saved abatis strip does not match the scenario map");
+    // Validate the terrain edits against the fresh scenario before publishing the live map.
+    require(applyTerrainChanges(scenario.map, tileInfo, state, trans), "saved terrain changes do not match the scenario map");
     StdRng rng(0), aiRng(0);
     require(rng.deserializeState(save.rngState) && aiRng.deserializeState(save.aiRngState),
             "save has missing or invalid random-generator state");
@@ -272,7 +273,11 @@ RestoredSave restoreSave(const GameDataPaths& paths, const std::filesystem::path
     ScenarioSet scenario = campaign && campaign->battleNum > 0
                                ? loadCarriedCampaignBattle(paths, manifest, campaign->army)
                                : loadScenarioSet(paths, manifest);
-    RestoredBattle battle = restoreBattle(save, std::move(scenario), loadTileInfo(paths.spreadDir() / "TILEINFO.TXT"));
+    TransFxTable trans;
+    if (!save.state.abatisBuiltHexes.empty() || !save.state.ruinedFortHexes.empty())
+        trans = loadTransFx(paths.spreadDir() / "TRANSFX.TXT");
+    RestoredBattle battle = restoreBattle(save, std::move(scenario),
+                                          loadTileInfo(paths.spreadDir() / "TILEINFO.TXT"), trans);
     return {std::move(battle), std::move(campaign)};
 }
 

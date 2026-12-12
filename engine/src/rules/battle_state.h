@@ -335,8 +335,10 @@ struct BattleState {
     std::vector<int> removalsPendingThisAttack;
     // Hexes whose Abatis was stripped (0040c920 -> 004102b0, #61), ascending. The canonical record of a
     // change the battle's live map also carries (stripAbatisAt writes both); saved, and re-applied to the
-    // loaded map by restoreBattle (applyAbatisStrips).
+    // loaded map by restoreBattle (applyTerrainChanges).
     std::vector<int> abatisStrippedHexes;
+    std::vector<int> abatisBuiltHexes;
+    std::vector<int> ruinedFortHexes;
 
     static bool occupiesBoard(const BattleUnit& unit) {
         return unit.men > 0 && unit.arrivalTurn == 0 && unit.hexId >= 0 && unit.hexId < 10000;
