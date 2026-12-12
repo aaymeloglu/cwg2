@@ -6,11 +6,37 @@
 using namespace cwg2;
 
 TEST_CASE("playSmk on a nonexistent path returns fileMissing without throwing") {
-    // No SDL, null renderer: SmkVideo's open fails first, so playSmk returns
-    // before it touches the device — the intro's silent-skip path.
-    SmkPlayResult r = playSmk("/no/such/file.smk", "/no/such/file.mp4", nullptr, [] { return false; });
+    // No SDL, null renderer: HdVideoReader's open fails first, so playSmk returns
+    // before it touches the device - the intro's silent-skip path.
+    SmkPlayResult r = playSmk("/no/such/file.mp4", nullptr, [] { return false; });
     REQUIRE(r.fileMissing);
     REQUIRE_FALSE(r.skipped);
+}
+
+TEST_CASE("letterboxRect preserves INTRO1 and INTRO2 display rects from their HD MP4 sizes") {
+    // INTRO1.mp4 is 1440x1080 (matching INTRO1.SMK's 400x300 4:3 shape).
+    const Rect r1 = letterboxRect(640, 480, 1440, 1080);
+    const Rect smk1 = letterboxRect(640, 480, 400, 300);
+    CHECK(r1.x == smk1.x);
+    CHECK(r1.y == smk1.y);
+    CHECK(r1.w == smk1.w);
+    CHECK(r1.h == smk1.h);
+    CHECK(r1.x == 0);
+    CHECK(r1.y == 0);
+    CHECK(r1.w == 640);
+    CHECK(r1.h == 480);
+
+    // INTRO2.mp4 is 1458x1078 (matching INTRO2.SMK's Y-doubled 400x296 display shape).
+    const Rect r2 = letterboxRect(640, 480, 1458, 1078);
+    const Rect smk2 = letterboxRect(640, 480, 400, 296);
+    CHECK(r2.x == smk2.x);
+    CHECK(r2.y == smk2.y);
+    CHECK(r2.w == smk2.w);
+    CHECK(r2.h == smk2.h);
+    CHECK(r2.x == 0);
+    CHECK(r2.y == 3);
+    CHECK(r2.w == 640);
+    CHECK(r2.h == 473);
 }
 
 TEST_CASE("videoFrameDeadline paces off the wall clock when there is no audio") {

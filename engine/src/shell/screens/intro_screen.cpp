@@ -28,10 +28,9 @@ void IntroScreen::update(AppContext& ctx, double /*dtSeconds*/) {
     // playtest). A movie that ENDS on its own (skipped=false) falls through to
     // the next; a missing/corrupt one comes back {.fileMissing} and is skipped
     // silently without counting as a user skip.
-    for (const char* name : {"INTRO1.SMK", "INTRO2.SMK"}) {
+    for (const char* name : {"INTRO1.mp4", "INTRO2.mp4"}) {
         if (ctx.quitRequested) break;
-        const std::filesystem::path smk = ctx.paths.videoDir() / name;
-        const SmkPlayResult r = playSmk(smk, ctx.paths.hdVideoFor(smk), ctx.renderer, pollSkip);
+        const SmkPlayResult r = playSmk(ctx.paths.hdVideoDir() / name, ctx.renderer, pollSkip);
         if (r.skipped) break;  // user skip (or quit) ends the sequence here
     }
 

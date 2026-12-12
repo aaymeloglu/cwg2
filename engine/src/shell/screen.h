@@ -91,7 +91,7 @@ struct AppContext {
     // MUST guard on this being set — battle_screen.cpp's own citation covers
     // the null-safe call pattern. Takes a clip's bare filename (e.g.
     // "Ci_ag_1n.smk", VideoTable::selectClip's own return shape) and resolves
-    // it under ctx.paths.videoDir() itself, so callers never touch a
+    // its HD MP4 under ctx.paths.hdVideoDir() itself, so callers never touch a
     // filesystem path directly.
     std::function<void(const std::string& clipFilename)> playClip;
     // Blocks for `seconds` of wall time while the music and SFX keep playing, drawing nothing. main() binds
