@@ -1953,6 +1953,16 @@ void BattleScreen::onRallyModalDismissed(AppContext& ctx) {
 void BattleScreen::commitRally(AppContext& ctx, const BattleScreenInput::ManualRallyRequest& req, bool showResult) {
     const OrderResult result = commitManualRally(model_.state, req.unitIdx, req.plan, &undo_);
     if (!result.ok) return;
+    // Both Y and B centre visible units (0044c8bb, 0044cafc). Only Y plays a cue (0044c96c).
+    const BattleUnit& unit = model_.state.units[size_t(req.unitIdx)];
+    if (model_.state.unitVisible(unit)) {
+        centerCameraOnHex(unit.hexId);
+        if (req.plan.succeeded) {
+            constexpr size_t kUnionRally = 5, kConfederateRally = 6, kNavalRally = 7;
+            input_.playRow(isNavalClass(unitClassOf(unit, unitTypes_)) ? kNavalRally
+                                                                      : unit.side == 0 ? kConfederateRally : kUnionRally);
+        }
+    }
     hud_.setUndoEnabled(!undo_.empty());  // commitManualRally CLEARS undo_ unconditionally
     input_.recomputeMoveRange();          // mp just zeroed
     if (combatLog_) {

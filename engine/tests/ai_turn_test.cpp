@@ -1521,7 +1521,9 @@ const std::string kUnitTypeTextMp5 =
     "ID\tGfx id#\tclass\tMP\tStack\t3Sizes?\tDescription\tForm Change\r\n"
     "9001\t1\t1\t5\t0\t0\tInfantry\t1\r\n"
     "9002\t1\t7\t5\t0\t0\tArtillery\t1\r\n"
-    "9003\t1\t5\t5\t0\t0\tCavalry\t1\r\n";
+    "9003\t1\t5\t5\t0\t0\tCavalry\t1\r\n"
+    "9004\t1\t11\t5\t0\t0\tShip\t0\r\n"
+    "9005\t1\t12\t5\t0\t0\tShip\t0\r\n";
 
 // kTerrFxText with Move and Form 9 on Grass: a 5-MP unit buys no step, no Form and (Attack 0) no Attack, so
 // 0044a670 says it can do nothing.
@@ -1583,6 +1585,38 @@ struct RallyRun {
 };
 
 }  // namespace
+
+TEST_CASE("#318: only visible computer rallies center the map and play the success cue", "[ai]") {
+    for (const bool spotted : {false, true}) {
+        CAPTURE(spotted);
+        RallyRun r(1, 2, 99, {0, 400});
+        r.state().fogOfWar = true;
+        r.state().units[2].spotted = spotted;
+        const int before = r.s.camera()->scrollRow();
+        const int centered = 15 - r.s.camera()->spanY() / 2;
+        REQUIRE(before != centered);
+        r.plan({AiAction::kDigIn});
+        r.tick();
+        REQUIRE(r.u().outcomeCode == 0);
+        CHECK(r.s.camera()->scrollRow() == (spotted ? centered : before));
+        CHECK(BattleScreenTestApi::devRowPlayCount(r.s, 5) == int(spotted));
+        CHECK(BattleScreenTestApi::devRowPlayCount(r.s, 6) == 0);
+        CHECK(BattleScreenTestApi::devRowPlayCount(r.s, 7) == 0);
+    }
+}
+
+TEST_CASE("#318: both naval classes use the ship Rally sound", "[ai]") {
+    for (const int type : {3, 4}) {
+        CAPTURE(type);
+        RallyRun r(0, 0, 99, {400, 0});
+        r.state().units[0].unitTypeIdx = type;
+        r.plan({AiAction::kAttackNearbyTarget});
+        r.tick();
+        REQUIRE(r.u().outcomeCode == 0);
+        CHECK(BattleScreenTestApi::devRowPlayCount(r.s, 7) == 1);
+        CHECK(BattleScreenTestApi::devRowPlayCount(r.s, 6) == 0);
+    }
+}
 
 TEST_CASE("#302: a selectable routed unit's computer order rallies it: select, 'Y' on Yes, no window "
           "[RE 475c36, 47727c, 00417d20, 00463b40, 00477660 case 0x70]",
