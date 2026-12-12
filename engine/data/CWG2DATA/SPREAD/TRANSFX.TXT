@@ -1,0 +1,313 @@
+TerrFX ID	Index	Graphic id	LOS Block?	Name		Comment
+1	1	0	0	Grass		"(Base terrain, can accept overlays)"
+8	2	12	0	Swamp		"(Base terrain, can accept overlays)"
+4	3	15	0	Water		(Base terrain: nothing else can be in the hex)
+32768	4	1	1	Tree		"If tree only, it is base terrain, if something other than grass is also in the hex, it is an overlay placed on grass)."
+262144	5	12	1	tree for swamp		"(this is an overlay, despite filling entire hex, and is its own terrain type despite "
+256	6	2	0	Road		"(overlay: can be placed on grass, swamp or beach)"
+512	7	13	0	Major road		"(overlay: can be placed on grass, swamp or beach)"
+16384	8	10	0	Sunken Road		"(overlay, only on grass, nothing else can be in the hex)"
+2	9	6	1	City		(Base terrain: nothing else can be in the hex)
+1024	10	9	0	Rail		(overlay: always placed on grass or beach)
+2048	11	19	0	Unfinished Rail		(overlay: always placed on grass or beach)
+32	12	14	0	Stream		"(overlay: can be placed on grass, swamp or beach)"
+64	13	4	0	River		"(overlay: can be placed on grass, swamp or beach)"
+4096	14	7	0	Wall		(overlay: always placed on grass or beach)
+524288	15	21	0	Abatis		"(overlay; can be on grass, road, major rd, sunken rd, rail or unrail or any combo of these)"
+16	16	17	0	Fort		"Overlay: on flat grass only, no other terrain in hex"
+131072	17	20	0	Ruined Fort		"(overlay: always placed on grass, no other terrain in hex)"
+128	18	16	0	Coast		"(overlay: can be placed on grass, swamp or beach)"
+65536	19	8	1	Rocky knoll		"(overlay placed on grass or slope, nothing else can be in the hex)"
+8192	20	11	0	Pontoon Bridge		"(overlay on grass swamp or beach but only on rivers that don't also have road,major road or railroad)"
+
+33	0	14	0	Grass/Stream		
+65	0	4	0	Grass/River		
+129	0	16	0	Grass/Coast		
+257	0	2	0	Grass/Road		
+513	0	13	0	Grass/Major Road		
+1025	0	9	0	Grass/Rail		
+2049	0	19	0	Grass/Unfinished		
+4097	0	7	0	Grass/Wall		
+131073	0	20	0	Grass/Ruins		
+17	0	17	0	Grass/fort		
+16385	0	10	0	Grass/Sunken Road
+32769	0	1	1	Grass/Tree
+20481	0	10	0	Grass/Sunken Road/Wall
+65537	0	8	1	Grass/Rocky Knoll
+40	0	12	0	Swamp/Stream 
+72	0	4	0	Swamp/River  
+136	0	12	0	Swamp/Coast
+264	0	2	0	Swamp/Road
+520	0	13	0	Swamp/Major Road
+1032	0	9	0	Swamp/Rail
+2056	0	19	0	Swamp/Unrail
+4104	0	7	0	Swamp/Wall
+168	0	12	0	Swamp/Stream/Coast
+4264	0	12	0	Swamp/Stream/Coast/Wall
+296	0	18	0	Swamp/Stream/Road
+4392	0	18	0	Swamp/Stream/Road/Wall
+552	0	5	0	Swamp/Stream/Major Road
+4648	0	5	0	Swamp/Stream/Major Road/Wall
+1064	0	9	0	Swamp/Stream/Rail
+5160	0	9	0	Swamp/Stream/Rail/Wall
+2088	0	19	0	Swamp/Stream/UnRail
+6184	0	19	0	Swamp/Stream/UnRail/Wall
+4136	0	14	0	Swamp/Stream/Wall
+200	0	4	0	Swamp/River/Coast
+4296	0	4	0	Swamp/River/Coast/Wall
+328	21	5	0	Swamp/River/Road
+4424	21	5	0	Swamp/River/Road/Wall
+584	22	5	0	Swamp/River/Major Road
+4680	22	5	0	Swamp/River/Major Road/Wall
+1096	23	9	0	Swamp/River/Rail
+5192	23	9	0	Swamp/River/Rail/Wall
+2120	24	19	0	Swamp/River/UnRail
+6216	24	19	0	Swamp/River/UnRail/Wall
+4168	0	4	0	Swamp/River/Wall
+8264	0	11	0	Swamp/Pontoon/River
+12360	0	11	0	Swamp/Pontoon/River/Wall
+10312	0	11	0	Swamp/Pontoon/River/Unfinished
+14408	0	11	0	Swamp/Pontoon/River/Unfinished/Wall
+392	0	2	0	Swamp/Coast/Road
+4488	0	2	0	Swamp/Coast/Road/Wall
+1416	0	2	0	Swamp/Coast/Road/Rail
+5512	0	2	0	Swamp/Coast/Road/Rail/Wall
+2440	0	2	0	Swamp/Coast/Road/UnRail
+6536	0	2	0	Swamp/Coast/Road/UnRail/Wall
+648	0	13	0	Swamp/Coast/Major Road
+4744	0	13	0	Swamp/Coast/Major Road/Wall
+1672	0	13	0	Swamp/Coast/Major Road/Rail
+5768	0	13	0	Swamp/Coast/Major Road/Rail/Wall
+2696	0	13	0	Swamp/Coast/Major Road/UnRail
+6792	0	13	0	Swamp/Coast/Major Road/UnRail/Wall
+1160	0	9	0	Swamp/Coast/Rail
+5256	0	9	0	Swamp/Coast/Rail/Wall
+2184	0	19	0	Swamp/Coast/Unrail
+6280	0	19	0	Swamp/Coast/Unrail/Wall
+4232	0	12	0	Swamp/Coast/Wall
+424	0	18	0	Swamp/Stream/Coast/Road
+4520	0	18	0	Swamp/Stream/Coast/Road/Wall
+680	0	5	0	Swamp/Stream/Coast/Major Road
+4776	0	5	0	Swamp/Stream/Coast/Major Road/Wall
+1192	0	9	0	Swamp/Stream/Coast/Rail
+6480	0	9	0	Swamp/Stream/Coast/Rail/Wall
+2216	0	19	0	Swamp/Stream/Coast/UnRAil
+6312	0	19	0	Swamp/Stream/Coast/UnRAil/Wall
+456	21	5	0	Swamp/River/Coast/Road
+4552	21	5	0	Swamp/River/Coast/Road/Wall
+712	22	5	0	Swamp/River/Coast/Major Road
+4808	22	5	0	Swamp/River/Coast/Major Road/Wall
+1224	23	9	0	Swamp/River/Coast/Rail
+5320	23	9	0	Swamp/River/Coast/Rail/Wall
+2248	24	19	0	Swamp/River/Coast/UnRail
+6344	24	19	0	Swamp/River/Coast/UnRail/Wall
+1288	0	2	0	Swamp/Road/Rail
+5384	0	2	0	Swamp/Road/Rail/Wall
+2312	0	2	0	Swamp/Road/UnRail
+6408	0	2	0	Swamp/Road/UnRail/Wall
+4360	0	2	0	Swamp/Road/Wall
+1544	0	13	0	Swamp/Major Road/Rail
+5640	0	13	0	Swamp/Major Road/Rail/Wall
+2568	0	13	0	Swamp/Major Road/Un-Rail
+6664	0	13	0	Swamp/Major Road/Un-Rail/Wall
+4616	0	13	0	Swamp/Major Road/Wall
+5128	0	9	0	Swamp/Rail/Wall
+6152	0	19	0	Swamp/Unrail/Wall
+161	0	14	0	Grass/Stream/Coast
+289	0	18	0	Grass/Stream/Road
+545	0	5	0	Grass/Stream/Major Road
+1057	0	9	0	Grass/Stream/Rail
+2081	0	19	0	Grass/Stream/Unfinished
+4129	0	14	0	Grass/Stream/Wall
+32801	0	14	1	Grass/Stream/Tree
+417	0	18	0	Grass/Stream/Coast/Road
+673	0	5	0	Grass/Stream/Coast/Major Road
+1185	0	9	0	Grass/Stream/Coast/Rail
+2209	0	19	0	Grass/Stream/Coast/Unfinished
+4257	0	14	0	Grass/Stream/Coast/Wall
+4385	0	18	0	Grass/Stream/Road/Wall
+33057	0	18	1	Grass/Stream/Road/Tree
+4641	0	5	0	Grass/Stream/Major Road/Wall
+33313	0	5	1	Grass/Stream/Major Road/Tree
+5153	0	9	0	Grass/Stream/Rail/Wall
+33825	0	9	1	Grass/Stream/Rail/Tree
+6177	0	19	0	Grass/Stream/Unfinished/Wall
+34849	0	19	1	Grass/Stream/Unfinished/Tree
+4513	0	18	0	Grass/Stream/Coast/Road/Wall
+4769	0	5	0	Grass/Stream/Coast/Major Road/Wall
+5281	0	9	0	Grass/Stream/Coast/Rail/Wall
+6305	0	19	0	Grass/Stream/Coast/Unfinished/Wall
+193	0	4	0	Grass/River/Coast
+321	21	5	0	Grass/River/Road
+577	22	5	0	Grass/River/Major Road
+1089	23	9	0	Grass/River/Rail
+2113	24	4	0	Grass/River/Unfinished
+4161	0	4	0	Grass/River/Wall
+32833	0	4	1	Grass/River/Tree
+449	21	5	0	Grass/River/Coast/Road
+705	22	5	0	Grass/River/Coast/Major Road
+1217	23	9	0	Grass/River/Coast/Rail
+2241	24	4	0	Grass/River/Coast/Unfinished
+4289	0	4	0	Grass/River/Coast/Wall
+4417	21	5	0	Grass/River/Road/Wall
+33089	21	5	1	Grass/River/Road/Tree
+4673	22	5	0	Grass/River/Major Road/Wall
+33345	22	5	1	Grass/River/Major Road/Tree
+5185	23	9	0	Grass/River/Rail/Wall
+33857	23	9	1	Grass/River/Rail/Tree
+6209	24	4	0	Grass/River/Unfinished/Wall
+34881	24	4	1	Grass/River/Unfinished/Tree
+4545	21	5	0	Grass/River/Coast/Road/Wall
+4801	22	5	0	Grass/River/Coast/Major Road/Wall
+5313	23	9	0	Grass/River/Coast/Rail/Wall
+6337	24	4	0	Grass/River/Coast/Unfinished/Wall
+385	0	2	0	Grass/Coast/Road
+641	0	13	0	Grass/Coast/Major Road
+1153	0	9	0	Grass/Coast/Rail
+2177	0	19	0	Grass/Coast/Unfinished
+4225	0	7	0	Grass/Coast/Wall
+16513	0	10	0	Grass/Coast/Sunken Rd
+1409	0	2	0	Grass/Coast/Road/Rail
+2433	0	2	0	Grass/Coast/Road/Unfinished
+4481	0	2	0	Grass/Coast/Road/Wall
+1665	0	13	0	Grass/Coast/Major Road/Rail
+2689	0	13	0	Grass/Coast/Major Road/Unfinished
+4737	0	13	0	Grass/Coast/Major Road/Wall
+5249	0	9	0	Grass/Coast/Rail/Wall
+6273	0	19	0	Grass/Coast/Unfinished/Wall
+5505	0	2	0	Grass/Coast/Road/Rail/Wall
+6529	0	2	0	Grass/Coast/Road/Unfinished/Wall
+5761	0	13	0	Grass/Coast/Major Road/Rail/Wall
+6785	0	13	0	Grass/Coast/Major Road/Unfinished/Wall
+1281	0	2	0	Grass/Road/Rail
+2305	0	2	0	Grass/Road/Unfinished
+4353	0	2	0	Grass/Road/Wall
+131329	0	20	0	Grass/Road/Ruins
+273	0	17	0	Grass/Road/Fort
+33025	0	3	1	Grass/Road/Tree
+5377	0	2	0	Grass/Road/Rail/Wall
+34049	0	3	1	Grass/Road/Rail/Tree
+6401	0	2	0	Grass/Road/Unfinished/Wall
+35073	0	3	1	Grass/Road/Unfinished/Tree
+1537	0	13	0	Grass/Major Road/Rail
+2561	0	13	0	Grass/Major Road/Unfinished
+4609	0	13	0	Grass/Major Road/Wall
+131585	0	20	0	Grass/Major Road/Ruins
+529	0	17	0	Grass/Major Road/Fort
+33281	0	13	1	Grass/Major Road/Tree
+5633	0	13	0	Grass/Major Road/Rail/Wall
+34305	0	13	1	Grass/Major Road/Rail/Tree
+6657	0	13	0	Grass/Major Road/Unfinished/Wall
+35329	0	13	1	Grass/Major Road/Unfinished/Tree
+5121	0	9	0	Grass/Rail/Wall
+33793	0	9	1	Grass/Rail/Tree
+6145	0	19	0	Grass/Unfinished/Wall
+34817	0	19	1	Grass/Unfinished/Tree
+8257	0	11	0	Grass/Pontoon/River
+10305	0	11	0	Grass/Pontoon/River/Unfinished
+12353	0	11	0	Grass/Pontoon/River/Wall
+41025	0	11	1	Grass/Pontoon/River/Tree
+14401	0	11	0	Grass/Pontoon/River/Unfinished/Wall
+43073	0	11	1	Grass/Pontoon/River/Unfinished/Tree
+1026	0	6	1	City/Rail
+34	0	6	1	City/Stream
+524289	0	21	0	Grass/Abatis
+524545	0	21	0	Grass/Road/Abatis
+524801	0	21	0	Grass/Major Road/Abatis
+525313	0	21	0	Grass/Rail/Abatis
+526337	0	21	0	Grass/Un-Rail/Abatis
+540673	0	21	0	Grass/Sunken Rd/Abatis
+525569	0	21	0	Grass/Road/Rail/Abatis
+526593	0	21	0	Grass/Road/Un-Rail/Abatis
+525825	0	21	0	Grass/Major Rd/Rail/Abatis
+526849	0	21	0	Grass/Major Rd/Un-Rail/Abatis
+
+1027	0	6	1	Grass/City/Rail		Phony flag	
+35	0	6	1	Grass/City/Stream		Phony flag	
+9	0	12	0	Grass/Swamp		Phony flag	
+262145	0	12	1	grass/Swamp-Tree		Phony flag	
+3	0	6	1	Grass/City		Phony flag	
+5	0	15	0	Grass/Water		Phony flag	
+137	0	12	0	Grass/Coast/Swamp		Phony flag	
+41	0	12	0	Grass/Swamp/Stream 			Phony flag
+73	0	4	0	Grass/Swamp/River  			Phony flag
+137	0	12	0	Grass/Swamp/Coast			Phony flag
+265	0	2	0	Grass/Swamp/Road			Phony flag
+521	0	13	0	Grass/Swamp/Major Road			Phony flag
+1033	0	9	0	Grass/Swamp/Rail			Phony flag
+2057	0	19	0	Grass/Swamp/Unrail			Phony flag
+4105	0	7	0	Grass/Swamp/Wall			Phony flag
+169	0	12	0	Grass/Swamp/Stream/Coast			Phony flag
+297	0	18	0	Grass/Swamp/Stream/Road			Phony flag
+553	0	13	0	Grass/Swamp/Stream/Major Road			Phony flag
+1065	0	9	0	Grass/Swamp/Stream/Rail			Phony flag
+2089	0	19	0	Grass/Swamp/Stream/UnRail			Phony flag
+201	0	4	0	Grass/Swamp/River/Coast			Phony flag
+329	21	5	0	Grass/Swamp/River/Road			Phony flag
+585	22	5	0	Grass/Swamp/River/Major Road			Phony flag
+1097	23	9	0	Grass/Swamp/River/Rail			Phony flag
+2121	24	19	0	Grass/Swamp/River/UnRail			Phony flag
+8265	0	11	0	Grass/Swamp/Pontoon/River			Phony flag
+10313	0	11	0	Grass/Swamp/Pontoon/River/Unfinished			Phony flag
+393	0	2	0	Grass/Swamp/Coast/Road			Phony flag
+649	0	13	0	Grass/Swamp/Coast/Major Road			Phony flag
+1161	0	9	0	Grass/Swamp/Coast/Rail			Phony flag
+2185	0	19	0	Grass/Swamp/Coast/Unrail			Phony flag
+425	0	18	0	Grass/Swamp/Stream/Coast/Road			Phony flag
+681	0	5	0	Grass/Swamp/Stream/Coast/Major Road			Phony flag
+1193	0	9	0	Grass/Swamp/Stream/Coast/Rail			Phony flag
+2217	0	19	0	Grass/Swamp/Stream/Coast/UnRAil			Phony flag
+457	21	5	0	Grass/Swamp/River/Coast/Road			Phony flag
+713	22	5	0	Grass/Swamp/River/Coast/Major Road			Phony flag
+1225	23	9	0	Grass/Swamp/River/Coast/Rail			Phony flag
+2249	24	19	0	Grass/Swamp/River/Coast/UnRail			Phony flag
+1289	0	2	0	Grass/Swamp/Road/Rail			Phony flag
+2313	0	2	0	Grass/Swamp/Road/UnRail			Phony flag
+1545	0	13	0	Grass/Swamp/Major Road/Rail			Phony flag
+2569	0	13	0	Grass/Swamp/Major Road/Un-Rail			Phony flag
+1027	0	6	1	Grass/City/Rail			Phony flag
+
+4265	0	12	0	Swamp/Stream/Coast/Wall			Phony flag
+4393	0	18	0	Swamp/Stream/Road/Wall			Phony flag
+4649	0	5	0	Swamp/Stream/Major Road/Wall			Phony flag
+5161	0	9	0	Swamp/Stream/Rail/Wall			Phony flag
+6185	0	19	0	Swamp/Stream/UnRail/Wall			Phony flag
+4137	0	14	0	Swamp/Stream/Wall			Phony flag
+4297	0	4	0	Swamp/River/Coast/Wall			Phony flag
+4425	21	5	0	Swamp/River/Road/Wall			Phony flag
+4681	22	5	0	Swamp/River/Major Road/Wall			Phony flag
+5193	23	9	0	Swamp/River/Rail/Wall			Phony flag
+6217	24	19	0	Swamp/River/UnRail/Wall			Phony flag
+4169	0	4	0	Swamp/River/Wall			Phony flag
+12361	0	11	0	Swamp/Pontoon/River/Wall			Phony flag
+14409	0	11	0	Swamp/Pontoon/River/Unfinished/Wall			Phony flag
+4489	0	2	0	Swamp/Coast/Road/Wall			Phony flag
+1417	0	2	0	Swamp/Coast/Road/Rail			Phony flag
+5513	0	2	0	Swamp/Coast/Road/Rail/Wall			Phony flag
+2441	0	2	0	Swamp/Coast/Road/UnRail			Phony flag
+6537	0	2	0	Swamp/Coast/Road/UnRail/Wall			Phony flag
+4745	0	13	0	Swamp/Coast/Major Road/Wall			Phony flag
+1673	0	13	0	Swamp/Coast/Major Road/Rail			Phony flag
+5769	0	13	0	Swamp/Coast/Major Road/Rail/Wall			Phony flag
+2697	0	13	0	Swamp/Coast/Major Road/UnRail			Phony flag
+6793	0	13	0	Swamp/Coast/Major Road/UnRail/Wall			Phony flag
+5257	0	9	0	Swamp/Coast/Rail/Wall			Phony flag
+6281	0	19	0	Swamp/Coast/Unrail/Wall			Phony flag
+4233	0	12	0	Swamp/Coast/Wall			Phony flag
+4521	0	18	0	Swamp/Stream/Coast/Road/Wall			Phony flag
+4777	0	5	0	Swamp/Stream/Coast/Major Road/Wall			Phony flag
+6481	0	9	0	Swamp/Stream/Coast/Rail/Wall			Phony flag
+6313	0	19	0	Swamp/Stream/Coast/UnRAil/Wall			Phony flag
+4553	21	5	0	Swamp/River/Coast/Road/Wall			Phony flag
+4809	22	5	0	Swamp/River/Coast/Major Road/Wall			Phony flag
+5321	23	9	0	Swamp/River/Coast/Rail/Wall			Phony flag
+6345	24	19	0	Swamp/River/Coast/UnRail/Wall			Phony flag
+5385	0	2	0	Swamp/Road/Rail/Wall			Phony flag
+6409	0	2	0	Swamp/Road/UnRail/Wall			Phony flag
+4361	0	2	0	Swamp/Road/Wall			Phony flag
+5641	0	13	0	Swamp/Major Road/Rail/Wall			Phony flag
+6665	0	13	0	Swamp/Major Road/Un-Rail/Wall			Phony flag
+4617	0	13	0	Swamp/Major Road/Wall			Phony flag
+5129	0	9	0	Swamp/Rail/Wall			Phony flag
+6153	0	19	0	Swamp/Unrail/Wall			Phony flag
+262152	0	12	1	Tree for swamp plus swamp (needed for LOS block in tree for swamp).			

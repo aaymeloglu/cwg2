@@ -1,0 +1,8 @@
+scenario=Mech2H.scf
+maplabel=Mech2H.mlb
+terrmod=Mech2H.tmd
+maphex=Mech2H.mhx
+mapdesc=Mech2H.mpf
+leader=Mech2H.ldr
+unitdata=Mech2H.udt
+org=Mech2H.org

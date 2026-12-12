@@ -1,0 +1,16 @@
+campaign=Lees1st.cmp
+r_leader_name=Robert E Lee
+u_leader_name=John Pope
+r_leader_gfx_id=38
+u_leader_gfx_id=40
+fullname=Lee's 1st Invasion
+description=After the debacle at the gates of Richmond, the North decide
+description=d to combine General McClellan's 90,000 men with the 50,000 
+description=troops of General Pope near Washington.  Southern General Le
+description=e had to prevent this.  His effort to do so resulted in the 
+description=battles of Second Manassas, Harper's Ferry, Antietam and Fre
+description=dericksburg.
+portrait=Lees1st.mrt
+text=Lees1st.ftd
+database=Lees1st.btl
+End_battle_text=Lees1st.txt

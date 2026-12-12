@@ -1,0 +1,41 @@
+;MUSIC		
+;	Screen:	
+;	Credits/Main Menu = 0	This tune will start after the intro smack and play through the credits and the main menu
+;	Battle/Campaign Selection = 1	
+;	Full Description = 2	
+;	Union Command Tent = 3	
+;	Rebel Command Tent = 4	
+;	Reinforcement Report = 5	
+;	Casualty Report = 6	
+;	Union Victory Screen = 7	
+;	Rebel Victory Screen = 8	
+;	Union Defeat Screen = 9	
+;	Rebel Defeat Screen = 10	
+;	Draw Screen = 11	
+;	Hospital = 12	
+;	Weapon Purchase = 13	
+;	Night turn scroll tune = 14	"On all night turns, for both players, this tune will take the place of regular scroll tunes"
+;	Union Scroll Tunes = 15	"Cycle through the tunes randomly, but don't play the same one twice in a row"
+;	Rebel Scroll Tunes = 16	"Cycle through the tunes randomly, but don't play the same one twice in a row"
+;	Alternate Scroll Tunes = 17	"Cycle through the tunes randomly, but don't play the same one twice in a row"
+;	Random Scroll Tunes = 18	"Cycle through the tunes randomly, but don't play the same one twice in a row"
+;#Tunes	Screen:	Files:
+1	0	Batlcry.wav
+1	1	Johny.wav
+1	2	Batcry_F.wav
+1	3	Batcry_C.wav
+1	4	Dixie_C.wav
+1	5	Batcry_R.wav
+1	6	Taps.wav
+1	7	Batlhymn.wav
+1	8	Dixie.wav
+1	9	Johnysad.wav
+1	10	Johnysad.wav																					
+1	11	Johnysad.wav																					
+1	12	Grace.wav																					
+4	13	Intmusic.wav	Batlcry.wav	Johny.wav	Intmusic.wav																		
+1	14	Night.wav																					
+6	15	Batlhymn.wav	Silence.wav	Batlcry.wav	Silence.wav	Johny.wav	Silence.wav																
+6	16	Dixie.wav	Silence.wav	Bonn.wav	Silence.wav	Tramp.wav	Silence.wav																
+10	17	Johnyalt.wav	Silence.wav	Batcyalt.wav	Silence.wav	Trampalt.wav	Silence.wav	Boniealt.wav	Silence.wav	Dixiealt.wav	Silence.wav												
+22	18	Batlcry.wav	Silence.wav	Bonn.wav	Silence.wav	Tramp.wav	Silence.wav	Johnyalt.wav	Silence.wav	Batcyalt.wav	Silence.wav	Batlhymn.wav	Silence.wav	Johny.wav	Silence.wav	Dixie.wav	Silence.wav	Trampalt.wav	Silence.wav	Boniealt.wav	Silence.wav	Dixiealt.wav	Silence.wav

@@ -1,0 +1,8 @@
+scenario=Mech5.scf
+maplabel=Mech5.mlb
+terrmod=Mech5.tmd
+maphex=Mech5.mhx
+mapdesc=Mech5.mpf
+leader=Mech5.ldr
+unitdata=Mech5.udt
+org=Mech5.org

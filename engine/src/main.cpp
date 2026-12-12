@@ -170,36 +170,25 @@ void logFatalException(const char* what) {
     }
 }
 
-// The data-path error text is fixed by the plan; both the no-arg and the
-// missing-subdir cases print it, plus a line naming what was missing.
+// Also name the missing directory when a build link or an override is broken.
 constexpr const char* kNoDataMsg =
     "cwg2: no game data. Pass --data /path/to/CWG2DATA (the directory "
-    "containing SCENARIO/, CAMPAIGN/, PICS/...)";
+    "containing SCENARIO/, CAMPAIGN/, SPREAD/...)";
 
 // Palette-cycle period: one step per second, matching the original's 1s frame
 // WM_TIMER driving render_CyclePalette (rate to be reconfirmed in Task 22).
 constexpr double kPaletteCycleSeconds = 1.0;
 
-// --data <dir>, else CWG2_DATA env. Empty if neither given.
-std::string resolveDataArg(int argc, char** argv) {
-    for (int i = 1; i < argc; ++i) {
-        if (std::strcmp(argv[i], "--data") == 0 && i + 1 < argc) return argv[i + 1];
-    }
-    if (const char* env = std::getenv("CWG2_DATA")) return cwg2::gameDataRoot(env).string();
-    return {};
-}
-
-// --exec-dir <dir>, else CWG2_EXEC_DIR env, else this executable's directory (#119): the directory
-// standing in for the one beside Cwg2.exe, where aiprefs.txt lives. The build copies the shipped file
-// there (engine/data/aiprefs.txt). An exec dir without the file gives the no-file AiPrefs: attack
-// threshold 0 and every change chance 0. Every GameDataPaths in main() comes from here (resolveExecDir,
-// gamedata_paths.h).
-GameDataPaths resolveGamePaths(int argc, char** argv, const fs::path& root) {
-    fs::path exeDir = root;  // SDL_GetBasePath can fail; the data root then stands in (no aiprefs.txt)
+// Resolve data and settings independently relative to the executable, even when launched
+// from outside the checkout. --exec-dir only moves the settings (#119).
+GameDataPaths resolveGamePaths(int argc, char** argv) {
+    fs::path exeDir;
     if (char* base = SDL_GetBasePath()) {
         exeDir = base;
         SDL_free(base);
     }
+    const auto root = cwg2::resolveDataDir(argc, argv, std::getenv("CWG2_DATA"), exeDir);
+    if (exeDir.empty()) exeDir = root;
     return GameDataPaths{root, cwg2::resolveExecDir(argc, argv, std::getenv("CWG2_EXEC_DIR"), exeDir),
                          exeDir};
 }
@@ -213,6 +202,8 @@ int validateDataDir(const fs::path& root) {
                                : "data directory " + root.string();
     } else if (!fs::is_directory(root / "SCENARIO")) {
         missing = (root / "SCENARIO").string();
+    } else if (!fs::is_directory(root / "SPREAD")) {
+        missing = (root / "SPREAD").string();
     } else if (!fs::is_directory(root / "PICS")) {
         missing = (root / "PICS").string();
     }
@@ -748,9 +739,8 @@ void saveScreenshot(const std::vector<uint32_t>& rgba, int& counter) {
 int main(int argc, char** argv) {
     installCrashHandler();  // before anything can crash -- dumps a backtrace to
                             // stderr + cwg2-crash.log on a fatal signal
-    const fs::path root = resolveDataArg(argc, argv);
-    if (int code = validateDataDir(root); code != 0) return code;
-    const GameDataPaths gamePaths = resolveGamePaths(argc, argv, root);
+    const GameDataPaths gamePaths = resolveGamePaths(argc, argv);
+    if (int code = validateDataDir(gamePaths.root); code != 0) return code;
 
     // --scenario <stem> [--side 0|1]: skip intro/credits/menu/briefing and
     // boot straight into the battlefield (Stage 5 Task 10 dev flag; Task

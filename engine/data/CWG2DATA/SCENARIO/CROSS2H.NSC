@@ -1,0 +1,8 @@
+scenario=Cross2H.scf
+maplabel=Cross2H.mlb
+terrmod=Cross2H.tmd
+maphex=Cross2H.mhx
+mapdesc=Cross2H.mpf
+leader=Cross2H.ldr
+unitdata=Cross2H.udt
+org=Cross2H.org

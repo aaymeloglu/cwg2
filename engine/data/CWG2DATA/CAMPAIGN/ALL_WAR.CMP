@@ -1,0 +1,15 @@
+campaign=All_War.cmp
+r_leader_name=Robert E. Lee
+u_leader_name=Ulysses S. Grant
+r_leader_gfx_id=38
+u_leader_gfx_id=42	
+fullname=The Civil War
+description=This is the big one.  Every battle in both theaters is linke
+description=d and cross-linked in intricate fashion.  Your performance i
+description=n each battle will determine where your army must fight next
+description= -- usually automatically, although sometimes you will face 
+description=important choices.  
+portrait=All_War.mrt
+text=All_War.ftd
+database=All_War.btl
+End_battle_text=All_War.txt

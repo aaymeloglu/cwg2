@@ -1,0 +1,14 @@
+Rank ID	Name
+1001	Admiral
+1002	Commodore
+1003	Commander
+1004	Navy Captain
+1005	General
+1006	Lieutenant Gen
+1007	Major General
+1008	Brigadier Gen
+1009	Colonel
+1010	Lieut. Colonel
+1011	Major
+1012	Captain
+1013	Lieutenant

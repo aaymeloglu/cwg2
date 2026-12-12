@@ -82,15 +82,16 @@ void writeFile(const fs::path& path, const std::string& contents) {
 
 }  // namespace
 
-TEST_CASE("listScenarios enumerates every .NSC with its .SCF metadata") {
-    const fs::path root = corpusRootOrSkip();
-    const GameDataPaths paths{root};
+TEST_CASE("listScenarios enumerates every bundled .NSC with its .SCF metadata") {
+    const GameDataPaths paths = cwg2::test::bundledGamePaths();
     const auto list = listScenarios(paths);
     REQUIRE(list.entries.size() == 213);
     REQUIRE(list.problems.empty());  // the shipped corpus is clean
     for (const auto& e : list.entries) {
         REQUIRE(!e.info.fullName.empty());
         REQUIRE(!e.manifestPath.empty());
+        INFO(e.manifestPath.string());
+        REQUIRE_NOTHROW(loadScenarioSet(paths, e.manifestPath));
     }
     // Sorted by fullName (the UI list order).
     REQUIRE(std::is_sorted(
@@ -215,15 +216,15 @@ TEST_CASE("listScenarios on a nonexistent root reports the directory as a proble
     REQUIRE_THAT(list.problems.front(), ContainsSubstring("SCENARIO"));
 }
 
-TEST_CASE("listCampaigns enumerates all .CMP files with battle tables") {
-    const fs::path root = corpusRootOrSkip();
-    const GameDataPaths paths{root};
+TEST_CASE("listCampaigns enumerates all bundled .CMP files with battle tables") {
+    const GameDataPaths paths = cwg2::test::bundledGamePaths();
     const auto list = listCampaigns(paths);
     REQUIRE(list.entries.size() == 17);
     REQUIRE(list.problems.empty());
     for (const auto& c : list.entries) {
         REQUIRE(!c.info.fullName.empty());
         REQUIRE(!c.battles.rows.empty());
+        CHECK(fs::is_regular_file(resolveSiblingCaseInsensitive(paths.campaignDir(), c.info.portrait)));
     }
     REQUIRE(std::is_sorted(
         list.entries.begin(), list.entries.end(),

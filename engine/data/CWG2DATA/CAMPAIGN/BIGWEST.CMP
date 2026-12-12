@@ -1,0 +1,16 @@
+campaign=BigWest.cmp
+r_leader_name=Braxton Bragg
+u_leader_name=W.T. Sherman
+r_leader_gfx_id=41
+u_leader_gfx_id=34
+fullname=Big West Campaign
+description=This series of battles allows you to fight only the major ba
+description=ttles of the western theater.  You begin at Shiloh, and, dep
+description=ending upon your performance, might go to Champion's Hill an
+description=d Vicksburg, or to Murfreesboro and Chickamauga.  T
+description=hereafter, your army must fight at Chattanooga, Resaca, Kenn
+description=esaw Mountain, and Cheatham's attack on Atlanta.
+portrait=BigWest.mrt
+text=BigWest.ftd
+database=BigWest.btl
+End_battle_text=BigWest.txt

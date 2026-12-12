@@ -1,0 +1,504 @@
+ ID	Name	Class	Formation	Description	Contig?	Move	Form	Attack	Flee	Dig In?	Rest	Prepared	Natural	O-Move 	H-Move	Morale	O-Form	H-Form	O-digin	H-digin	O-Rest	H-Rest	O-Attack	H-Attack	O-Defend	H-Defend	Name	Description
+1	Grass	1	0	"Infantry, Column"	0	3	3	0	3	0	1	0	-1	2	0	0	3	1	0	0	-8	-8	0	0	8	14	Grass	"Infantry, Column"
+1	Grass	1	1	"Infantry, Line"	0	4	4	7	3	1	1	2	0	2	1	0	2	0	-5	-5	-7	-7	1	2	4	7	Grass	"Infantry, Line"
+1	Grass	2	0	"Engineer, Moving"	0	3	2	0	3	0	1	0	-1	2	0	0	6	3	0	0	-10	-10	0	0	9	17	Grass	"Engineer, Moving"
+1	Grass	2	1	"Engineer, Working"	0	0	3	0	3	1	1	2	0	2	1	0	4	2	-7	-7	-9	-9	2	4	5	9	Grass	"Engineer, Working"
+1	Grass	3	0	Specialist	0	3	0	8	3	1	1	2	0	1	0	0	0	0	-10	-10	-12	-12	1	1	8	14	Grass	Specialist
+1	Grass	4	0	"HQ, movement mode"	0	3	6	0	3	0	1	0	-4	1	0	0	8	4	0	0	-10	-10	0	0	8	14	Grass	"HQ, movement mode"
+1	Grass	4	1	"HQ, Deployed"	0	0	7	0	3	1	1	2	0	2	1	0	6	3	-7	-7	-9	-9	2	5	7	12	Grass	"HQ, Deployed"
+1	Grass	5	0	"Cavalry, Mounted"	0	3	5	10	3	0	1	0	-4	1	0	0	2	0	0	0	-6	-6	3	6	5	8	Grass	"Cavalry, Mounted"
+1	Grass	5	1	"Cavalry, Dismounted"	0	5	6	10	3	1	1	2	0	2	1	0	1	0	-4	-4	-8	-8	2	3	4	7	Grass	"Cavalry, Dismounted"
+1	Grass	6	0	Scout	0	3	0	0	3	1	1	2	-3	1	0	0	0	0	-6	-6	-9	-9	6	12	6	10	Grass	Scout
+1	Grass	7	0	"Artillery, Limbered"	0	5	6	0	3	0	1	0	-1	2	1	0	2	0	0	0	-10	-10	0	0	8	14	Grass	"Artillery, Limbered"
+1	Grass	7	1	"Artillery, Unlimbered"	0	0	6	12	3	1	1	2	0	0	0	0	3	1	-4	-4	-8	-8	3	6	4	6	Grass	"Artillery, Unlimbered"
+1	Grass	8	0	"Horse Arty, Limbered"	0	3	3	0	3	0	1	0	-1	2	1	0	1	0	0	0	-12	-12	0	0	6	10	Grass	"Horse Arty, Limbered"
+1	Grass	8	1	"Horse Arty, Unlimbered"	0	0	3	7	3	1	1	2	0	0	0	0	1	0	-5	-5	-10	-10	2	4	5	8	Grass	"Horse Arty, Unlimbered"
+1	Grass	9	0	"Heavy Arty, Limbered"	0	99	6	0	0	0	1	0	-1	0	0	0	15	8	0	0	-5	-5	0	0	9	17	Grass	"Heavy Arty, Limbered"
+1	Grass	9	1	"Heavy Arty, Unlimbered"	0	0	0	6	0	1	1	2	0	0	0	0	12	6	-2	-2	-4	-4	3	6	4	7	Grass	"Heavy Arty, Unlimbered"
+1	Grass	10	0	"Mortar, Limbered"	0	5	6	0	0	0	1	0	-1	2	1	0	10	5	0	0	-8	-8	0	0	9	17	Grass	"Mortar, Limbered"
+1	Grass	10	1	"Mortar, Unlimbered"	0	0	6	6	0	1	1	2	0	0	0	0	9	4	-3	-3	-6	-6	3	6	7	12	Grass	"Mortar, Unlimbered"
+1	Grass	11	0	Frigate	0	0	0	8	0	0	1	0	0	0	0	0	0	0	0	0	-3	-3	3	6	4	7	Grass	Frigate
+1	Grass	12	0	Gunboat/Mortarboat	0	0	0	8	0	0	1	0	0	0	0	0	0	0	0	0	-5	-5	2	4	5	8	Grass	Gunboat
+ ID	Name	Class	Formation	Description	Contig?	Move	Form	Attack	Flee	Dig In?	Rest	Prepared	Natural	O-Move 	H-Move	Morale	O-Form	H-Form	O-digin	H-digin	O-Rest	H-Rest	O-Attack	H-Attack	O-Defend	H-Defend	Name	Description
+2	Swamp	1	0	"Infantry, Column"	0	5	5	0	4	0	1	0	-3	3	4	-3	4	2	0	0	-6	-6	0	0	8	15	Swamp	"Infantry, Column"
+2	Swamp	1	1	"Infantry, Line"	0	7	6	13	4	0	1	0	-2	4	5	-2	3	1	0	0	-5	-5	1	3	4	8	Swamp	"Infantry, Line"
+2	Swamp	2	0	"Engineer, Moving"	0	5	4	0	4	0	1	0	-2	2	3	-2	7	4	0	0	-8	-8	0	0	9	18	Swamp	"Engineer, Moving"
+2	Swamp	2	1	"Engineer, Working"	0	0	5	0	4	1	1	0	-1	3	4	-1	5	3	0	0	-7	-7	2	5	5	10	Swamp	"Engineer, Working"
+2	Swamp	3	0	Specialist	0	5	0	8	4	0	1	0	-2	2	3	-1	0	0	0	0	-10	-10	1	1	7	15	Swamp	Specialist
+2	Swamp	4	0	"HQ, movement mode"	0	5	8	0	4	0	1	0	-2	2	3	-2	9	5	0	0	-8	-8	0	0	8	15	Swamp	"HQ, movement mode"
+2	Swamp	4	1	"HQ, Deployed"	0	0	9	0	4	0	1	0	-1	3	4	-1	7	4	0	0	-7	-7	2	6	7	13	Swamp	"HQ, Deployed"
+2	Swamp	5	0	"Cavalry, Mounted"	0	5	7	15	4	0	1	0	-6	2	3	-1	3	1	0	0	-4	-4	4	9	5	9	Swamp	"Cavalry, Mounted"
+2	Swamp	5	1	"Cavalry, Dismounted"	0	9	8	18	4	0	1	0	-2	4	5	-2	2	1	0	0	-6	-6	2	6	4	8	Swamp	"Cavalry, Dismounted"
+2	Swamp	6	0	Scout	0	5	0	0	4	0	1	0	-3	2	3	-1	0	0	0	0	-7	-7	6	13	6	11	Swamp	Scout
+2	Swamp	7	0	"Artillery, Limbered"	0	11	12	0	4	0	1	0	-3	5	6	-5	3	1	0	0	-8	-8	0	0	8	15	Swamp	"Artillery, Limbered"
+2	Swamp	7	1	"Artillery, Unlimbered"	0	0	12	12	4	0	1	0	-2	0	0	-5	4	2	0	0	-6	-6	3	6	4	7	Swamp	"Artillery, Unlimbered"
+2	Swamp	8	0	"Horse Arty, Limbered"	0	9	6	0	3	0	1	0	-2	4	5	-3	2	1	0	0	-10	-10	0	0	6	11	Swamp	"Horse Arty, Limbered"
+2	Swamp	8	1	"Horse Arty, Unlimbered"	0	0	6	7	3	0	1	0	-1	0	0	-3	2	1	0	0	-8	-8	2	4	5	9	Swamp	"Horse Arty, Unlimbered"
+2	Swamp	9	0	"Heavy Arty, Limbered"	0	99	6	0	0	0	1	0	-3	0	0	-4	16	9	0	0	-3	-3	0	0	9	18	Swamp	"Heavy Arty, Limbered"
+2	Swamp	9	1	"Heavy Arty, Unlimbered"	0	0	0	6	0	0	1	0	-2	0	0	-5	13	7	0	0	-2	-2	3	6	4	8	Swamp	"Heavy Arty, Unlimbered"
+2	Swamp	10	0	"Mortar, Limbered"	0	5	6	0	0	0	1	0	-4	5	6	-4	11	6	0	0	-6	-6	0	0	9	18	Swamp	"Mortar, Limbered"
+2	Swamp	10	1	"Mortar, Unlimbered"	0	0	6	6	0	0	1	0	-3	0	0	-5	10	5	0	0	-4	-4	3	6	7	13	Swamp	"Mortar, Unlimbered"
+2	Swamp	11	0	Frigate	0	0	0	8	0	0	1	0	0	0	0	0	0	0	0	0	-3	-3	3	6	4	8	Swamp	Naval Units
+2	Swamp	12	0	Gunboat/Mortarboat	0	0	0	8	0	0	1	0	0	0	0	0	0	0	0	0	-5	-5	2	4	5	9	Swamp	Naval Units
+ ID	Name	Class	Formation	Description	Contig?	Move	Form	Attack	Flee	Dig In?	Rest	Prepared	Natural	O-Move 	H-Move	Morale	O-Form	H-Form	O-digin	H-digin	O-Rest	H-Rest	O-Attack	H-Attack	O-Defend	H-Defend	Name	Description
+3	Water	1	0	"Infantry, Column"	0	0	0	0	0	0	1	0	0	0	0	0	0	0	0	0	-8	-8	0	0	8	14	Water	"Infantry, Column"
+3	Water	1	1	"Infantry, Line"	0	0	0	0	0	0	1	0	0	0	0	0	0	0	0	0	-7	-7	1	2	4	7	Water	"Infantry, Line"
+3	Water	2	0	"Engineer, Moving"	0	0	0	0	0	0	1	0	0	0	0	0	0	0	0	0	-10	-10	0	0	9	17	Water	"Engineer, Moving"
+3	Water	2	1	"Engineer, Working"	0	0	0	0	0	0	1	0	0	0	0	0	0	0	0	0	-9	-9	2	4	5	9	Water	"Engineer, Working"
+3	Water	3	0	Specialist	0	0	0	8	0	0	1	0	0	0	0	0	0	0	0	0	-12	-12	1	1	8	14	Water	Specialist
+3	Water	4	0	"HQ, movement mode"	0	0	0	0	0	0	1	0	0	0	0	0	0	0	0	0	-10	-10	0	0	8	14	Water	"HQ, movement mode"
+3	Water	4	1	"HQ, Deployed"	0	0	0	0	0	0	1	0	0	0	0	0	0	0	0	0	-9	-9	2	5	7	12	Water	"HQ, Deployed"
+3	Water	5	0	"Cavalry, Mounted"	0	0	0	0	0	0	1	0	0	0	0	0	0	0	0	0	-6	-6	4	8	5	8	Water	"Cavalry, Mounted"
+3	Water	5	1	"Cavalry, Dismounted"	0	0	0	0	0	0	1	0	0	0	0	0	0	0	0	0	-8	-8	2	4	4	7	Water	"Cavalry, Dismounted"
+3	Water	6	0	Scout	0	0	0	0	0	0	1	0	0	0	0	0	0	0	0	0	-9	-9	6	12	6	10	Water	Scout
+3	Water	7	0	"Artillery, Limbered"	0	0	0	0	0	0	1	0	0	0	0	0	0	0	0	0	-10	-10	0	0	8	14	Water	"Artillery, Limbered"
+3	Water	7	1	"Artillery, Unlimbered"	0	0	0	12	0	0	1	0	0	0	0	0	0	0	0	0	-8	-8	3	6	4	6	Water	"Artillery, Unlimbered"
+3	Water	8	0	"Horse Arty, Limbered"	0	0	0	0	0	0	1	0	0	0	0	0	0	0	0	0	-12	-12	0	0	6	10	Water	"Horse Arty, Limbered"
+3	Water	8	1	"Horse Arty, Unlimbered"	0	0	0	7	0	0	1	0	0	0	0	0	0	0	0	0	-10	-10	2	4	5	8	Water	"Horse Arty, Unlimbered"
+3	Water	9	0	"Heavy Arty, Limbered"	0	0	0	0	0	0	1	0	0	0	0	0	0	0	0	0	-5	-5	0	0	9	17	Water	"Heavy Arty, Limbered"
+3	Water	9	1	"Heavy Arty, Unlimbered"	0	0	0	6	0	0	1	0	0	0	0	0	0	0	0	0	-4	-4	3	6	4	7	Water	"Heavy Arty, Unlimbered"
+3	Water	10	0	"Mortar, Limbered"	0	0	0	0	0	0	1	0	0	0	0	0	0	0	0	0	-8	-8	0	0	9	17	Water	"Mortar, Limbered"
+3	Water	10	1	"Mortar, Unlimbered"	0	0	0	6	0	0	1	0	0	0	0	0	0	0	0	0	-6	-6	3	6	7	12	Water	"Mortar, Unlimbered"
+3	Water	11	0	Frigate	0	2	0	8	2	0	1	-2	-2	1	0	0	0	0	0	0	-3	-3	3	6	4	7	Water	Naval Units
+3	Water	12	0	Gunboat/Mortarboat	0	2	0	8	2	0	1	-2	-2	1	0	0	0	0	0	0	-5	-5	2	4	5	8	Water	Naval Units
+ ID	Name	Class	Formation	Description	Contig?	Move	Form	Attack	Flee	Dig In?	Rest	Prepared	Natural	O-Move 	H-Move	Morale	O-Form	H-Form	O-digin	H-digin	O-Rest	H-Rest	O-Attack	H-Attack	O-Defend	H-Defend	Name	Description
+4	Trees	1	0	"Infantry, Column"	0	3	1	0	2	0	1	0	2	1	1	0	1	0	0	0	0	0	0	0	0	-2	Trees	"Infantry, Column"
+4	Trees	1	1	"Infantry, Line"	0	4	1	3	2	1	1	3	2	1	1	0	1	0	0	0	0	0	0	1	0	-2	Trees	"Infantry, Line"
+4	Trees	2	0	"Engineer, Moving"	0	3	1	0	2	0	1	0	2	1	1	0	1	0	0	0	0	0	0	0	0	-2	Trees	"Engineer, Moving"
+4	Trees	2	1	"Engineer, Working"	0	0	1	0	2	1	1	3	2	1	1	0	1	0	0	0	0	0	0	1	0	-2	Trees	"Engineer, Working"
+4	Trees	3	0	Specialist	0	2	0	0	1	1	1	3	2	1	1	0	0	0	0	0	0	0	0	1	0	-2	Trees	Specialist
+4	Trees	4	0	"HQ, movement mode"	0	3	1	0	2	0	1	0	2	1	1	0	1	0	0	0	0	0	0	0	0	-2	Trees	"HQ, movement mode"
+4	Trees	4	1	"HQ, Deployed"	0	0	1	0	2	1	1	3	2	1	1	0	1	0	0	0	0	0	0	1	0	-2	Trees	"HQ, Deployed"
+4	Trees	5	0	"Cavalry, Mounted"	0	3	1	4	2	0	1	0	2	1	1	0	1	0	0	0	0	0	2	4	2	0	Trees	"Cavalry, Mounted"
+4	Trees	5	1	"Cavalry, Dismounted"	0	5	1	4	2	1	1	3	2	1	1	0	1	0	0	0	0	0	0	1	0	-2	Trees	"Cavalry, Dismounted"
+4	Trees	6	0	Scout	0	3	0	0	2	1	1	3	2	1	0	0	0	0	0	0	0	0	0	1	0	-2	Trees	Scout
+4	Trees	7	0	"Artillery, Limbered"	0	4	2	0	2	0	1	0	2	1	1	0	1	0	0	0	0	0	0	0	0	-2	Trees	"Artillery, Limbered"
+4	Trees	7	1	"Artillery, Unlimbered"	0	0	4	0	2	1	1	3	2	0	0	0	1	0	0	0	0	0	0	0	0	-2	Trees	"Artillery, Unlimbered"
+4	Trees	8	0	"Horse Arty, Limbered"	0	2	1	0	1	0	1	0	2	1	1	0	1	0	0	0	0	0	0	0	0	-2	Trees	"Horse Arty, Limbered"
+4	Trees	8	1	"Horse Arty, Unlimbered"	0	0	2	0	1	1	1	3	2	0	0	0	1	0	0	0	0	0	0	0	0	-2	Trees	"Horse Arty, Unlimbered"
+4	Trees	9	0	"Heavy Arty, Limbered"	0	0	0	0	0	0	1	0	2	0	0	0	1	0	0	0	0	0	0	0	0	-2	Trees	"Heavy Arty, Limbered"
+4	Trees	9	1	"Heavy Arty, Unlimbered"	0	0	0	0	0	1	1	3	2	0	0	0	1	0	0	0	0	0	0	0	0	-2	Trees	"Heavy Arty, Unlimbered"
+4	Trees	10	0	"Mortar, Limbered"	0	0	0	0	0	0	1	0	2	1	1	0	1	0	0	0	0	0	0	0	0	-2	Trees	"Mortar, Limbered"
+4	Trees	10	1	"Mortar, Unlimbered"	0	0	0	0	0	1	1	3	2	0	0	0	1	0	0	0	0	0	0	0	0	-2	Trees	"Mortar, Unlimbered"
+4	Trees	11	0	Frigate	0	0	0	0	0	0	1	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	Trees	Naval Units
+4	Trees	12	0	Gunboat/Mortarboat	0	0	0	0	0	0	1	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	Trees	Naval Units
+ ID	Name	Class	Formation	Description	Contig?	Move	Form	Attack	Flee	Dig In?	Rest	Prepared	Natural	O-Move 	H-Move	Morale	O-Form	H-Form	O-digin	H-digin	O-Rest	H-Rest	O-Attack	H-Attack	O-Defend	H-Defend	Name	Description
+5	Tree/Swamp	1	0	"Infantry, Column"	0	3	1	0	2	0	1	0	2	1	0	1	1	0	0	0	-1	-1	0	0	0	-2	Tree/Swamp	"Infantry, Column"
+5	Tree/Swamp	1	1	"Infantry, Line"	0	4	1	0	2	0	1	3	2	1	0	1	1	0	0	0	-1	-1	0	1	0	-2	Tree/Swamp	"Infantry, Line"
+5	Tree/Swamp	2	0	"Engineer, Moving"	0	3	1	0	2	0	1	0	2	1	0	1	1	0	0	0	-1	-1	0	0	0	-2	Tree/Swamp	"Engineer, Moving"
+5	Tree/Swamp	2	1	"Engineer, Working"	0	0	1	0	2	0	1	3	2	1	0	1	1	0	0	0	-1	-1	0	1	0	-2	Tree/Swamp	"Engineer, Working"
+5	Tree/Swamp	3	0	Specialist	0	2	0	0	1	0	1	3	2	1	0	1	0	0	0	0	-1	-1	0	1	0	-2	Tree/Swamp	Specialist
+5	Tree/Swamp	4	0	"HQ, movement mode"	0	3	1	0	2	0	1	0	2	1	0	1	1	0	0	0	-1	-1	0	0	0	-2	Tree/Swamp	"HQ, movement mode"
+5	Tree/Swamp	4	1	"HQ, Deployed"	0	0	1	0	2	0	1	3	2	1	0	1	1	0	0	0	-1	-1	0	1	0	-2	Tree/Swamp	"HQ, Deployed"
+5	Tree/Swamp	5	0	"Cavalry, Mounted"	0	3	1	3	2	0	1	0	2	1	0	1	1	0	0	0	-1	-1	2	4	1	0	Tree/Swamp	"Cavalry, Mounted"
+5	Tree/Swamp	5	1	"Cavalry, Dismounted"	0	5	1	0	2	0	1	3	2	1	0	1	1	0	0	0	-1	-1	0	1	0	-2	Tree/Swamp	"Cavalry, Dismounted"
+5	Tree/Swamp	6	0	Scout	0	3	0	0	2	0	1	3	2	1	0	1	0	0	0	0	-1	-1	0	1	0	-2	Tree/Swamp	Scout
+5	Tree/Swamp	7	0	"Artillery, Limbered"	0	0	0	0	1	0	1	0	2	1	0	1	1	0	0	0	-1	-1	0	0	0	-2	Tree/Swamp	"Artillery, Limbered"
+5	Tree/Swamp	7	1	"Artillery, Unlimbered"	0	0	0	0	1	0	1	3	2	0	0	1	1	0	0	0	-1	-1	0	0	0	-2	Tree/Swamp	"Artillery, Unlimbered"
+5	Tree/Swamp	8	0	"Horse Arty, Limbered"	0	3	1	0	1	0	1	0	2	1	0	1	1	0	0	0	-1	-1	0	0	0	-2	Tree/Swamp	"Horse Arty, Limbered"
+5	Tree/Swamp	8	1	"Horse Arty, Unlimbered"	0	0	2	0	1	0	1	3	2	0	0	1	1	0	0	0	-1	-1	0	0	0	-2	Tree/Swamp	"Horse Arty, Unlimbered"
+5	Tree/Swamp	9	0	"Heavy Arty, Limbered"	0	0	0	0	0	0	1	0	2	0	0	1	1	0	0	0	-1	-1	0	0	0	-2	Tree/Swamp	"Heavy Arty, Limbered"
+5	Tree/Swamp	9	1	"Heavy Arty, Unlimbered"	0	0	0	0	0	0	1	3	2	0	0	1	1	0	0	0	-1	-1	0	0	0	-2	Tree/Swamp	"Heavy Arty, Unlimbered"
+5	Tree/Swamp	10	0	"Mortar, Limbered"	0	0	0	0	0	0	1	0	2	1	0	1	1	0	0	0	-1	-1	0	0	0	-2	Tree/Swamp	"Mortar, Limbered"
+5	Tree/Swamp	10	1	"Mortar, Unlimbered"	0	0	0	0	0	0	1	3	2	0	0	1	1	0	0	0	-1	-1	0	0	0	-2	Tree/Swamp	"Mortar, Unlimbered"
+5	Tree/Swamp	11	0	Frigate	0	0	0	0	0	0	1	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	Tree/Swamp	Naval Units
+5	Tree/Swamp	12	0	Gunboat/Mortarboat	0	0	0	0	0	0	1	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	Tree/Swamp	Naval Units
+ ID	Name	Class	Formation	Description	Contig?	Move	Form	Attack	Flee	Dig In?	Rest	Prepared	Natural	O-Move 	H-Move	Morale	O-Form	H-Form	O-digin	H-digin	O-Rest	H-Rest	O-Attack	H-Attack	O-Defend	H-Defend	Name	Description
+6	Road	1	0	"Infantry, Column"	2	0	0	0	0	0	1	0	1	-1	0	0	-1	0	0	-1	-1	-1	0	0	0	0	Road	"Infantry, Column"
+6	Road	1	1	"Infantry, Line"	0	0	0	0	0	1	1	0	1	0	0	0	-1	0	-1	-1	-1	-1	0	0	0	0	Road	"Infantry, Line"
+6	Road	2	0	"Engineer, Moving"	2	0	0	0	0	0	1	0	1	-1	0	0	-1	0	0	-1	-1	-1	0	0	0	0	Road	"Engineer, Moving"
+6	Road	2	1	"Engineer, Working"	0	0	0	0	0	1	1	0	1	0	0	0	-1	0	-1	-1	-1	-1	0	0	0	0	Road	"Engineer, Working"
+6	Road	3	0	Specialist	2	0	0	0	0	1	1	0	1	0	0	0	0	0	-1	-1	-1	-1	0	0	0	0	Road	Specialist
+6	Road	4	0	"HQ, movement mode"	2	0	0	0	0	0	1	0	1	0	0	0	-1	0	0	-1	-1	-1	0	0	0	0	Road	"HQ, movement mode"
+6	Road	4	1	"HQ, Deployed"	0	0	0	0	0	1	1	0	1	0	0	0	-1	0	-1	-1	-1	-1	0	0	0	0	Road	"HQ, Deployed"
+6	Road	5	0	"Cavalry, Mounted"	2	0	0	0	0	0	1	0	1	0	0	0	-1	0	0	-1	-1	-1	0	0	0	0	Road	"Cavalry, Mounted"
+6	Road	5	1	"Cavalry, Dismounted"	0	0	0	0	0	1	1	0	1	0	0	0	-1	0	-1	-1	-1	-1	0	0	0	0	Road	"Cavalry, Dismounted"
+6	Road	6	0	Scout	2	0	0	0	0	1	1	0	1	0	0	0	0	0	-1	-1	-1	-1	0	0	0	0	Road	Scout
+6	Road	7	0	"Artillery, Limbered"	2	0	0	0	-1	0	1	0	1	-1	-1	0	-1	0	0	-1	-1	-1	0	0	0	0	Road	"Artillery, Limbered"
+6	Road	7	1	"Artillery, Unlimbered"	0	0	-2	0	-1	1	1	0	1	0	0	0	-1	0	-1	-1	-1	-1	0	0	0	0	Road	"Artillery, Unlimbered"
+6	Road	8	0	"Horse Arty, Limbered"	2	0	0	0	0	0	1	0	1	-1	-1	0	-1	0	0	-1	-1	-1	0	0	0	0	Road	"Horse Arty, Limbered"
+6	Road	8	1	"Horse Arty, Unlimbered"	0	0	-1	0	0	1	1	0	1	0	0	0	-1	0	-1	-1	-1	-1	0	0	0	0	Road	"Horse Arty, Unlimbered"
+6	Road	9	0	"Heavy Arty, Limbered"	0	0	0	0	0	0	1	0	1	0	0	0	-1	0	0	-1	-1	-1	0	0	0	0	Road	"Heavy Arty, Limbered"
+6	Road	9	1	"Heavy Arty, Unlimbered"	0	0	0	0	0	1	1	0	1	0	0	0	-1	0	-1	-1	-1	-1	0	0	0	0	Road	"Heavy Arty, Unlimbered"
+6	Road	10	0	"Mortar, Limbered"	2	0	0	0	0	0	1	0	1	-1	-1	0	-1	0	0	-1	-1	-1	0	0	0	0	Road	"Mortar, Limbered"
+6	Road	10	1	"Mortar, Unlimbered"	0	0	0	0	0	1	1	0	1	0	0	0	-1	0	-1	-1	-1	-1	0	0	0	0	Road	"Mortar, Unlimbered"
+6	Road	11	0	Frigate	0	0	0	0	0	0	1	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	Road	Naval Units
+6	Road	12	0	Gunboat/Mortarboat	0	0	0	0	0	0	1	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	Road	Naval Units
+ ID	Name	Class	Formation	Description	Contig?	Move	Form	Attack	Flee	Dig In?	Rest	Prepared	Natural	O-Move 	H-Move	Morale	O-Form	H-Form	O-digin	H-digin	O-Rest	H-Rest	O-Attack	H-Attack	O-Defend	H-Defend	Name	Description
+7	Major Road	1	0	"Infantry, Column"	2	0	0	0	0	0	1	0	1	-2	0	0	-2	-1	0	-1	-1	-1	0	0	0	0	Major Road	"Infantry, Column"
+7	Major Road	1	1	"Infantry, Line"	0	0	-1	0	0	1	1	1	1	0	0	0	-2	0	-1	-1	-1	-1	0	0	0	0	Major Road	"Infantry, Line"
+7	Major Road	2	0	"Engineer, Moving"	2	0	0	0	0	0	1	0	1	-2	0	0	-2	-1	0	-1	-1	-1	0	0	0	0	Major Road	"Engineer, Moving"
+7	Major Road	2	1	"Engineer, Working"	0	0	-1	0	0	1	1	1	1	0	0	0	-2	-1	-1	-1	-1	-1	0	0	0	0	Major Road	"Engineer, Working"
+7	Major Road	3	0	Specialist	2	0	0	0	0	1	1	1	1	-1	0	0	0	0	-1	-1	-1	-1	0	0	0	0	Major Road	Specialist
+7	Major Road	4	0	"HQ, movement mode"	2	0	0	0	0	0	1	0	1	-1	0	0	-2	-1	0	-1	-1	-1	0	0	0	0	Major Road	"HQ, movement mode"
+7	Major Road	4	1	"HQ, Deployed"	0	0	-1	0	0	1	1	1	1	0	0	0	-2	-1	-1	-1	-1	-1	0	0	0	0	Major Road	"HQ, Deployed"
+7	Major Road	5	0	"Cavalry, Mounted"	2	0	0	0	0	0	1	0	1	-1	0	0	-2	0	0	-1	-1	-1	0	0	0	0	Major Road	"Cavalry, Mounted"
+7	Major Road	5	1	"Cavalry, Dismounted"	0	0	-1	0	0	1	1	1	1	0	0	0	-1	0	-1	-1	-1	-1	0	0	0	0	Major Road	"Cavalry, Dismounted"
+7	Major Road	6	0	Scout	2	0	0	0	0	1	1	1	1	-1	0	0	0	0	-1	-1	-1	-1	0	0	0	0	Major Road	Scout
+7	Major Road	7	0	"Artillery, Limbered"	2	0	0	0	-1	0	1	0	1	-2	-1	0	-2	0	0	-1	-1	-1	0	0	0	0	Major Road	"Artillery, Limbered"
+7	Major Road	7	1	"Artillery, Unlimbered"	0	0	-2	0	-1	1	1	1	1	0	0	0	-2	-1	-1	-1	-1	-1	0	0	0	0	Major Road	"Artillery, Unlimbered"
+7	Major Road	8	0	"Horse Arty, Limbered"	2	0	0	0	0	0	1	0	1	-2	-1	0	-1	0	0	-1	-1	-1	0	0	0	0	Major Road	"Horse Arty, Limbered"
+7	Major Road	8	1	"Horse Arty, Unlimbered"	0	0	-1	0	0	1	1	1	1	0	0	0	-1	0	-1	-1	-1	-1	0	0	0	0	Major Road	"Horse Arty, Unlimbered"
+7	Major Road	9	0	"Heavy Arty, Limbered"	0	0	0	0	0	0	1	0	1	0	0	0	-2	-1	0	-1	-1	-1	0	0	0	0	Major Road	"Heavy Arty, Limbered"
+7	Major Road	9	1	"Heavy Arty, Unlimbered"	0	0	0	0	0	1	1	1	1	0	0	0	-2	-1	-1	-1	-1	-1	0	0	0	0	Major Road	"Heavy Arty, Unlimbered"
+7	Major Road	10	0	"Mortar, Limbered"	2	0	-2	0	0	0	1	0	1	-2	-1	0	-2	-1	0	-1	-1	-1	0	0	0	0	Major Road	"Mortar, Limbered"
+7	Major Road	10	1	"Mortar, Unlimbered"	0	0	-2	0	0	1	1	1	1	0	0	0	-2	-1	-1	-1	-1	-1	0	0	0	0	Major Road	"Mortar, Unlimbered"
+7	Major Road	11	0	Frigate	0	0	0	0	0	0	1	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	Major Road	Naval Units
+7	Major Road	12	0	Gunboat/Mortarboat	0	0	0	0	0	0	1	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	Major Road	Naval Units
+ ID	Name	Class	Formation	Description	Contig?	Move	Form	Attack	Flee	Dig In?	Rest	Prepared	Natural	O-Move 	H-Move	Morale	O-Form	H-Form	O-digin	H-digin	O-Rest	H-Rest	O-Attack	H-Attack	O-Defend	H-Defend	Name	Description
+8	Sunken Rd	1	0	"Infantry, Column"	2	0	0	0	0	0	1	0	2	-1	0	1	0	0	0	-1	-1	-1	0	0	-2	-2	Sunken Rd	"Infantry, Column"
+8	Sunken Rd	1	1	"Infantry, Line"	0	0	0	0	0	1	1	2	2	0	0	2	0	0	-1	-1	-1	-1	0	0	-2	-2	Sunken Rd	"Infantry, Line"
+8	Sunken Rd	2	0	"Engineer, Moving"	2	0	0	0	0	0	1	0	2	-1	0	1	0	0	0	-1	-1	-1	0	0	-2	-2	Sunken Rd	"Engineer, Moving"
+8	Sunken Rd	2	1	"Engineer, Working"	0	0	0	0	0	1	1	2	2	0	0	2	0	0	-1	-1	-1	-1	0	0	-2	-2	Sunken Rd	"Engineer, Working"
+8	Sunken Rd	3	0	Specialist	2	0	0	0	0	1	1	2	2	0	0	2	0	0	-1	-1	-1	-1	0	0	-2	-2	Sunken Rd	Specialist
+8	Sunken Rd	4	0	"HQ, movement mode"	2	0	0	0	0	0	1	0	2	0	0	1	0	0	0	-1	-1	-1	0	0	-2	-2	Sunken Rd	"HQ, movement mode"
+8	Sunken Rd	4	1	"HQ, Deployed"	0	0	0	0	0	1	1	2	2	0	0	2	0	0	-1	-1	-1	-1	0	0	-2	-2	Sunken Rd	"HQ, Deployed"
+8	Sunken Rd	5	0	"Cavalry, Mounted"	2	0	0	0	0	0	1	0	2	0	0	1	0	0	0	-1	-1	-1	0	0	-2	-2	Sunken Rd	"Cavalry, Mounted"
+8	Sunken Rd	5	1	"Cavalry, Dismounted"	0	0	0	0	0	1	1	2	2	0	0	2	0	0	-1	-1	-1	-1	0	0	-2	-2	Sunken Rd	"Cavalry, Dismounted"
+8	Sunken Rd	6	0	Scout	2	0	0	0	0	1	1	2	2	0	0	2	0	0	-1	-1	-1	-1	0	0	-2	-2	Sunken Rd	Scout
+8	Sunken Rd	7	0	"Artillery, Limbered"	2	0	0	0	0	0	1	0	2	-1	-1	1	0	0	0	-1	-1	-1	0	0	-2	-2	Sunken Rd	"Artillery, Limbered"
+8	Sunken Rd	7	1	"Artillery, Unlimbered"	0	0	0	0	0	1	1	2	2	0	0	2	0	0	-1	-1	-1	-1	0	0	-2	-2	Sunken Rd	"Artillery, Unlimbered"
+8	Sunken Rd	8	0	"Horse Arty, Limbered"	2	0	0	0	0	0	1	0	2	-1	-1	1	0	0	0	-1	-1	-1	0	0	-2	-2	Sunken Rd	"Horse Arty, Limbered"
+8	Sunken Rd	8	1	"Horse Arty, Unlimbered"	0	0	0	0	0	1	1	2	2	0	0	2	0	0	-1	-1	-1	-1	0	0	-2	-2	Sunken Rd	"Horse Arty, Unlimbered"
+8	Sunken Rd	9	0	"Heavy Arty, Limbered"	0	0	0	0	0	0	1	0	2	0	0	1	0	0	0	-1	-1	-1	0	0	-2	-2	Sunken Rd	"Heavy Arty, Limbered"
+8	Sunken Rd	9	1	"Heavy Arty, Unlimbered"	0	0	0	0	0	1	1	2	2	0	0	2	0	0	-1	-1	-1	-1	0	0	-2	-2	Sunken Rd	"Heavy Arty, Unlimbered"
+8	Sunken Rd	10	0	"Mortar, Limbered"	2	0	0	0	0	0	1	0	2	-1	-1	1	0	0	0	-1	-1	-1	0	0	-2	-2	Sunken Rd	"Mortar, Limbered"
+8	Sunken Rd	10	1	"Mortar, Unlimbered"	0	0	0	0	0	1	1	2	2	0	0	3	0	0	-1	-1	-1	-1	0	0	-2	-2	Sunken Rd	"Mortar, Unlimbered"
+8	Sunken Rd	11	0	Frigate	0	0	0	0	0	0	1	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	Sunken Rd	Naval Units
+8	Sunken Rd	12	0	Gunboat/Mortarboat	0	0	0	0	0	0	1	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	Sunken Rd	Naval Units
+ ID	Name	Class	Formation	Description	Contig?	Move	Form	Attack	Flee	Dig In?	Rest	Prepared	Natural	O-Move 	H-Move	Morale	O-Form	H-Form	O-digin	H-digin	O-Rest	H-Rest	O-Attack	H-Attack	O-Defend	H-Defend	Name	Description
+9	City	1	0	"Infantry, Column"	2	3	5	0	3	0	1	0	2	1	0	0	4	1	0	0	-10	-10	0	0	9	16	City	"Infantry, Column"
+9	City	1	1	"Infantry, Line"	0	8	6	10	3	0	1	0	4	3	1	0	3	0	0	0	-9	-9	1	2	5	9	City	"Infantry, Line"
+9	City	2	0	"Engineer, Moving"	2	3	3	0	3	0	1	0	2	1	0	0	7	3	0	0	-12	-12	0	0	10	19	City	"Engineer, Moving"
+9	City	2	1	"Engineer, Working"	0	0	4	0	3	0	1	0	4	3	1	0	5	2	0	0	-11	-11	2	4	6	11	City	"Engineer, Working"
+9	City	3	0	Specialist	2	2	0	8	3	0	1	0	4	1	0	0	0	0	0	0	-14	-14	1	1	9	16	City	Specialist
+9	City	4	0	"HQ, movement mode"	2	3	8	0	3	0	1	0	1	1	0	0	9	4	0	0	-12	-12	0	0	9	16	City	"HQ, movement mode"
+9	City	4	1	"HQ, Deployed"	0	0	9	0	3	0	1	0	4	2	1	0	7	3	0	0	-11	-11	2	5	8	14	City	"HQ, Deployed"
+9	City	5	0	"Cavalry, Mounted"	2	3	7	15	3	0	1	0	0	1	0	0	3	0	0	0	-8	-8	4	8	6	10	City	"Cavalry, Mounted"
+9	City	5	1	"Cavalry, Dismounted"	0	10	8	15	3	0	1	0	4	3	1	0	2	0	0	0	-10	-10	2	4	5	9	City	"Cavalry, Dismounted"
+9	City	6	0	Scout	2	2	0	0	3	0	1	0	2	1	0	0	0	0	0	0	-11	-11	6	12	7	12	City	Scout
+9	City	7	0	"Artillery, Limbered"	2	3	10	0	3	0	1	0	2	1	0	0	3	0	0	0	12	12	0	0	9	16	City	"Artillery, Limbered"
+9	City	7	1	"Artillery, Unlimbered"	0	0	10	12	3	0	1	0	4	0	0	0	4	1	0	0	-10	-10	3	6	5	8	City	"Artillery, Unlimbered"
+9	City	8	0	"Horse Arty, Limbered"	2	3	5	0	3	0	1	0	2	1	0	0	2	0	0	0	-14	-14	0	0	7	12	City	"Horse Arty, Limbered"
+9	City	8	1	"Horse Arty, Unlimbered"	0	0	5	7	3	0	1	0	4	0	0	0	2	0	0	0	-12	-12	2	4	6	10	City	"Horse Arty, Unlimbered"
+9	City	9	0	"Heavy Arty, Limbered"	0	99	6	0	0	0	1	0	2	0	0	0	17	8	0	0	-7	-7	0	0	10	19	City	"Heavy Arty, Limbered"
+9	City	9	1	"Heavy Arty, Unlimbered"	0	0	0	6	0	0	1	0	4	0	0	0	13	6	0	0	-6	-6	3	6	5	9	City	"Heavy Arty, Unlimbered"
+9	City	10	0	"Mortar, Limbered"	2	3	6	0	0	0	1	0	2	1	0	0	11	5	0	0	-10	-10	0	0	10	19	City	"Mortar, Limbered"
+9	City	10	1	"Mortar, Unlimbered"	0	0	6	6	0	0	1	0	4	0	0	0	10	4	0	0	-8	-8	3	6	8	14	City	"Mortar, Unlimbered"
+9	City	11	0	Frigate	0	0	0	8	0	0	1	0	0	0	0	0	0	0	0	0	0	0	3	6	0	0	City	Naval Units
+9	City	12	0	Gunboat/Mortarboat	0	0	0	8	0	0	1	0	0	0	0	0	0	0	0	0	0	0	2	4	0	0	City	Naval Units
+ ID	Name	Class	Formation	Description	Contig?	Move	Form	Attack	Flee	Dig In?	Rest	Prepared	Natural	O-Move 	H-Move	Morale	O-Form	H-Form	O-digin	H-digin	O-Rest	H-Rest	O-Attack	H-Attack	O-Defend	H-Defend	Name	Description
+10	Rail	1	0	"Infantry, Column"	3	0	0	0	0	0	1	0	1	-1	0	0	0	0	0	-1	-1	-1	0	0	-1	-1	Rail	"Infantry, Column"
+10	Rail	1	1	"Infantry, Line"	0	0	0	0	0	1	1	1	1	0	0	0	0	0	-1	-1	-1	-1	0	0	-1	-1	Rail	"Infantry, Line"
+10	Rail	2	0	"Engineer, Moving"	3	0	0	0	0	0	1	0	1	-1	0	0	0	0	0	-1	-1	-1	0	0	-1	-1	Rail	"Engineer, Moving"
+10	Rail	2	1	"Engineer, Working"	0	0	0	0	0	1	1	1	1	0	0	0	0	0	-1	-1	-1	-1	0	0	-1	-1	Rail	"Engineer, Working"
+10	Rail	3	0	Specialist	3	0	0	0	0	1	1	1	1	0	0	0	0	0	-1	-1	-1	-1	0	0	-1	-1	Rail	Specialist
+10	Rail	4	0	"HQ, movement mode"	3	0	0	0	0	0	1	0	1	0	0	0	0	0	0	-1	-1	-1	0	0	-1	-1	Rail	"HQ, movement mode"
+10	Rail	4	1	"HQ, Deployed"	0	0	0	0	0	1	1	1	1	0	0	0	0	0	-1	-1	-1	-1	0	0	-1	-1	Rail	"HQ, Deployed"
+10	Rail	5	0	"Cavalry, Mounted"	3	0	0	0	0	0	1	0	1	0	0	0	0	0	0	-1	-1	-1	0	0	-1	-1	Rail	"Cavalry, Mounted"
+10	Rail	5	1	"Cavalry, Dismounted"	0	0	0	0	0	1	1	1	1	0	0	0	0	0	-1	-1	-1	-1	0	0	-1	-1	Rail	"Cavalry, Dismounted"
+10	Rail	6	0	Scout	3	0	0	0	0	1	1	1	1	0	0	0	0	0	-1	-1	-1	-1	0	0	-1	-1	Rail	Scout
+10	Rail	7	0	"Artillery, Limbered"	3	0	0	0	0	0	1	0	1	-1	-1	0	0	0	0	-1	-1	-1	0	0	-1	-1	Rail	"Artillery, Limbered"
+10	Rail	7	1	"Artillery, Unlimbered"	0	0	0	0	0	1	1	1	1	0	0	0	0	0	-1	-1	-1	-1	0	0	-1	-1	Rail	"Artillery, Unlimbered"
+10	Rail	8	0	"Horse Arty, Limbered"	3	0	0	0	0	0	1	0	1	-1	-1	0	0	0	0	-1	-1	-1	0	0	-1	-1	Rail	"Horse Arty, Limbered"
+10	Rail	8	1	"Horse Arty, Unlimbered"	0	0	0	0	0	1	1	1	1	0	0	0	0	0	-1	-1	-1	-1	0	0	-1	-1	Rail	"Horse Arty, Unlimbered"
+10	Rail	9	0	"Heavy Arty, Limbered"	0	0	0	0	0	0	1	0	1	0	0	0	0	0	0	-1	-1	-1	0	0	-1	-1	Rail	"Heavy Arty, Limbered"
+10	Rail	9	1	"Heavy Arty, Unlimbered"	0	0	0	0	0	1	1	1	1	0	0	0	0	0	-1	-1	-1	-1	0	0	-1	-1	Rail	"Heavy Arty, Unlimbered"
+10	Rail	10	0	"Mortar, Limbered"	3	0	0	0	0	0	1	0	1	-1	-1	0	0	0	0	-1	-1	-1	0	0	-1	-1	Rail	"Mortar, Limbered"
+10	Rail	10	1	"Mortar, Unlimbered"	0	0	0	0	0	1	1	1	1	0	0	0	0	0	-1	-1	-1	-1	0	0	-1	-1	Rail	"Mortar, Unlimbered"
+10	Rail	11	0	Frigate	0	0	0	0	0	0	1	0	1	0	0	0	0	0	0	0	0	0	0	0	0	0	Rail	Naval Units
+10	Rail	12	0	Gunboat/Mortarboat	0	0	0	0	0	0	1	0	1	0	0	0	0	0	0	0	0	0	0	0	0	0	Rail	Naval Units
+ ID	Name	Class	Formation	Description	Contig?	Move	Form	Attack	Flee	Dig In?	Rest	Prepared	Natural	O-Move 	H-Move	Morale	O-Form	H-Form	O-digin	H-digin	O-Rest	H-Rest	O-Attack	H-Attack	O-Defend	H-Defend	Name	Description
+11	Un-Rail	1	0	"Infantry, Column"	3	0	0	0	0	0	1	0	1	-1	0	0	0	0	0	-1	-1	-1	0	0	-1	-1	Un-Rail	"Infantry, Column"
+11	Un-Rail	1	1	"Infantry, Line"	0	0	0	0	0	1	1	2	1	0	0	0	0	0	-1	-1	-1	-1	0	0	-1	-1	Un-Rail	"Infantry, Line"
+11	Un-Rail	2	0	"Engineer, Moving"	3	0	0	0	0	0	1	0	1	-1	0	0	0	0	0	-1	-1	-1	0	0	-1	-1	Un-Rail	"Engineer, Moving"
+11	Un-Rail	2	1	"Engineer, Working"	0	0	0	0	0	1	1	2	1	0	0	0	0	0	-1	-1	-1	-1	0	0	-1	-1	Un-Rail	"Engineer, Working"
+11	Un-Rail	3	0	Specialist	3	0	0	0	0	1	1	2	1	0	0	0	0	0	-1	-1	-1	-1	0	0	-1	-1	Un-Rail	Specialist
+11	Un-Rail	4	0	"HQ, movement mode"	3	0	0	0	0	0	1	0	1	0	0	0	0	0	0	-1	-1	-1	0	0	-1	-1	Un-Rail	"HQ, movement mode"
+11	Un-Rail	4	1	"HQ, Deployed"	0	0	0	0	0	1	1	2	1	0	0	0	0	0	-1	-1	-1	-1	0	0	-1	-1	Un-Rail	"HQ, Deployed"
+11	Un-Rail	5	0	"Cavalry, Mounted"	3	0	0	0	0	0	1	0	1	0	0	0	0	0	0	-1	-1	-1	0	0	-1	-1	Un-Rail	"Cavalry, Mounted"
+11	Un-Rail	5	1	"Cavalry, Dismounted"	0	0	0	0	0	1	1	2	1	0	0	0	0	0	-1	-1	-1	-1	0	0	-1	-1	Un-Rail	"Cavalry, Dismounted"
+11	Un-Rail	6	0	Scout	3	0	0	0	0	1	1	2	1	0	0	0	0	0	-1	-1	-1	-1	0	0	-1	-1	Un-Rail	Scout
+11	Un-Rail	7	0	"Artillery, Limbered"	3	0	0	0	0	0	1	0	1	-1	-1	0	0	0	0	-1	-1	-1	0	0	-1	-1	Un-Rail	"Artillery, Limbered"
+11	Un-Rail	7	1	"Artillery, Unlimbered"	0	0	0	0	0	1	1	2	1	0	0	0	0	0	-1	-1	-1	-1	0	0	-1	-1	Un-Rail	"Artillery, Unlimbered"
+11	Un-Rail	8	0	"Horse Arty, Limbered"	3	0	0	0	0	0	1	0	1	-1	-1	0	0	0	0	-1	-1	-1	0	0	-1	-1	Un-Rail	"Horse Arty, Limbered"
+11	Un-Rail	8	1	"Horse Arty, Unlimbered"	0	0	0	0	0	1	1	2	1	0	0	0	0	0	-1	-1	-1	-1	0	0	-1	-1	Un-Rail	"Horse Arty, Unlimbered"
+11	Un-Rail	9	0	"Heavy Arty, Limbered"	0	0	0	0	0	0	1	0	1	0	0	0	0	0	0	-1	-1	-1	0	0	-1	-1	Un-Rail	"Heavy Arty, Limbered"
+11	Un-Rail	9	1	"Heavy Arty, Unlimbered"	0	0	0	0	0	1	1	2	1	0	0	0	0	0	-1	-1	-1	-1	0	0	-1	-1	Un-Rail	"Heavy Arty, Unlimbered"
+11	Un-Rail	10	0	"Mortar, Limbered"	3	0	0	0	0	0	1	0	1	-1	-1	0	0	0	0	-1	-1	-1	0	0	-1	-1	Un-Rail	"Mortar, Limbered"
+11	Un-Rail	10	1	"Mortar, Unlimbered"	0	0	0	0	0	1	1	2	1	0	0	0	0	0	-1	-1	-1	-1	0	0	-1	-1	Un-Rail	"Mortar, Unlimbered"
+11	Un-Rail	11	0	Frigate	0	0	0	0	0	0	1	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	Un-Rail	Naval Units
+11	Un-Rail	12	0	Gunboat/Mortarboat	0	0	0	0	0	0	1	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	Un-Rail	Naval Units
+ ID	Name	Class	Formation	Description	Contig?	Move	Form	Attack	Flee	Dig In?	Rest	Prepared	Natural	O-Move 	H-Move	Morale	O-Form	H-Form	O-digin	H-digin	O-Rest	H-Rest	O-Attack	H-Attack	O-Defend	H-Defend	Name	Description
+12	Stream	1	0	"Infantry, Column"	0	1	1	0	1	0	1	0	-1	0	1	-1	1	0	0	1	1	1	0	0	1	2	Stream	"Infantry, Column"
+12	Stream	1	1	"Infantry, Line"	0	2	1	0	1	0	1	0	-1	0	1	-1	1	0	1	1	1	1	0	0	1	2	Stream	"Infantry, Line"
+12	Stream	2	0	"Engineer, Moving"	0	1	1	0	1	0	1	0	-1	0	1	-1	1	0	0	1	1	1	0	0	1	2	Stream	"Engineer, Moving"
+12	Stream	2	1	"Engineer, Working"	0	0	1	0	1	0	1	0	-1	0	1	-1	1	0	1	1	1	1	0	0	1	2	Stream	"Engineer, Working"
+12	Stream	3	0	Specialist	0	1	0	0	1	0	1	0	-1	0	1	-1	0	0	1	1	1	1	0	0	1	2	Stream	Specialist
+12	Stream	4	0	"HQ, movement mode"	0	1	1	0	1	0	1	0	-1	0	0	-1	1	0	0	1	1	1	0	0	1	2	Stream	"HQ, movement mode"
+12	Stream	4	1	"HQ, Deployed"	0	0	1	0	1	0	1	0	-1	0	1	-1	1	0	1	1	1	1	0	0	1	2	Stream	"HQ, Deployed"
+12	Stream	5	0	"Cavalry, Mounted"	0	1	1	0	1	0	1	0	-1	0	0	-1	1	0	0	1	1	1	0	0	1	2	Stream	"Cavalry, Mounted"
+12	Stream	5	1	"Cavalry, Dismounted"	0	2	1	0	1	0	1	0	-1	0	1	-1	0	0	1	1	1	1	0	0	1	2	Stream	"Cavalry, Dismounted"
+12	Stream	6	0	Scout	0	1	0	0	1	0	1	0	-1	0	0	-1	1	0	1	1	1	1	0	0	1	2	Stream	Scout
+12	Stream	7	0	"Artillery, Limbered"	0	2	2	0	1	0	1	0	-1	0	1	-1	1	0	0	1	1	1	0	0	1	2	Stream	"Artillery, Limbered"
+12	Stream	7	1	"Artillery, Unlimbered"	0	0	2	0	1	0	1	0	-1	0	0	-1	1	0	1	1	1	1	0	0	1	2	Stream	"Artillery, Unlimbered"
+12	Stream	8	0	"Horse Arty, Limbered"	0	1	1	0	1	0	1	0	-1	0	1	-1	1	0	0	1	1	1	0	0	1	2	Stream	"Horse Arty, Limbered"
+12	Stream	8	1	"Horse Arty, Unlimbered"	0	0	1	0	1	0	1	0	-1	0	0	-1	1	0	1	1	1	1	0	0	1	2	Stream	"Horse Arty, Unlimbered"
+12	Stream	9	0	"Heavy Arty, Limbered"	0	0	0	0	0	0	1	0	-1	0	0	-1	1	0	0	1	1	1	0	0	1	2	Stream	"Heavy Arty, Limbered"
+12	Stream	9	1	"Heavy Arty, Unlimbered"	0	0	0	0	0	0	1	0	-1	0	0	-1	1	0	1	1	1	1	0	0	1	2	Stream	"Heavy Arty, Unlimbered"
+12	Stream	10	0	"Mortar, Limbered"	0	1	0	0	0	0	1	0	-1	1	1	-1	1	0	0	1	1	1	0	0	1	2	Stream	"Mortar, Limbered"
+12	Stream	10	1	"Mortar, Unlimbered"	0	0	0	0	0	0	1	0	-1	0	0	-1	1	0	1	1	1	1	0	0	1	2	Stream	"Mortar, Unlimbered"
+12	Stream	11	0	Frigate	0	0	0	0	0	0	1	0	0	0	0	0	0	0	0	1	1	1	0	0	0	0	Stream	Naval Units
+12	Stream	12	0	Gunboat/Mortarboat	0	0	0	0	0	0	1	0	0	0	0	0	0	0	0	1	1	1	0	0	0	0	Stream	Naval Units
+ ID	Name	Class	Formation	Description	Contig?	Move	Form	Attack	Flee	Dig In?	Rest	Prepared	Natural	O-Move 	H-Move	Morale	O-Form	H-Form	O-digin	H-digin	O-Rest	H-Rest	O-Attack	H-Attack	O-Defend	H-Defend	Name	Description
+13	River	1	0	"Infantry, Column"	0	-50	-50	0	-50	0	0	0	-2	3	2	-3	2	0	0	0	2	2	0	0	2	4	River	"Infantry, Column"
+13	River	1	1	"Infantry, Line"	0	-50	-50	3	-50	0	0	0	-2	4	2	-2	2	0	2	2	2	2	0	0	2	4	River	"Infantry, Line"
+13	River	2	0	"Engineer, Moving"	0	3	1	0	2	0	0	0	-2	3	2	0	2	0	0	0	2	2	0	0	2	4	River	"Engineer, Moving"
+13	River	2	1	"Engineer, Working"	0	0	1	0	2	1	0	0	-2	4	2	0	2	0	2	2	2	2	0	0	2	4	River	"Engineer, Working"
+13	River	3	0	Specialist	0	-50	0	0	-50	0	0	0	-2	2	1	-3	0	0	2	2	2	2	0	0	2	4	River	Specialist
+13	River	4	0	"HQ, movement mode"	0	-50	-50	0	-50	0	0	0	-2	3	2	-3	2	0	0	0	2	2	0	0	2	4	River	"HQ, movement mode"
+13	River	4	1	"HQ, Deployed"	0	-50	-50	0	-50	0	0	0	-2	4	3	-2	2	0	2	2	2	2	0	0	2	4	River	"HQ, Deployed"
+13	River	5	0	"Cavalry, Mounted"	0	-50	-50	2	-50	0	0	0	-2	3	2	-2	2	0	0	0	2	2	0	0	2	4	River	"Cavalry, Mounted"
+13	River	5	1	"Cavalry, Dismounted"	0	-50	-50	4	-50	0	0	0	-2	4	3	-3	0	0	2	2	2	2	0	0	2	4	River	"Cavalry, Dismounted"
+13	River	6	0	Scout	0	-50	0	0	-50	0	0	0	-2	2	1	-2	2	0	2	2	2	2	0	0	2	4	River	Scout
+13	River	7	0	"Artillery, Limbered"	0	-50	-50	0	-50	0	0	0	-2	5	3	-3	2	0	0	0	2	2	0	0	2	4	River	"Artillery, Limbered"
+13	River	7	1	"Artillery, Unlimbered"	0	0	-50	0	-50	0	0	0	-2	0	0	-4	2	0	2	2	2	2	0	0	2	4	River	"Artillery, Unlimbered"
+13	River	8	0	"Horse Arty, Limbered"	0	-50	-50	0	-50	0	0	0	-2	4	3	-2	2	0	0	0	2	2	0	0	2	4	River	"Horse Arty, Limbered"
+13	River	8	1	"Horse Arty, Unlimbered"	0	0	-50	0	-50	0	0	0	-2	0	0	-3	2	0	2	2	2	2	0	0	2	4	River	"Horse Arty, Unlimbered"
+13	River	9	0	"Heavy Arty, Limbered"	0	0	0	0	0	0	0	0	-2	0	0	-4	2	0	0	0	2	2	0	0	2	4	River	"Heavy Arty, Limbered"
+13	River	9	1	"Heavy Arty, Unlimbered"	0	0	0	0	0	0	0	0	-2	0	0	-5	2	0	1	1	1	1	0	0	2	4	River	"Heavy Arty, Unlimbered"
+13	River	10	0	"Mortar, Limbered"	0	-50	-50	0	0	0	0	0	-2	6	4	-4	2	0	0	0	2	2	0	0	2	4	River	"Mortar, Limbered"
+13	River	10	1	"Mortar, Unlimbered"	0	0	-50	0	0	0	0	0	-2	0	0	-5	2	0	2	2	2	2	0	0	2	4	River	"Mortar, Unlimbered"
+13	River	11	0	Frigate	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	River	Naval Units
+13	River	12	0	Gunboat/Mortarboat	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	River	Naval Units
+ ID	Name	Class	Formation	Description	Contig?	Move	Form	Attack	Flee	Dig In?	Rest	Prepared	Natural	O-Move 	H-Move	Morale	O-Form	H-Form	O-digin	H-digin	O-Rest	H-Rest	O-Attack	H-Attack	O-Defend	H-Defend	Name	Description
+14	Wall	1	0	"Infantry, Column"	0	0	0	0	0	0	1	0	2	0	0	0	0	0	0	-1	-1	-1	0	0	-1	-2	Wall	"Infantry, Column"
+14	Wall	1	1	"Infantry, Line"	0	0	0	0	0	1	1	2	2	0	0	1	0	0	-1	-1	-1	-1	0	0	-1	-2	Wall	"Infantry, Line"
+14	Wall	2	0	"Engineer, Moving"	0	0	0	0	0	0	1	0	2	0	0	0	0	0	0	-1	-1	-1	0	0	-1	-2	Wall	"Engineer, Moving"
+14	Wall	2	1	"Engineer, Working"	0	0	0	0	0	1	1	2	2	0	0	1	0	0	-1	-1	-1	-1	0	0	-1	-2	Wall	"Engineer, Working"
+14	Wall	3	0	Specialist	0	0	0	0	0	1	1	2	2	0	0	1	0	0	-1	-1	-1	-1	0	0	-1	-2	Wall	Specialist
+14	Wall	4	0	"HQ, movement mode"	0	0	0	0	0	0	1	0	2	0	0	0	0	0	0	-1	-1	-1	0	0	-1	-2	Wall	"HQ, movement mode"
+14	Wall	4	1	"HQ, Deployed"	0	0	0	0	0	1	1	2	2	0	0	1	0	0	-1	-1	-1	-1	0	0	-1	-2	Wall	"HQ, Deployed"
+14	Wall	5	0	"Cavalry, Mounted"	0	0	0	0	0	0	1	0	2	0	0	0	0	0	0	-1	-1	-1	1	2	-1	-2	Wall	"Cavalry, Mounted"
+14	Wall	5	1	"Cavalry, Dismounted"	0	0	0	0	0	1	1	2	2	0	0	1	0	0	-1	-1	-1	-1	0	0	-1	-2	Wall	"Cavalry, Dismounted"
+14	Wall	6	0	Scout	0	0	0	0	0	1	1	2	2	0	0	1	0	0	-1	-1	-1	-1	0	0	-1	-2	Wall	Scout
+14	Wall	7	0	"Artillery, Limbered"	0	0	1	0	0	0	1	0	2	0	0	0	0	0	0	-1	-1	-1	0	0	-1	-2	Wall	"Artillery, Limbered"
+14	Wall	7	1	"Artillery, Unlimbered"	0	0	1	0	0	1	1	2	2	0	0	1	0	0	-1	-1	-1	-1	0	0	-1	-2	Wall	"Artillery, Unlimbered"
+14	Wall	8	0	"Horse Arty, Limbered"	0	0	0	0	0	0	1	0	2	0	0	0	0	0	0	-1	-1	-1	0	0	-1	-2	Wall	"Horse Arty, Limbered"
+14	Wall	8	1	"Horse Arty, Unlimbered"	0	0	0	0	0	1	1	2	2	0	0	1	0	0	-1	-1	-1	-1	0	0	-1	-2	Wall	"Horse Arty, Unlimbered"
+14	Wall	9	0	"Heavy Arty, Limbered"	0	0	0	0	0	0	1	0	2	0	0	0	0	0	0	-1	-1	-1	0	0	-1	-2	Wall	"Heavy Arty, Limbered"
+14	Wall	9	1	"Heavy Arty, Unlimbered"	0	0	0	0	0	1	1	2	2	0	0	1	0	0	-1	-1	-1	-1	0	0	-1	-2	Wall	"Heavy Arty, Unlimbered"
+14	Wall	10	0	"Mortar, Limbered"	0	0	0	0	0	0	1	0	2	0	0	0	0	0	0	-1	-1	-1	0	0	-1	-2	Wall	"Mortar, Limbered"
+14	Wall	10	1	"Mortar, Unlimbered"	0	0	0	0	0	1	1	2	2	0	0	1	0	0	-1	-1	-1	-1	0	0	-1	-2	Wall	"Mortar, Unlimbered"
+14	Wall	11	0	Frigate	0	0	0	0	0	0	1	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	Wall	Naval Units
+14	Wall	12	0	Gunboat/Mortarboat	0	0	0	0	0	0	1	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	Wall	Naval Units
+ ID	Name	Class	Formation	Description	Contig?	Move	Form	Attack	Flee	Dig In?	Rest	Prepared	Natural	O-Move 	H-Move	Morale	O-Form	H-Form	O-digin	H-digin	O-Rest	H-Rest	O-Attack	H-Attack	O-Defend	H-Defend	Name	Description
+15	Abatis	1	0	"Infantry, Column"	888	2	1	0	1	0	1	0	1	2	0	0	1	0	0	0	0	0	0	0	-1	0	Abatis	"Infantry, Column"
+15	Abatis	1	1	"Infantry, Line"	0	3	1	2	1	1	1	3	1	1	0	1	1	0	0	0	0	0	0	1	-1	0	Abatis	"Infantry, Line"
+15	Abatis	2	0	"Engineer, Moving"	888	2	0	0	1	0	1	0	1	2	0	0	1	0	0	0	0	0	0	0	-1	0	Abatis	"Engineer, Moving"
+15	Abatis	2	1	"Engineer, Working"	0	0	0	0	1	1	1	3	1	1	0	1	1	0	0	0	0	0	0	1	-1	0	Abatis	"Engineer, Working"
+15	Abatis	3	0	Specialist	888	1	0	0	1	1	1	3	1	1	0	1	0	0	0	0	0	0	0	0	-1	0	Abatis	Specialist
+15	Abatis	4	0	"HQ, movement mode"	888	2	1	0	1	0	1	0	1	2	0	0	1	0	0	0	0	0	0	0	-1	0	Abatis	"HQ, movement mode"
+15	Abatis	4	1	"HQ, Deployed"	0	0	1	0	1	1	1	3	1	1	0	1	1	0	0	0	0	0	0	1	-1	0	Abatis	"HQ, Deployed"
+15	Abatis	5	0	"Cavalry, Mounted"	888	2	1	4	1	0	1	0	1	3	0	0	1	0	0	0	0	0	1	2	-1	0	Abatis	"Cavalry, Mounted"
+15	Abatis	5	1	"Cavalry, Dismounted"	0	3	1	3	1	1	1	3	1	1	0	1	0	0	0	0	0	0	0	1	-1	0	Abatis	"Cavalry, Dismounted"
+15	Abatis	6	0	Scout	888	2	0	0	1	1	1	3	1	1	0	1	1	0	0	0	0	0	0	1	-1	0	Abatis	Scout
+15	Abatis	7	0	"Artillery, Limbered"	888	3	2	0	1	0	1	0	1	2	0	0	1	0	0	0	0	0	0	0	-1	0	Abatis	"Artillery, Limbered"
+15	Abatis	7	1	"Artillery, Unlimbered"	0	0	2	0	1	1	1	3	1	0	0	1	1	0	0	0	0	0	0	0	-1	0	Abatis	"Artillery, Unlimbered"
+15	Abatis	8	0	"Horse Arty, Limbered"	888	2	1	0	1	0	1	0	1	2	0	0	1	0	0	0	0	0	0	0	-1	0	Abatis	"Horse Arty, Limbered"
+15	Abatis	8	1	"Horse Arty, Unlimbered"	0	0	1	0	1	1	1	3	1	0	0	1	1	0	0	0	0	0	0	0	-1	0	Abatis	"Horse Arty, Unlimbered"
+15	Abatis	9	0	"Heavy Arty, Limbered"	0	0	0	0	0	0	1	0	1	0	0	0	1	0	0	0	0	0	0	0	-1	0	Abatis	"Heavy Arty, Limbered"
+15	Abatis	9	1	"Heavy Arty, Unlimbered"	0	0	0	0	0	1	1	3	1	0	0	1	1	0	0	0	0	0	0	0	-1	0	Abatis	"Heavy Arty, Unlimbered"
+15	Abatis	10	0	"Mortar, Limbered"	888	1	0	0	0	0	1	0	1	2	0	0	1	0	0	0	0	0	0	0	-1	0	Abatis	"Mortar, Limbered"
+15	Abatis	10	1	"Mortar, Unlimbered"	0	0	0	0	0	1	1	3	1	0	0	1	1	0	0	0	0	0	0	0	-1	0	Abatis	"Mortar, Unlimbered"
+15	Abatis	11	0	Frigate	0	0	0	0	0	0	1	0	1	0	0	0	0	0	0	0	0	0	0	0	0	0	Abatis	Naval Units
+15	Abatis	12	0	Gunboat/Mortarboat	0	0	0	0	0	0	1	0	1	0	0	0	0	0	0	0	0	0	0	0	0	0	Abatis	Naval Units
+ ID	Name	Class	Formation	Description	Contig?	Move	Form	Attack	Flee	Dig In?	Rest	Prepared	Natural	O-Move 	H-Move	Morale	O-Form	H-Form	O-digin	H-digin	O-Rest	H-Rest	O-Attack	H-Attack	O-Defend	H-Defend	Name	Description
+16	Fort	1	0	"Infantry, Column"	0	0	0	0	0	0	1	0	4	0	0	2	-1	0	0	-2	-2	-2	0	0	-2	-4	Fort	"Infantry, Column"
+16	Fort	1	1	"Infantry, Line"	0	1	0	2	0	1	1	5	4	0	0	4	-1	0	-2	-2	-2	-2	0	2	-1	-2	Fort	"Infantry, Line"
+16	Fort	2	0	"Engineer, Moving"	0	0	0	0	0	0	1	0	4	0	0	2	-1	0	0	-2	-2	-2	0	0	-2	-4	Fort	"Engineer, Moving"
+16	Fort	2	1	"Engineer, Working"	0	0	0	0	0	1	1	5	4	0	0	4	-1	0	-2	-2	-2	-2	0	2	-1	-2	Fort	"Engineer, Working"
+16	Fort	3	0	Specialist	0	0	0	0	0	1	1	5	4	0	0	3	0	0	-2	-2	-2	-2	0	2	-2	-4	Fort	Specialist
+16	Fort	4	0	"HQ, movement mode"	0	0	-2	0	0	0	1	0	4	0	0	3	-1	0	0	-2	-2	-2	0	0	-2	-4	Fort	"HQ, movement mode"
+16	Fort	4	1	"HQ, Deployed"	0	0	-2	0	0	1	1	5	4	0	0	5	-1	0	-2	-2	-2	-2	0	2	-2	-4	Fort	"HQ, Deployed"
+16	Fort	5	0	"Cavalry, Mounted"	0	0	0	8	0	0	1	0	4	2	0	1	-1	0	0	-2	-2	-2	2	4	-1	-2	Fort	"Cavalry, Mounted"
+16	Fort	5	1	"Cavalry, Dismounted"	0	1	0	3	0	1	1	5	4	0	0	4	0	0	-2	-2	-2	-2	0	2	-1	-2	Fort	"Cavalry, Dismounted"
+16	Fort	6	0	Scout	0	0	0	0	0	1	1	5	4	1	0	1	-1	0	-2	-2	-2	-2	0	5	-1	-2	Fort	Scout
+16	Fort	7	0	"Artillery, Limbered"	0	-1	2	0	-2	0	1	0	4	0	0	2	-1	0	0	-2	-2	-2	0	0	-2	-4	Fort	"Artillery, Limbered"
+16	Fort	7	1	"Artillery, Unlimbered"	0	0	2	0	-2	1	1	5	4	0	0	4	-1	0	-2	-2	-2	-2	0	0	-1	-2	Fort	"Artillery, Unlimbered"
+16	Fort	8	0	"Horse Arty, Limbered"	0	-1	1	0	-1	0	1	0	4	0	0	1	-1	0	0	-2	-2	-2	0	0	-2	-4	Fort	"Horse Arty, Limbered"
+16	Fort	8	1	"Horse Arty, Unlimbered"	0	0	1	0	-1	1	1	5	4	0	0	2	-1	0	-2	-2	-2	-2	0	0	-1	-2	Fort	"Horse Arty, Unlimbered"
+16	Fort	9	0	"Heavy Arty, Limbered"	0	0	0	0	0	0	1	0	4	0	0	2	-1	0	0	-2	-2	-2	0	0	-2	-4	Fort	"Heavy Arty, Limbered"
+16	Fort	9	1	"Heavy Arty, Unlimbered"	0	0	0	0	0	1	1	5	4	0	0	5	-1	0	-2	-2	-2	-2	0	0	-1	-2	Fort	"Heavy Arty, Unlimbered"
+16	Fort	10	0	"Mortar, Limbered"	0	-1	0	0	0	0	1	0	4	0	0	2	-1	0	0	-2	-2	-2	0	0	-2	-4	Fort	"Mortar, Limbered"
+16	Fort	10	1	"Mortar, Unlimbered"	0	0	0	0	0	1	1	5	4	0	0	5	-1	0	-2	-2	-2	-2	0	0	-1	-2	Fort	"Mortar, Unlimbered"
+16	Fort	11	0	Frigate	0	0	0	0	0	0	1	0	4	0	0	0	0	0	0	0	0	0	0	0	0	0	Fort	Naval Units
+16	Fort	12	0	Gunboat/Mortarboat	0	0	0	0	0	0	1	0	4	0	0	0	0	0	0	0	0	0	0	0	0	0	Fort	Naval Units
+ ID	Name	Class	Formation	Description	Contig?	Move	Form	Attack	Flee	Dig In?	Rest	Prepared	Natural	O-Move 	H-Move	Morale	O-Form	H-Form	O-digin	H-digin	O-Rest	H-Rest	O-Attack	H-Attack	O-Defend	H-Defend	Name	Description
+17	Ruined Fort	1	0	"Infantry, Column"	0	0	0	0	0	0	1	0	2	1	0	1	0	0	0	-1	-1	-1	0	0	-1	-2	Ruined Fort	"Infantry, Column"
+17	Ruined Fort	1	1	"Infantry, Line"	0	1	0	0	0	1	1	3	2	1	0	2	0	0	-1	-1	-1	-1	0	1	-1	-2	Ruined Fort	"Infantry, Line"
+17	Ruined Fort	2	0	"Engineer, Moving"	0	0	0	0	0	0	1	0	2	1	0	1	0	0	0	-1	-1	-1	0	0	-1	-2	Ruined Fort	"Engineer, Moving"
+17	Ruined Fort	2	1	"Engineer, Working"	0	0	0	0	0	0	1	3	2	1	0	2	0	0	-1	-1	-1	-1	0	1	-1	-2	Ruined Fort	"Engineer, Working"
+17	Ruined Fort	3	0	Specialist	0	0	0	0	0	1	1	3	2	1	0	1	0	0	-1	-1	-1	-1	0	1	-1	-2	Ruined Fort	Specialist
+17	Ruined Fort	4	0	"HQ, movement mode"	0	0	-1	0	0	0	1	0	2	1	0	1	0	0	0	-1	-1	-1	0	0	-1	-2	Ruined Fort	"HQ, movement mode"
+17	Ruined Fort	4	1	"HQ, Deployed"	0	0	-1	0	0	1	1	3	2	1	0	2	0	0	-1	-1	-1	-1	0	1	-1	-2	Ruined Fort	"HQ, Deployed"
+17	Ruined Fort	5	0	"Cavalry, Mounted"	0	0	0	5	0	0	1	0	2	3	1	0	0	0	0	-1	-1	-1	1	2	-1	-2	Ruined Fort	"Cavalry, Mounted"
+17	Ruined Fort	5	1	"Cavalry, Dismounted"	0	1	0	0	0	1	1	3	2	1	0	2	0	0	-1	-1	-1	-1	0	1	-1	-2	Ruined Fort	"Cavalry, Dismounted"
+17	Ruined Fort	6	0	Scout	0	0	0	0	0	1	1	3	2	2	1	1	0	0	-1	-1	-1	-1	0	3	-1	-2	Ruined Fort	Scout
+17	Ruined Fort	7	0	"Artillery, Limbered"	0	0	2	0	-1	0	1	0	2	1	0	1	0	0	0	-1	-1	-1	0	0	-1	-2	Ruined Fort	"Artillery, Limbered"
+17	Ruined Fort	7	1	"Artillery, Unlimbered"	0	0	2	0	-1	1	1	3	2	0	0	3	0	0	-1	-1	-1	-1	0	0	-1	-2	Ruined Fort	"Artillery, Unlimbered"
+17	Ruined Fort	8	0	"Horse Arty, Limbered"	0	0	1	0	0	0	1	0	2	1	0	0	0	0	0	-1	-1	-1	0	0	-1	-2	Ruined Fort	"Horse Arty, Limbered"
+17	Ruined Fort	8	1	"Horse Arty, Unlimbered"	0	0	1	0	0	1	1	3	2	0	0	1	0	0	-1	-1	-1	-1	0	0	-1	-2	Ruined Fort	"Horse Arty, Unlimbered"
+17	Ruined Fort	9	0	"Heavy Arty, Limbered"	0	0	0	0	0	0	1	0	2	0	0	2	0	0	0	-1	-1	-1	0	0	-1	-2	Ruined Fort	"Heavy Arty, Limbered"
+17	Ruined Fort	9	1	"Heavy Arty, Unlimbered"	0	0	0	0	0	1	1	3	2	0	0	4	0	0	-1	-1	-1	-1	0	0	-1	-2	Ruined Fort	"Heavy Arty, Unlimbered"
+17	Ruined Fort	10	0	"Mortar, Limbered"	0	0	0	0	0	0	1	0	2	1	0	1	0	0	0	-1	-1	-1	0	0	-1	-2	Ruined Fort	"Mortar, Limbered"
+17	Ruined Fort	10	1	"Mortar, Unlimbered"	0	0	0	0	0	1	1	3	2	0	0	4	0	0	-1	-1	-1	-1	0	0	-1	-2	Ruined Fort	"Mortar, Unlimbered"
+17	Ruined Fort	11	0	Frigate	0	0	0	0	0	0	1	0	2	0	0	0	0	0	0	0	0	0	0	0	0	0	Ruined Fort	Naval Units
+17	Ruined Fort	12	0	Gunboat/Mortarboat	0	0	0	0	0	0	1	0	2	0	0	0	0	0	0	0	0	0	0	0	0	0	Ruined Fort	Naval Units
+ ID	Name	Class	Formation	Description	Contig?	Move	Form	Attack	Flee	Dig In?	Rest	Prepared	Natural	O-Move 	H-Move	Morale	O-Form	H-Form	O-digin	H-digin	O-Rest	H-Rest	O-Attack	H-Attack	O-Defend	H-Defend	Name	Description
+18	Coast	1	0	"Infantry, Column"	0	0	0	0	0	0	1	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	Coast	"Infantry, Column"
+18	Coast	1	1	"Infantry, Line"	0	0	0	0	0	1	1	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	Coast	"Infantry, Line"
+18	Coast	2	0	"Engineer, Moving"	0	0	0	0	0	0	1	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	Coast	"Engineer, Moving"
+18	Coast	2	1	"Engineer, Working"	0	0	0	0	0	0	1	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	Coast	"Engineer, Working"
+18	Coast	3	0	Specialist	0	0	0	0	0	1	1	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	Coast	Specialist
+18	Coast	4	0	"HQ, movement mode"	0	0	0	0	0	0	1	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	Coast	"HQ, movement mode"
+18	Coast	4	1	"HQ, Deployed"	0	0	0	0	0	1	1	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	Coast	"HQ, Deployed"
+18	Coast	5	0	"Cavalry, Mounted"	0	0	0	0	0	0	1	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	Coast	"Cavalry, Mounted"
+18	Coast	5	1	"Cavalry, Dismounted"	0	0	0	0	0	1	1	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	Coast	"Cavalry, Dismounted"
+18	Coast	6	0	Scout	0	0	0	0	0	1	1	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	Coast	Scout
+18	Coast	7	0	"Artillery, Limbered"	0	0	0	0	0	0	1	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	Coast	"Artillery, Limbered"
+18	Coast	7	1	"Artillery, Unlimbered"	0	0	0	0	0	1	1	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	Coast	"Artillery, Unlimbered"
+18	Coast	8	0	"Horse Arty, Limbered"	0	0	0	0	0	0	1	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	Coast	"Horse Arty, Limbered"
+18	Coast	8	1	"Horse Arty, Unlimbered"	0	0	0	0	0	1	1	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	Coast	"Horse Arty, Unlimbered"
+18	Coast	9	0	"Heavy Arty, Limbered"	0	0	0	0	0	0	1	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	Coast	"Heavy Arty, Limbered"
+18	Coast	9	1	"Heavy Arty, Unlimbered"	0	0	0	0	0	1	1	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	Coast	"Heavy Arty, Unlimbered"
+18	Coast	10	0	"Mortar, Limbered"	0	0	0	0	0	0	1	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	Coast	"Mortar, Limbered"
+18	Coast	10	1	"Mortar, Unlimbered"	0	0	0	0	0	1	1	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	Coast	"Mortar, Unlimbered"
+18	Coast	11	0	Frigate	0	0	0	0	0	0	1	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	Coast	Naval Units
+18	Coast	12	0	Gunboat/Mortarboat	0	2	0	0	2	0	1	0	-2	1	0	0	0	0	0	0	0	0	0	0	0	0	Coast	Naval Units
+ ID	Name	Class	Formation	Description	Contig?	Move	Form	Attack	Flee	Dig In?	Rest	Prepared	Natural	O-Move 	H-Move	Morale	O-Form	H-Form	O-digin	H-digin	O-Rest	H-Rest	O-Attack	H-Attack	O-Defend	H-Defend	Name	Description
+19	Rocky Knoll	1	0	"Infantry, Column"	0	5	3	0	3	0	1	0	4	2	2	1	2	1	0	1	1	1	0	0	-1	-3	Rocky Knoll	"Infantry, Column"
+19	Rocky Knoll	1	1	"Infantry, Line"	0	5	3	6	3	1	1	4	4	3	2	3	2	1	1	1	1	1	1	2	-1	-3	Rocky Knoll	"Infantry, Line"
+19	Rocky Knoll	2	0	"Engineer, Moving"	0	5	2	0	3	0	1	0	4	2	2	1	2	1	0	1	1	1	0	0	-1	-3	Rocky Knoll	"Engineer, Moving"
+19	Rocky Knoll	2	1	"Engineer, Working"	0	0	2	0	3	0	1	4	4	3	2	2	2	1	1	1	1	1	1	2	-1	-3	Rocky Knoll	"Engineer, Working"
+19	Rocky Knoll	3	0	Specialist	0	5	0	0	3	1	1	4	4	3	2	2	0	0	1	1	1	1	0	0	-1	-3	Rocky Knoll	Specialist
+19	Rocky Knoll	4	0	"HQ, movement mode"	0	5	3	0	3	0	1	0	4	2	2	1	2	1	0	1	1	1	0	0	-1	-3	Rocky Knoll	"HQ, movement mode"
+19	Rocky Knoll	4	1	"HQ, Deployed"	0	0	3	0	3	1	1	4	4	3	2	2	2	1	1	1	1	1	1	2	-1	-3	Rocky Knoll	"HQ, Deployed"
+19	Rocky Knoll	5	0	"Cavalry, Mounted"	0	5	3	8	3	0	1	0	4	2	3	0	2	1	0	1	1	1	3	6	-1	-3	Rocky Knoll	"Cavalry, Mounted"
+19	Rocky Knoll	5	1	"Cavalry, Dismounted"	0	7	3	8	3	1	1	4	4	3	2	3	0	0	1	1	1	1	1	2	-1	-3	Rocky Knoll	"Cavalry, Dismounted"
+19	Rocky Knoll	6	0	Scout	0	6	0	0	3	1	1	4	4	2	2	2	2	1	1	1	1	1	1	2	-1	-3	Rocky Knoll	Scout
+19	Rocky Knoll	7	0	"Artillery, Limbered"	0	6	6	0	3	0	1	0	4	2	2	0	2	1	0	1	1	1	0	0	-1	-3	Rocky Knoll	"Artillery, Limbered"
+19	Rocky Knoll	7	1	"Artillery, Unlimbered"	0	0	6	0	3	1	1	4	4	0	0	3	2	1	1	1	1	1	0	0	-1	-3	Rocky Knoll	"Artillery, Unlimbered"
+19	Rocky Knoll	8	0	"Horse Arty, Limbered"	0	3	5	0	2	0	1	0	4	1	1	1	2	1	0	1	1	1	0	0	-1	-3	Rocky Knoll	"Horse Arty, Limbered"
+19	Rocky Knoll	8	1	"Horse Arty, Unlimbered"	0	0	5	0	2	1	1	4	4	0	0	3	2	1	1	1	1	1	0	0	-1	-3	Rocky Knoll	"Horse Arty, Unlimbered"
+19	Rocky Knoll	9	0	"Heavy Arty, Limbered"	0	0	0	0	0	0	1	0	4	0	0	0	2	1	0	1	1	1	0	0	-1	-3	Rocky Knoll	"Heavy Arty, Limbered"
+19	Rocky Knoll	9	1	"Heavy Arty, Unlimbered"	0	0	0	0	0	1	1	4	4	0	0	3	2	1	1	1	1	1	0	0	-1	-3	Rocky Knoll	"Heavy Arty, Unlimbered"
+19	Rocky Knoll	10	0	"Mortar, Limbered"	0	-50	-50	0	0	0	1	0	4	3	4	0	2	1	0	1	1	1	0	0	-1	-3	Rocky Knoll	"Mortar, Limbered"
+19	Rocky Knoll	10	1	"Mortar, Unlimbered"	0	0	0	0	0	1	1	4	4	0	0	1	2	1	1	1	1	1	0	0	-1	-3	Rocky Knoll	"Mortar, Unlimbered"
+19	Rocky Knoll	11	0	Frigate	0	0	0	0	0	0	1	0	0	0	0	0	0	0	0	1	1	1	0	0	0	0	Rocky Knoll	Naval Units
+19	Rocky Knoll	12	0	Gunboat/Mortarboat	0	0	0	0	0	0	1	0	0	0	0	0	0	0	0	1	1	1	0	0	0	0	Rocky Knoll	Naval Units
+ ID	Name	Class	Formation	Description	Contig?	Move	Form	Attack	Flee	Dig In?	Rest	Prepared	Natural	O-Move 	H-Move	Morale	O-Form	H-Form	O-digin	H-digin	O-Rest	H-Rest	O-Attack	H-Attack	O-Defend	H-Defend	Name	Description
+20	Pontoon 	1	0	"Infantry, Column"	0	52	-50	0	54	0	0	0	0	-1	-1	0	1	0	0	0	0	0	0	0	0	0	Pontoon 	"Infantry, Column"
+20	Pontoon 	1	1	"Infantry, Line"	0	55	-50	-3	54	0	0	0	0	-1	-1	0	1	0	0	0	0	0	0	0	0	0	Pontoon 	"Infantry, Line"
+20	Pontoon 	2	0	"Engineer, Moving"	0	-3	0	0	-1	0	0	0	0	-1	-1	0	1	0	0	0	0	0	0	0	0	0	Pontoon 	"Engineer, Moving"
+20	Pontoon 	2	1	"Engineer, Working"	0	0	0	0	-1	1	0	0	0	-1	-1	0	1	0	0	0	0	0	0	0	0	0	Pontoon 	"Engineer, Working"
+20	Pontoon 	3	0	Specialist	0	51	0	0	54	0	0	0	0	-1	-1	0	0	0	0	0	0	0	0	0	0	0	Pontoon 	Specialist
+20	Pontoon 	4	0	"HQ, movement mode"	0	52	-50	0	54	0	0	0	0	-1	-1	0	1	0	0	0	0	0	0	0	0	0	Pontoon 	"HQ, movement mode"
+20	Pontoon 	4	1	"HQ, Deployed"	0	0	-50	0	54	0	0	0	0	-1	-1	0	1	0	0	0	0	0	0	0	0	0	Pontoon 	"HQ, Deployed"
+20	Pontoon 	5	0	"Cavalry, Mounted"	0	52	-50	-2	54	0	0	0	0	-1	-1	0	1	0	0	0	0	0	0	0	0	0	Pontoon 	"Cavalry, Mounted"
+20	Pontoon 	5	1	"Cavalry, Dismounted"	0	58	-50	-4	54	0	0	0	0	-1	-1	0	0	0	0	0	0	0	0	0	0	0	Pontoon 	"Cavalry, Dismounted"
+20	Pontoon 	6	0	Scout	0	51	0	0	54	0	0	0	0	-1	-1	0	1	0	0	0	0	0	0	0	0	0	Pontoon 	Scout
+20	Pontoon 	7	0	"Artillery, Limbered"	0	52	-50	0	54	0	0	0	0	-2	-2	0	1	0	0	0	0	0	0	0	0	0	Pontoon 	"Artillery, Limbered"
+20	Pontoon 	7	1	"Artillery, Unlimbered"	0	0	-50	0	54	0	0	0	0	0	0	0	1	0	0	0	0	0	0	0	0	0	Pontoon 	"Artillery, Unlimbered"
+20	Pontoon 	8	0	"Horse Arty, Limbered"	0	51	-50	0	54	0	0	0	0	-2	-2	0	1	0	0	0	0	0	0	0	0	0	Pontoon 	"Horse Arty, Limbered"
+20	Pontoon 	8	1	"Horse Arty, Unlimbered"	0	0	-50	0	54	0	0	0	0	0	0	0	1	0	0	0	0	0	0	0	0	0	Pontoon 	"Horse Arty, Unlimbered"
+20	Pontoon 	9	0	"Heavy Arty, Limbered"	0	0	0	0	0	0	0	0	0	0	0	0	1	0	0	0	0	0	0	0	0	0	Pontoon 	"Heavy Arty, Limbered"
+20	Pontoon 	9	1	"Heavy Arty, Unlimbered"	0	0	0	0	0	0	0	0	0	0	0	0	1	0	0	0	0	0	0	0	0	0	Pontoon 	"Heavy Arty, Unlimbered"
+20	Pontoon 	10	0	"Mortar, Limbered"	0	50	0	0	0	0	0	0	0	-3	-3	0	1	0	0	0	0	0	0	0	0	0	Pontoon 	"Mortar, Limbered"
+20	Pontoon 	10	1	"Mortar, Unlimbered"	0	0	0	0	0	0	0	0	0	0	0	0	1	0	0	0	0	0	0	0	0	0	Pontoon 	"Mortar, Unlimbered"
+20	Pontoon 	11	0	Frigate	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	Pontoon 	Naval Units
+20	Pontoon 	12	0	Gunboat/Mortarboat	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	Pontoon 	Naval Units
+ ID	Name	Class	Formation	Description	Contig?	Move	Form	Attack	Flee	Dig In?	Rest	Prepared	Natural	O-Move 	H-Move	Morale	O-Form	H-Form	O-digin	H-digin	O-Rest	H-Rest	O-Attack	H-Attack	O-Defend	H-Defend	Name	Description
+21	Road Bridge	1	0	"Infantry, Column"	2	3	-50	0	3	0	1	0	-3	1	0	-2	3	1	0	0	-7	-7	0	0	8	15	Road Bridge	"Infantry, Column"
+21	Road Bridge	1	1	"Infantry, Line"	0	6	-50	9	3	0	1	0	-2	5	2	-1	2	0	-4	-4	-6	-6	1	2	4	8	Road Bridge	"Infantry, Line"
+21	Road Bridge	2	0	"Engineer, Moving"	2	3	3	0	3	0	1	0	-3	1	0	-2	6	3	0	0	-9	-9	0	0	9	18	Road Bridge	"Engineer, Moving"
+21	Road Bridge	2	1	"Engineer, Working"	0	0	4	0	3	0	1	0	-2	3	1	-1	4	2	-6	-6	-8	-8	2	4	5	10	Road Bridge	"Engineer, Working"
+21	Road Bridge	3	0	Specialist	2	3	0	8	3	0	1	0	-2	1	0	-2	0	0	-9	-9	-11	-11	1	1	8	15	Road Bridge	Specialist
+21	Road Bridge	4	0	"HQ, movement mode"	2	3	-50	0	3	0	1	0	-4	1	0	-2	8	4	0	0	-9	-9	0	0	8	15	Road Bridge	"HQ, movement mode"
+21	Road Bridge	4	1	"HQ, Deployed"	0	0	-50	0	3	0	1	0	-2	3	2	-1	6	3	-6	-6	-8	-8	2	5	8	13	Road Bridge	"HQ, Deployed"
+21	Road Bridge	5	0	"Cavalry, Mounted"	2	3	-50	12	3	0	1	0	-6	1	0	-2	2	0	0	0	-5	-5	4	8	5	9	Road Bridge	"Cavalry, Mounted"
+21	Road Bridge	5	1	"Cavalry, Dismounted"	0	8	-50	13	3	0	1	0	-2	5	2	-1	1	0	-3	-3	-7	-7	2	4	4	8	Road Bridge	"Cavalry, Dismounted"
+21	Road Bridge	6	0	Scout	2	3	0	0	3	0	1	0	-4	1	0	-2	0	0	-5	-5	-8	-8	6	12	6	11	Road Bridge	Scout
+21	Road Bridge	7	0	"Artillery, Limbered"	2	3	-50	0	3	0	1	0	-3	1	0	-3	2	0	0	0	-9	-9	0	0	8	15	Road Bridge	"Artillery, Limbered"
+21	Road Bridge	7	1	"Artillery, Unlimbered"	0	0	12	12	3	0	1	0	-2	0	0	-2	3	1	-3	-3	-7	-7	3	6	4	7	Road Bridge	"Artillery, Unlimbered"
+21	Road Bridge	8	0	"Horse Arty, Limbered"	2	3	-50	0	3	0	1	0	-3	1	0	-2	1	0	0	0	-11	-11	0	0	6	11	Road Bridge	"Horse Arty, Limbered"
+21	Road Bridge	8	1	"Horse Arty, Unlimbered"	0	0	6	7	3	0	1	0	-2	0	0	-1	1	0	-4	-4	-9	-9	2	4	5	9	Road Bridge	"Horse Arty, Unlimbered"
+21	Road Bridge	9	0	"Heavy Arty, Limbered"	0	99	6	0	0	0	1	0	-3	0	0	-3	15	8	0	0	-4	-4	0	0	9	18	Road Bridge	"Heavy Arty, Limbered"
+21	Road Bridge	9	1	"Heavy Arty, Unlimbered"	0	0	0	6	0	0	1	0	-2	0	0	-2	12	6	-1	-1	-3	-3	3	6	4	8	Road Bridge	"Heavy Arty, Unlimbered"
+21	Road Bridge	10	0	"Mortar, Limbered"	2	4	-50	0	0	0	1	0	-4	1	0	-4	10	5	0	0	-7	-7	0	0	9	18	Road Bridge	"Mortar, Limbered"
+21	Road Bridge	10	1	"Mortar, Unlimbered"	0	0	6	6	0	0	1	0	-3	0	0	-3	9	4	-2	-2	-5	-5	3	6	7	13	Road Bridge	"Mortar, Unlimbered"
+21	Road Bridge	11	0	Frigate	0	0	0	8	0	0	1	0	0	0	0	0	0	0	0	0	0	0	3	6	0	0	Road Bridge	Naval Units
+21	Road Bridge	12	0	Gunboat/Mortarboat	0	0	0	8	0	0	1	0	0	0	0	0	0	0	0	0	0	0	2	4	0	0	Road Bridge	Naval Units
+ ID	Name	Class	Formation	Description	Contig?	Move	Form	Attack	Flee	Dig In?	Rest	Prepared	Natural	O-Move 	H-Move	Morale	O-Form	H-Form	O-digin	H-digin	O-Rest	H-Rest	O-Attack	H-Attack	O-Defend	H-Defend	Name	Description
+22	Maj Rd Bridge	1	0	"Infantry, Column"	2	3	-50	0	2	0	1	0	-3	1	0	-1	2	0	0	0	-8	-8	0	0	8	14	Maj Rd Bridge	"Infantry, Column"
+22	Maj Rd Bridge	1	1	"Infantry, Line"	0	5	-50	7	2	0	1	0	-2	3	1	0	1	0	-5	-5	-7	-7	1	2	4	7	Maj Rd Bridge	"Infantry, Line"
+22	Maj Rd Bridge	2	0	"Engineer, Moving"	2	3	3	0	2	0	1	0	-3	1	0	-1	5	2	0	0	-10	-10	0	0	9	17	Maj Rd Bridge	"Engineer, Moving"
+22	Maj Rd Bridge	2	1	"Engineer, Working"	0	0	4	0	2	0	1	0	-2	2	1	0	3	1	-7	-7	-9	-9	2	4	5	9	Maj Rd Bridge	"Engineer, Working"
+22	Maj Rd Bridge	3	0	Specialist	2	3	0	8	2	0	1	0	-2	1	0	-1	0	0	-10	-10	-12	-12	1	1	8	14	Maj Rd Bridge	Specialist
+22	Maj Rd Bridge	4	0	"HQ, movement mode"	2	3	-50	0	2	0	1	0	-4	1	0	-1	7	3	0	0	-10	-10	0	0	8	14	Maj Rd Bridge	"HQ, movement mode"
+22	Maj Rd Bridge	4	1	"HQ, Deployed"	0	0	-50	0	2	0	1	0	-2	2	1	0	5	2	-7	-7	-9	-9	2	5	7	12	Maj Rd Bridge	"HQ, Deployed"
+22	Maj Rd Bridge	5	0	"Cavalry, Mounted"	2	3	-50	10	2	0	1	0	-6	1	0	-1	1	0	0	0	-6	-6	3	6	5	8	Maj Rd Bridge	"Cavalry, Mounted"
+22	Maj Rd Bridge	5	1	"Cavalry, Dismounted"	0	7	-50	10	2	0	1	0	-2	3	1	0	0	0	-4	-4	-8	-8	2	4	4	7	Maj Rd Bridge	"Cavalry, Dismounted"
+22	Maj Rd Bridge	6	0	Scout	2	3	0	0	2	0	1	0	-4	1	0	-1	0	0	-6	-6	-9	-9	6	12	6	10	Maj Rd Bridge	Scout
+22	Maj Rd Bridge	7	0	"Artillery, Limbered"	2	3	-50	0	2	0	1	0	-3	1	0	-2	1	0	0	0	-10	-10	0	0	8	14	Maj Rd Bridge	"Artillery, Limbered"
+22	Maj Rd Bridge	7	1	"Artillery, Unlimbered"	0	0	12	12	2	0	1	0	-2	0	0	-1	2	0	-4	-4	-8	-8	3	6	4	6	Maj Rd Bridge	"Artillery, Unlimbered"
+22	Maj Rd Bridge	8	0	"Horse Arty, Limbered"	2	3	-50	0	2	0	1	0	-3	1	0	-1	0	0	0	0	-12	-12	0	0	6	10	Maj Rd Bridge	"Horse Arty, Limbered"
+22	Maj Rd Bridge	8	1	"Horse Arty, Unlimbered"	0	0	6	7	2	0	1	0	-2	0	0	0	0	0	-5	-5	-10	-10	2	4	5	8	Maj Rd Bridge	"Horse Arty, Unlimbered"
+22	Maj Rd Bridge	9	0	"Heavy Arty, Limbered"	0	99	6	0	0	0	1	0	-3	0	0	-2	14	7	0	0	-5	-5	0	0	9	17	Maj Rd Bridge	"Heavy Arty, Limbered"
+22	Maj Rd Bridge	9	1	"Heavy Arty, Unlimbered"	0	0	0	6	0	0	1	0	-2	0	0	-1	11	5	-2	-2	-4	-4	3	6	4	7	Maj Rd Bridge	"Heavy Arty, Unlimbered"
+22	Maj Rd Bridge	10	0	"Mortar, Limbered"	2	3	-50	0	0	0	1	0	-4	1	0	-3	9	4	0	0	-8	-8	0	0	9	17	Maj Rd Bridge	"Mortar, Limbered"
+22	Maj Rd Bridge	10	1	"Mortar, Unlimbered"	0	0	6	6	0	0	1	0	-3	0	0	-2	8	3	-3	-3	-6	-6	3	6	7	12	Maj Rd Bridge	"Mortar, Unlimbered"
+22	Maj Rd Bridge	11	0	Frigate	0	0	0	8	0	0	1	0	0	0	0	0	0	0	0	0	0	0	3	6	0	0	Maj Rd Bridge	Naval Units
+22	Maj Rd Bridge	12	0	Gunboat/Mortarboat	0	0	0	8	0	0	1	0	0	0	0	0	0	0	0	0	0	0	2	4	0	0	Maj Rd Bridge	Naval Units
+ ID	Name	Class	Formation	Description	Contig?	Move	Form	Attack	Flee	Dig In?	Rest	Prepared	Natural	O-Move 	H-Move	Morale	O-Form	H-Form	O-digin	H-digin	O-Rest	H-Rest	O-Attack	H-Attack	O-Defend	H-Defend	Name	Description
+23	Rail Bridge	1	0	"Infantry, Column"	3	4	-50	0	4	0	1	0	-3	2	1	-2	3	1	0	0	-7	-7	0	0	8	15	Rail Bridge	"Infantry, Column"
+23	Rail Bridge	1	1	"Infantry, Line"	0	0	-50	10	4	0	1	0	-2	5	2	-1	2	0	-4	-4	-6	-6	1	2	4	8	Rail Bridge	"Infantry, Line"
+23	Rail Bridge	2	0	"Engineer, Moving"	3	4	3	0	4	0	1	0	-3	2	1	-2	6	3	0	0	-9	-9	0	0	9	18	Rail Bridge	"Engineer, Moving"
+23	Rail Bridge	2	1	"Engineer, Working"	0	0	4	0	4	0	1	0	-2	3	1	-1	4	2	-6	-6	-8	-8	2	4	5	10	Rail Bridge	"Engineer, Working"
+23	Rail Bridge	3	0	Specialist	3	4	0	8	4	0	1	0	-2	2	1	-2	0	0	-9	-9	-11	-11	1	1	8	15	Rail Bridge	Specialist
+23	Rail Bridge	4	0	"HQ, movement mode"	3	5	-50	0	4	0	1	0	-4	2	1	-2	8	4	0	0	-9	-9	0	0	8	15	Rail Bridge	"HQ, movement mode"
+23	Rail Bridge	4	1	"HQ, Deployed"	0	0	-50	0	4	0	1	0	-2	3	2	-1	6	3	-6	-6	-8	-8	2	5	7	13	Rail Bridge	"HQ, Deployed"
+23	Rail Bridge	5	0	"Cavalry, Mounted"	3	5	-50	14	4	0	1	0	-6	2	1	-2	2	0	0	0	-5	-5	4	8	5	9	Rail Bridge	"Cavalry, Mounted"
+23	Rail Bridge	5	1	"Cavalry, Dismounted"	0	0	-50	13	4	0	1	0	-2	5	2	-1	1	0	-3	-3	-7	-7	2	4	4	8	Rail Bridge	"Cavalry, Dismounted"
+23	Rail Bridge	6	0	Scout	3	4	0	0	4	0	1	0	-4	2	1	-2	0	0	-5	-5	-8	-8	6	12	6	11	Rail Bridge	Scout
+23	Rail Bridge	7	0	"Artillery, Limbered"	3	5	-50	0	4	0	1	0	-3	2	1	-3	2	0	0	0	-9	-9	0	0	8	15	Rail Bridge	"Artillery, Limbered"
+23	Rail Bridge	7	1	"Artillery, Unlimbered"	0	0	12	12	4	0	1	0	-2	0	0	-2	3	1	-3	-3	-7	-7	3	6	4	7	Rail Bridge	"Artillery, Unlimbered"
+23	Rail Bridge	8	0	"Horse Arty, Limbered"	3	4	-50	0	4	0	1	0	-3	2	1	-2	1	0	0	0	-11	-11	0	0	6	11	Rail Bridge	"Horse Arty, Limbered"
+23	Rail Bridge	8	1	"Horse Arty, Unlimbered"	0	0	6	7	4	0	1	0	-2	0	0	-1	1	0	-4	-4	-9	-9	2	4	5	9	Rail Bridge	"Horse Arty, Unlimbered"
+23	Rail Bridge	9	0	"Heavy Arty, Limbered"	0	99	6	0	0	0	1	0	-3	0	0	-3	15	8	0	0	-4	-4	0	0	9	18	Rail Bridge	"Heavy Arty, Limbered"
+23	Rail Bridge	9	1	"Heavy Arty, Unlimbered"	0	0	0	6	0	0	1	0	-2	0	0	-2	12	6	-1	-1	-3	-3	3	6	4	8	Rail Bridge	"Heavy Arty, Unlimbered"
+23	Rail Bridge	10	0	"Mortar, Limbered"	3	6	-50	0	0	0	1	0	-4	3	2	-4	10	5	0	0	-7	-7	0	0	9	18	Rail Bridge	"Mortar, Limbered"
+23	Rail Bridge	10	1	"Mortar, Unlimbered"	0	0	6	6	0	0	1	0	-3	0	0	-3	9	4	-2	-2	-5	-5	3	6	7	13	Rail Bridge	"Mortar, Unlimbered"
+23	Rail Bridge	11	0	Frigate	0	0	0	8	0	0	1	0	0	0	0	0	0	0	0	0	0	0	3	6	0	0	Rail Bridge	Naval Units
+23	Rail Bridge	12	0	Gunboat/Mortarboat	0	0	0	8	0	0	1	0	0	0	0	0	0	0	0	0	0	0	2	4	0	0	Rail Bridge	Naval Units
+ ID	Name	Class	Formation	Description	Contig?	Move	Form	Attack	Flee	Dig In?	Rest	Prepared	Natural	O-Move 	H-Move	Morale	O-Form	H-Form	O-digin	H-digin	O-Rest	H-Rest	O-Attack	H-Attack	O-Defend	H-Defend	Name	Description
+24	Un-Rail Gap	1	0	"Infantry, Column"	0	0	0	0	0	0	0	0	-3	3	2	-3	3	1	0	0	-7	-7	0	0	8	14	Un-Rail Gap	"Infantry, Column"
+24	Un-Rail Gap	1	1	"Infantry, Line"	0	0	0	13	0	0	0	0	-2	4	2	-2	2	0	-4	-4	-6	-6	1	2	4	7	Un-Rail Gap	"Infantry, Line"
+24	Un-Rail Gap	2	0	"Engineer, Moving"	0	0	3	0	0	0	0	0	-3	3	2	-3	6	3	0	0	-9	-9	0	0	9	17	Un-Rail Gap	"Engineer, Moving"
+24	Un-Rail Gap	2	1	"Engineer, Working"	0	0	4	0	0	1	0	0	-2	4	2	-2	4	2	-6	-6	-8	-8	2	4	5	9	Un-Rail Gap	"Engineer, Working"
+24	Un-Rail Gap	3	0	Specialist	0	0	0	8	0	0	0	0	-2	2	1	-3	0	0	-9	-9	-11	-11	1	1	8	14	Un-Rail Gap	Specialist
+24	Un-Rail Gap	4	0	"HQ, movement mode"	0	0	0	0	0	0	0	0	-4	3	2	-3	8	4	0	0	-9	-9	0	0	8	14	Un-Rail Gap	"HQ, movement mode"
+24	Un-Rail Gap	4	1	"HQ, Deployed"	0	0	0	0	0	0	0	0	-2	4	3	-2	6	3	-6	-6	-8	-8	2	5	7	12	Un-Rail Gap	"HQ, Deployed"
+24	Un-Rail Gap	5	0	"Cavalry, Mounted"	0	0	0	18	0	0	0	0	-6	3	2	-2	2	0	0	0	-5	-5	4	8	5	8	Un-Rail Gap	"Cavalry, Mounted"
+24	Un-Rail Gap	5	1	"Cavalry, Dismounted"	0	0	0	18	0	0	0	0	-2	4	3	-3	1	0	-3	-3	-7	-7	2	4	4	7	Un-Rail Gap	"Cavalry, Dismounted"
+24	Un-Rail Gap	6	0	Scout	0	0	0	0	0	0	0	0	-4	2	1	-2	0	0	-5	-5	-8	-8	6	12	6	10	Un-Rail Gap	Scout
+24	Un-Rail Gap	7	0	"Artillery, Limbered"	0	0	0	0	0	0	0	0	-3	5	3	-3	2	0	0	0	-9	-9	0	0	8	14	Un-Rail Gap	"Artillery, Limbered"
+24	Un-Rail Gap	7	1	"Artillery, Unlimbered"	0	0	0	12	0	0	0	0	-2	0	0	-4	3	1	-3	-3	-7	-7	3	6	4	6	Un-Rail Gap	"Artillery, Unlimbered"
+24	Un-Rail Gap	8	0	"Horse Arty, Limbered"	0	0	0	0	0	0	0	0	-3	4	3	-2	1	0	0	0	-11	-11	0	0	6	10	Un-Rail Gap	"Horse Arty, Limbered"
+24	Un-Rail Gap	8	1	"Horse Arty, Unlimbered"	0	0	0	7	0	0	0	0	-2	0	0	-3	1	0	-4	-4	-9	-9	2	4	5	8	Un-Rail Gap	"Horse Arty, Unlimbered"
+24	Un-Rail Gap	9	0	"Heavy Arty, Limbered"	0	0	0	0	0	0	0	0	-3	0	0	-4	15	8	0	0	-4	-4	0	0	9	17	Un-Rail Gap	"Heavy Arty, Limbered"
+24	Un-Rail Gap	9	1	"Heavy Arty, Unlimbered"	0	0	0	6	0	0	0	0	-2	0	0	-5	12	6	-1	-1	-3	-3	3	6	4	7	Un-Rail Gap	"Heavy Arty, Unlimbered"
+24	Un-Rail Gap	10	0	"Mortar, Limbered"	0	0	0	0	0	0	0	0	-4	6	4	-4	10	5	0	0	-7	-7	0	0	9	17	Un-Rail Gap	"Mortar, Limbered"
+24	Un-Rail Gap	10	1	"Mortar, Unlimbered"	0	0	0	6	0	0	0	0	-3	0	0	-5	9	4	-2	-2	-5	-5	3	6	7	12	Un-Rail Gap	"Mortar, Unlimbered"
+24	Un-Rail Gap	11	0	Frigate	0	0	0	8	0	0	0	0	0	0	0	0	0	0	0	0	0	0	3	6	4	7	Un-Rail Gap	Naval Units
+24	Un-Rail Gap	12	0	Gunboat/Mortarboat	0	0	0	8	0	0	0	0	0	0	0	0	0	0	0	0	0	0	2	4	5	8	Un-Rail Gap	Naval Units

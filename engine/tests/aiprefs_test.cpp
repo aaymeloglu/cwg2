@@ -139,7 +139,7 @@ TEST_CASE("resolveExecDir: --exec-dir, else CWG2_EXEC_DIR, else the fallback [#1
     char prog[] = "cwg2", flag[] = "--exec-dir", dir[] = "/flag/WIN95", other[] = "--side", one[] = "1";
     char* withFlag[] = {prog, other, one, flag, dir};
     char* noFlag[] = {prog, other, one};
-    char* dangling[] = {prog, flag};  // no value: ignored, like resolveDataArg's own `i + 1 < argc`
+    char* dangling[] = {prog, flag};  // no value: ignored
     CHECK(resolveExecDir(5, withFlag, "/env/WIN95", root) == "/flag/WIN95");
     CHECK(resolveExecDir(5, withFlag, nullptr, root) == "/flag/WIN95");
     CHECK(resolveExecDir(3, noFlag, "/env/WIN95", root) == "/env/WIN95");
@@ -172,6 +172,19 @@ TEST_CASE("an exec dir resolved to gamefiles/WIN95 loads the shipped aiprefs.txt
         loadAiPrefs(GameDataPaths{dataRoot.path(), resolveExecDir(1, argv, nullptr, dataRoot.path())});
     CHECK(none.attackThreshold == 0.0f);
     CHECK(none.changeChance == 0);
+}
+
+TEST_CASE("game data defaults to the directory beside cwg2 and explicit roots take precedence") {
+    char prog[] = "cwg2", flag[] = "--data", path[] = "/custom";
+    char* args[] = {prog, flag, path};
+    TempDir tmp{"override"};
+    const auto data = tmp.path() / "CWG2DATA";
+    std::filesystem::create_directory(data);
+    CHECK(resolveDataDir(1, args, nullptr, "/build") == "/build/CWG2DATA");
+    CHECK(resolveDataDir(1, args, "", "/build") == "/build/CWG2DATA");
+    CHECK(resolveDataDir(1, args, tmp.path().c_str(), "/build") == data);
+    CHECK(resolveDataDir(1, args, data.c_str(), "/build") == data);
+    CHECK(resolveDataDir(3, args, tmp.path().c_str(), "/build") == "/custom");
 }
 
 TEST_CASE("CWG2_DATA resolves either directory level for the executable and corpus") {

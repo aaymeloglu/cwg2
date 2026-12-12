@@ -1,0 +1,331 @@
+ID	Side	UnitType	Weapon Name	Nickname	Power	HandtoHand	Morale effect	Full Supply	Supply Cost	Weapon Cost	Graphic ID	1861	1862	1863	1864	1865	Range	Indirect?	CanSee	Can't See	0	1	2	3	4	5	6	7	8	9	10	11	12	13	14	15	Notes
+Confederate Infantry				 															Accuracy	Accuracy	Artillery Firepower at various Ranges:																
+101	0	1001	.69 Farmer SB Musket	Farmer Mskt	26	85	-4	8	1	8	1	100	100	100	100	100	0	0																			Worst weapon  always plenty available  rebs get a good # to start  decreasing w/ time
+;	;	;	Prussian 1809 SB Musket	Prussian Mskt	30	94	-3	8	1	9	2	60	50	40	20	10	0	0																			Smoothbore  piece of crap unloaded on the union (no rebs get this walking stick)
+102	0	1001	.69 US 1822 SB Musket	US 1822 Mskt	34	91	-3	8	1	10	3	70	60	40	20	10	0	0																			Smoothbore  majority of conf. Volunteers carried this in 1st battles
+103	0	1001	.69 US 1842 SB Musket	US 1842 Mskt	38	91	-3	8	1	12	4	60	50	25	15	5	0	0																			Smoothbore  Better  but not much better  than 1822 ver; Common  rebs still used some at gettysburg
+104	0	1001	1842-Palmetto SB Musket	Palmetto Mskt	38	91	-3	8	1	11	5	5	15	30	40	30	0	0																			Any South Carolina unit that would have gotten a US 1822 or 1842 should get this instead
+105	0	1001	.69 Re-Bored Farmer Musket	Rebored Farm	45	86	-2	8	2	20	6	75	85	100	100	100	0	0																			Common: Farmer muskets should often get upgraded to these before a real weapon is acquired
+106	0	1001	C & B Musketoon	CB Musketoon	47	60	-1	8	3	22	8	10	10	10	10	10	0	0																			Uncommon; Also used by Cavalry  this is a small weapon (popular  but not effective)
+107	0	1001	.58 Tyler Texas RF	Tyler TX RF	52	65	-1	8	3	30	9	10	15	20	25	20	0	0																			Uncommon; Mongrel Weapons  Southern shops would take parts from wrecked weapons and make a working rifle
+108	0	1001	.54 Lorenz RF Musket	Lorenz RF Mskt	54	82	0	8	3	33	7	40	60	80	60	40	0	0																			Common  poor man's Enfield
+109	0	1001	.57 Enfield RF	Enfield RF	58	76	0	8	3	38	13	35	40	40	35	25	0	0																			Common  light weapon: suitable for Engineers  some infantry
+110	0	1001	.58 US 1855 RFMusket	US 1855 RF	60	83	0	8	3	43	10	30	30	20	15	15	0	0																			Union gets plenty  Rebs start with a fair number but supply declines with time
+111	0	1001	US '55-Hrprs Ferry	Harpers Ferry	62	83	0	8	3	46	11	50	50	60	60	70	0	0																			Southern version of US 1855  made with captured equipment (rare at first  then quite common)
+112	0	1001	Enfield RF Musket	Enfield RF Mskt	65	82	0	8	3	50	12	70	80	80	70	50	0	0																			Rare at beginning of war  this becomes the standard for the south (imported 400 000 from England)
+113	0	1001	M  J & Gardner RF	M  J&Gardner	68	85	1	8	4	53	14	5	10	15	20	15	0	0																			Small  steady stream from 1862-1864  particularly given to North Carolina units
+114	0	1001	'41-Mississippi RF	Mississippi	70	75	1	8	4	55	15	25	45	55	55	25	0	0																			Steady  average supply throughout the war  very nice weapon (used by both sides)
+115	0	1001	US'61-Richmond RF	'61-Richmond	77	81	1	8	4	65	16	0	15	35	55	75	0	0																			Rebel Version of the '61 Springfield  Very Rare early on  increasing supply as war progressed
+;	;	;	.58 US '61 Springfield	US'61 Spring	78	80	1	8	4	66	17	0	0	0	0	0	0	0																			Standard Union weapon  not available for rebs  Rare in '62  common thereafter
+;	;	;	.58 US '63 Springfield	US'63 Spring	80	80	1	8	4	68	18	0	0	0	0	0	0	0																			Standard Union weapon  not available for rebs  Rare in '63  common thereafter
+116	0	1001	.52 Sharps 1859	Sharps 1859	85	68	2	8	5	75	19	0	5	10	15	10	0	0																			Uncommon throughout the war  can give to 1or 2 small rebel infantry brigades per battle
+117	0	1001	.54 Colt Revolving RF	Colt Rev. RF	92	70	3	6	9	85	20	0	0	1	5	5	0	0																			None it '62  very rare from then on
+;	;	;	Spencer Rifle	Spencer RF	95	67	3	6	9	90	21	0	0	0	0	0	0	0																			Union only  none available early  then still very rare
+;	;	;	.44 Henry Rifle	Henry Rifle	99	65	4	6	10	93	8	0	0	0	0	0	0	0																			Union only  none available early  then still extremely rare
+Confederate Engineers																																					
+ID	Side	UnitType	Weapon Name	Nickname	Power	HandtoHand	Morale effect	Full Supply	Supply Cost	Weapon Cost	Graphic ID	1861	1862	1863	1864	1865	Range	Indirect?	CanSee	Can't See	0	1	2	3	4	5	6	7	8	9	10	11	12	13	14	15	Notes
+130	0	1002	.69 Farmer SB Mskt	Farmer Mskt	26	85	-4	8	1	8	1	0	0	0	0	0	0	0																			Worst weapon  always plenty available  rebs get a good # to start  decreasing w/ time
+;	;	;	Prussian 1809 SB Mskt	Prussian Mskt	30	94	-3	8	1	9	2	0	0	0	0	0	0	0																			Smoothbore  piece of crap unloaded on the union (no rebs get this walking stick)
+131	0	1002	.69 US 1822 SB Mskt	US 1822 Mskt	34	91	-3	8	1	10	3	0	0	0	0	0	0	0																			Smoothbore  majority of conf. Volunteers carried this in 1st battles
+132	0	1002	.69 US 1842 SB Mskt	US 1842 Mskt	38	91	-3	8	1	12	4	0	0	0	0	0	0	0																			Smoothbore  Better  but not much better  than 1822 ver; Common  rebs still used some at gettysburg
+133	0	1002	1842-Palmetto SB Mskt	Palmetto Mskt	38	91	-3	8	1	11	5	0	0	0	0	0	0	0																			Any South Carolina unit that would have gotten a US 1822 or 1842 should get this instead
+134	0	1002	.69 Re-Bored Farmer Mskt	Rebored Farm	45	86	-2	8	2	20	6	0	0	0	0	0	0	0																			Common: Farmer muskets should often get upgraded to these before a real weapon is acquired
+135	0	1002	C&B Musketoon	CB Musketoon	47	60	-1	8	3	22	8	0	0	0	0	0	0	0																			Uncommon; Also used by Cavalry  this is a small weapon (popular  but not effective)
+136	0	1002	.58 Tyler TX RF	Tyler TX RF	52	65	-1	8	3	30	9	0	0	0	0	0	0	0																			Uncommon; Mongrel Weapons  Southern shops would take parts from wrecked weapons and make a working rifle
+137	0	1002	.54 Lorenz RF Mskt	Lorenz RF Mskt	54	82	0	8	3	33	7	0	0	0	0	0	0	0																			Common  poor man's Enfield
+138	0	1002	.57  Enfield RF	Enfield RF	58	76	0	8	3	38	13	0	0	0	0	0	0	0																			Common  light weapon: suitable for Engineers  some infantry
+139	0	1002	.58 US 1855 RF Mskt	.58 1855 RF	60	83	0	8	3	43	10	0	0	0	0	0	0	0																			Union gets plenty  Rebs start with a fair number but supply declines with time
+140	0	1002	US '55 Hrprs Ferry	Harpers Ferry	62	83	0	8	3	46	11	0	0	0	0	0	0	0																			Southern version of US 1855  made with captured equipment (rare at first  then quite common)
+141	0	1002	Enfield RF Mskt	Enfield RF Mskt	65	82	0	8	3	50	12	0	0	0	0	0	0	0																			Rare at beginning of war  this becomes the standard for the south (imported 400 000 from England)
+142	0	1002	M J & Gardner RF	M  J&Gardner	68	85	1	8	4	53	14	0	0	0	0	0	0	0																			Small  steady stream from 1862-1864  particularly given to North Carolina units
+143	0	1002	41 Mississippi RF	Mississippi	70	75	1	8	4	55	15	0	0	0	0	0	0	0																			Steady  average supply throughout the war  very nice weapon (used by both sides)
+144	0	1002	US '61-Richmond RF	'61-Richmond	77	81	1	8	4	65	16	0	0	0	0	0	0	0																			Rebel Version of the '61 Springfield  Very Rare early on  increasing supply as war progressed
+;	;	;	.58 US '61 Spring	US'61 Spring	78	80	1	8	4	66	17	0	0	0	0	0	0	0																			Standard Union weapon  not available for rebs  Rare in '62  common thereafter
+;	;	;	.58 US '63 Spring	US'63 Spring	80	80	1	8	4	68	18	0	0	0	0	0	0	0																			Standard Union weapon  not available for rebs  Rare in '63  common thereafter
+Confederate Infantry Headquarters																																					
+ID	Side	UnitType	Weapon Name	Nickname	Power	HandtoHand	Morale effect	Full Supply	Supply Cost	Weapon Cost	Graphic ID	1861	1862	1863	1864	1865	Range	Indirect?	CanSee	Can't See	0	1	2	3	4	5	6	7	8	9	10	11	12	13	14	15	
+;	;	;	Colt Revolver & Sword	Colt & Sword	15	95	0	6	1	12	28	0	0	0	0	0	0	0																			
+150	0	2001	Le Mat Revolver & Sword	Le Mat & Sword	16	94	0	10	1	13	27	0	0	0	0	0	0	0																			
+151	0	2001	Palmetto Pistol & Sword	Palmetto & Saber	12	93	-1	6	1	5	29	0	0	0	0	0	0	0																		
+;	;	;	US Aston Horse Pistol	US Aston Horse	12	93	-1	6	1	5	29	0	0	0	0	0	0	0																		
+Confederate Cavalry Headquarters																																				
+ID	Side	UnitType	Weapon Name	Nickname	Power	HandtoHand	Morale effect	Full Supply	Supply Cost	Weapon Cost	Graphic ID	1861	1862	1863	1864	1865	Range	Indirect?	CanSee	Can't See	0	1	2	3	4	5	6	7	8	9	10	11	12	13	14	15
+;	;	;	Colt Revolver & Sword	Colt & Sword	15	95	0	6	1	12	28	0	0	0	0	0	0	0																		
+150	0	2002	Le Mat Revolver & Sword	Le Mat & Sword	16	94	0	10	1	13	27	0	0	0	0	0	0	0																		
+151	0	2002	Palmetto Pistol & Sword	Palmetto & Saber	12	93	-1	6	1	5	29	0	0	0	0	0	0	0																		
+;	;	;	US Aston Horse Pistol	US Aston Horse	12	93	-1	6	1	5	29	0	0	0	0	0	0	0																		
+Confederate Artillery Headquarters																																				
+ID	Side	UnitType	Weapon Name	Nickname	Power	HandtoHand	Morale effect	Full Supply	Supply Cost	Weapon Cost	Graphic ID	1861	1862	1863	1864	1865	Range	Indirect?	CanSee	Can't See	0	1	2	3	4	5	6	7	8	9	10	11	12	13	14	15
+;	;	;	Colt Revolver & Sword	Colt & Sword	15	95	0	6	1	12	28	0	0	0	0	0	0	0																		
+150	0	2003	Le Mat Revolver & Sword	Le Mat & Sword	16	94	0	10	1	13	27	0	0	0	0	0	0	0																		
+151	0	2003	Palmetto Pistol & Sword	Palmetto & Saber	12	93	-1	6	1	5	29	0	0	0	0	0	0	0																		
+;	;	;	US Aston Horse Pistol	US Aston Horse	12	93	-1	6	1	5	29	0	0	0	0	0	0	0																		
+Confederate Naval Headquarters																																				
+ID	Side	UnitType	Weapon Name	Nickname	Power	HandtoHand	Morale effect	Full Supply	Supply Cost	Weapon Cost	Graphic ID	1861	1862	1863	1864	1865	Range	Indirect?	CanSee	Can't See	0	1	2	3	4	5	6	7	8	9	10	11	12	13	14	15
+;	;	;	Colt Revolver & Sword	Colt & Sword	15	95	0	6	1	12	28	0	0	0	0	0	0	0																		
+150	0	2004	Le Mat Revolver & Sword	Le Mat & Sword	16	94	0	10	1	13	27	0	0	0	0	0	0	0																		
+151	0	2004	Palmetto Pistol & Sword	Palmetto & Saber	12	93	-1	6	1	5	29	0	0	0	0	0	0	0																		
+;	;	;	US Aston Horse Pistol	US Aston Horse	12	93	-1	6	1	5	29	0	0	0	0	0	0	0																		
+Confederate Pickets																																				
+ID	Side	UnitType	Weapon Name	Nickname	Power	HandtoHand	Morale effect	Full Supply	Supply Cost	Weapon Cost	Graphic ID	1861	1862	1863	1864	1865	Range	Indirect?	CanSee	Can't See	0	1	2	3	4	5	6	7	8	9	10	11	12	13	14	15
+200	0	1003	Sharps New Model	Sharps New Model	85	68	0	8	9	75	19	60	60	60	40	40	1	0																		
+;	;	;	Sharps 2 Trigger	Sharps 2 Trigger	87	50	1	8	5	85	22	0	0	0	0	0	1	0		 																
+201	0	1003	Whitworth Sniper	Whitworth Sn	92	35	1	8	7	93	23	15	30	45	60	20	1	0		 																
+202	0	1003	Leonard Target Rifle	Leonard Target	98	30	2	8	10	99	24	0	15	30	45	60	1	0		 																
+;	;	;	James Target Rifle	James Target	95	28	2	8	9	95	25	0	0	0	0	0	1	0																		
+;	;	;	.46 Morgan Rifle	Morgan Rifle	99	26	3	8	9	99	26	0	0	0	0	0	1	0																		
+Confederate Cavalry Weapons																																				
+ID	Side	UnitType	Weapon Name	Nickname	Power	Melee	Morale	Full Supply	Supply$	Weapon$	Gfx ID	1861	1862	1863	1864	1865	Range	Indirect?	CanSee	Can't See	0	1	2	3	4	5	6	7	8	9	10	11	12	13	14	15
+250	0	1004	Palmetto Pistol & Saber	Palmetto & Saber	12	93	-1	6	1	5	29	50	50	75	75	75	0	0																		
+;	;	;	US Aston Horse	US Aston Horse	12	93	-1	6	1	5	29	0	0	0	0	0	0	0																		
+251	0	1004	Sawed-Off Shotgun	Shotgun	20	95	-1	10	2	12	30	100	100	100	100	100	0	0																			
+252	0	1004	Cook & B Musketoon	CB Musketoon	47	60	-1	10	3	22	8	10	10	10	10	10	0	0																			
+253	0	1004	.58 Richmond Carb	Richmond Crb	58	70	0	10	4	48	41	5	20	25	30	30	0	0																			
+254	0	1004	US '33 Hall Breech	Hall Breech	64	58	0	10	4	55	42	40	20	10	5	5	0	0																			
+255	0	1004	Maynard Carbine	Maynard Carbine	65	60	0	10	4	57	34	40	30	5	5	5	0	0																			
+256	0	1004	Billharz  Hall Carbine	Billharz Carb.	72	65	0	10	5	64	33	0	5	5	10	15	0	0																			
+;	;	;	Starr Percussion Carbine	Starr Perc. Carb.	66	72	0	10	5	59	32	0	0	0	0	0	0	0																			
+;	;	;	Merrill Carbine	Merrill Carbine	69	58	0	10	5	61	31	0	0	0	0	0	0	0																			
+;	;	;	Smith Carbine	Smith Carbine	73	55	0	10	5	64	35	0	0	0	0	0	0	0																			
+;	;	;	Joslyn Rimfire Carbine	Joslyn Carb.	77	50	0	10	5	68	36	0	0	0	0	0	0	0																			
+257	0	1004	Richmond-Sharps	Rchmnd-Shrps	79	79	1	10	6	72	37	0	5	25	50	75	0	0																			Richmond-Sharps carb and Sharps carb use same graphic  but the Richmond-Sharps isn't as good
+;	;	;	.52 Sharps Carbine	Sharps Carb	80	80	1	10	6	74	37	0	0	0	0	0	0	0																			
+;	;	;	.54 Burnside Breech	Burnside Br	85	70	2	10	6	79	40	0	0	0	0	0	0	0																			
+258	0	1004	Colt Revolv.Carb.	Colt Rev. RF	92	68	3	8	9	86	38	0	0	5	5	5	0	0																			
+;	;	;	.52 Spencer Carb	Spencer Carb	95	67	3	8	9	90	39	0	0	0	0	0	0	0																			
+;	;	;	.44 Henry RF	Henry Rifle	99	65	4	8	10	93	43	0	0	0	0	0	0	0																			
+Confederate Scouts																																					
+ID	Side	UnitType	Weapon Name	Nickname	Power	Melee	Morale	Full Supply	Supply$	Weapon$	Gfx ID	1861	1862	1863	1864	1865	Range	Indirect?	CanSee	Can't See	0	1	2	3	4	5	6	7	8	9	10	11	12	13	14	15	
+275	0	1005	Palmetto & Saber	Palmetto & Saber	12	93	-1	6	1	5	29	0	0	0	0	0	0	0																			
+;	;	;	U.S. Aston Horse 	US Aston Horse	12	93	-1	6	1	5	29	0	0	0	0	0	0	0																			
+276	0	1005	Sawed Off Shotgun	Shotgun	20	95	-1	10	2	12	30	0	0	0	0	0	0	0																			
+277	0	1005	Ck&B Musketoon	CB Musketoon	47	60	-1	10	3	22	8	0	0	0	0	0	0	0																			
+278	0	1005	.58 Richmond Carb.	Richmond Crb	58	70	0	10	4	48	41	0	0	0	0	0	0	0																			
+279	0	1005	U.S. '33 Hall Breech	Hall Breech	64	58	0	10	4	55	42	0	0	0	0	0	0	0																			
+280	0	1005	Maynard Carb.	Maynard Carbine	65	60	0	10	4	57	34	0	0	0	0	0	0	0																			
+281	0	1005	Billharz  Hall Carb.	Billharz Carb.	72	65	0	10	5	64	33	0	0	0	0	0	0	0																			
+;	;	;	Starr Percussion Carb	Starr Perc. Carb.	66	72	0	10	5	59	32	0	0	0	0	0	0	0																			
+;	;	;	Merrill  Carbine	Merrill Carbine	69	58	0	10	5	61	31	0	0	0	0	0	0	0																			
+;	;	;	Smith  Carbine	Smith Carbine	73	55	0	10	5	64	35	0	0	0	0	0	0	0																			
+;	;	;	Joslyn Rimfire Carb.	Joslyn Carb.	77	50	0	10	5	68	36	0	0	0	0	0	0	0																			
+282	0	1005	Richmond-Sharps Carb.	Rchmnd-Shrps	79	79	1	10	6	72	37	0	0	0	0	0	0	0																			Richmond-Sharps carb and Sharps carb use same graphic  but the Richmond-Sharps isn't as good
+;	;	;	.52 Sharps Carb.	Sharps Carb	80	80	1	10	6	74	37	0	0	0	0	0	0	0																			
+;	;	;	.54 Burnside Breech Carb.	Burnside Br	85	70	2	10	6	79	40	0	0	0	0	0	0	0																			
+Confederate Artillery																																					
+ID	Side	UnitType	Weapon Name	Nickname	Power	HandtoHand	Morale effect	Full Supply	Supply Cost	Weapon Cost	Graphic ID	1861	1862	1863	1864	1865	Range	Indirect?	CanSee	Can't See	0	1	2	3	4	5	6	7	8	9	10	11	12	13	14	15	
+300	0	1006	6# Howitzer	6# Howitzer	8	25	0	12	12	87	50	60	80	100	80	50	5	2	100	60	12	10	8	4	4	3	 										6# Howitzer
+301	0	1006	12# Howitzer	12# Howitzer	12	23	0	12	15	159	51	50	67	67	50	35	6	2	100	75	17	15	13	9	9	4	3										12# Howitzer
+302	0	1006	6# Gun	6# Gun	10	24	-1	12	13	129	53	80	50	15	10	5	7	0	100	0	15	12	10	7	6	3	3	2									6# Gun
+303	0	1006	12# Napoleon SB	Napolean SB	15	30	0	12	17	214	54	40	50	40	40	35	8	0	100	0	20	17	15	12	11	5	3	3	2								12# Napoleon SB
+304	0	1006	3'' Ordnance RF	3'' Ordnance	7	20	0	12	16	171	55	50	75	75	50	35	9	0	100	0	6	7	7	7	6	5	5	5	5	4	 						3'' Ordnance RF
+305	0	1006	10# Tredegar RF	Tredegar RF	9	22	0	12	21	240	57	0	0	15	25	25	10	0	100	0	8	9	9	9	8	7	7	7	6	5	5						10# Tredegar RF
+;	;	;	10# Parrot RF	10# Parrot RF	8	22	0	12	21	240	57	0	0	0	0	0	10	0	100	0	8	9	9	9	8	7	7	7	6	5	5						10# Parrot RF
+306	0	1006	14# James RF	14# James RF	12	18	1	12	24	276	58	20	20	15	15	15	8	0	100	0	10	12	12	12	11	9	9	9	8	 	 						14# James RF
+307	0	1006	Whitworth RF	Whitworth RF	8	16	1	12	30	270	56	20	20	20	17	17	14	0	100	0	7	8	8	8	8	7	6	6	6	6	5	4	4	4	3		Whitworth RF
+308	0	1006	20# James RF	20# James RF	14	18	2	12	27	342	59	0	0	17	25	20	9	0	100	0	12	14	14	12	12	11	10	10	10	9	 	 	 				20# James RF
+;	;	;	20# Parrot RF	20# Parrot RF	15	18	2	12	26	390	60	0	0	0	0	0	12	0	100	0	12	14	15	14	12	11	9	9	9	8	6	6	5				20# Parrot RF
+Confederate Horse Artillery																																					
+ID	Side	UnitType	Weapon Name	Nickname	Power	HandtoHand	Morale effect	Full Supply	Supply Cost	Weapon Cost	Graphic ID	1861	1862	1863	1864	1865	Range	Indirect?	CanSee	Can't See	0	1	2	3	4	5	6	7	8	9	10	11	12	13	14	15	
+314	0	1007	3'' Horse Art.	3'' Horse Art	10	27	0	10	11	108	52	0	0	0	0	0	5	2	100	50	14	12	10	5	5	4	 	 	 							
+Confederate Heavy Artillery																																				
+ID	Side	UnitType	Weapon Name	Nickname	Power	HandtoHand	Morale effect	Full Supply	Supply Cost	Weapon Cost	Graphic ID	1861	1862	1863	1864	1865	Range	Indirect?	CanSee	Can't See	0	1	2	3	4	5	6	7	8	9	10	11	12	13	14	15
+406	0	1008	14# James RF	14# James RF	12	18	1	12	24	276	58	0	0	0	0	0	8	0	100	0	10	12	12	12	11	9	9	9	8	 	 					
+407	0	1008	Whitworth RF	Whitworth RF	8	16	1	12	30	270	56	0	0	0	0	0	14	0	100	0	7	8	8	8	8	7	6	6	6	6	5	4	4	4	3	
+408	0	1008	20# James RF	20# James RF	14	18	2	12	27	342	59	0	0	0	0	0	9	0	100	0	12	14	14	12	12	11	10	10	10	9	 	 	 			
+;	;	;	20# Parrot RF	20# Parrot RF	15	18	2	12	26	390	60	0	0	0	0	0	12	0	100	0	12	14	15	14	12	11	9	9	9	8	6	6	5			
+409	0	1008	Armstrong RF.	Armstrong Rifle	14	14	3	14	32	438	62	0	0	0	0	0	15	0	100	0	12	13	14	15	15	14	13	12	8	8	8	7	5	5	5	4
+;	;	;	4.5'' Siege RF.	4.5'' Siege Rifle	11	15	3	14	31	450	61	0	0	0	0	0	15	0	100	0	10	11	11	12	12	11	11	10	9	9	9	8	7	7	7	6
+Confederate Mortars																																				
+ID	Side	UnitType	Weapon Name	Nickname	Power	HandtoHand	Morale effect	Full Supply	Supply Cost	Weapon Cost	Graphic ID	1861	1862	1863	1864	1865	Range	Indirect?	CanSee	Can't See	0	1	2	3	4	5	6	7	8	9	10	11	12	13	14	15
+350	0	1009	Coehorn Mortar	Coehorn Mortar	6	23	0	12	5	75	46	0	0	0	0	0	6	1	85	60	1	2	4	6	6	4	2									
+351	0	1009	10'' Mortar	10'' Mortar	9	15	0	12	10	176	47	0	0	0	0	0	8	1	90	70	1	1	3	6	9	9	9	6	3							
+352	0	1009	13'' Mortar	13'' Mortar	12	13	1	12	15	342	48	0	0	0	0	0	10	1	95	80	1	1	2	4	8	12	12	12	12	8	4					
+Phony Confederate Frigate																																				
+ID	Side	UnitType	Weapon Name	Nickname	Power	HandtoHand	Morale effect	Full Supply	Supply Cost	Weapon Cost	Graphic ID	1861	1862	1863	1864	1865	Range	Indirect?	CanSee	Can't See	0	1	2	3	4	5	6	7	8	9	10	11	12	13	14	15
+428	0	1010	20# James RF	20# James RF	14	18	2	12	27	342	59	0	0	0	0	0	9	0	100	0	12	14	14	12	12	11	10	10	10	9	 	 	 				
+;	;	;	20# Parrot RF	20# Parrot RF	15	18	2	12	26	390	60	0	0	0	0	0	12	0	100	0	12	14	15	14	12	11	9	9	9	8	6	6	5				
+429	0	1010	Armstrong RF.	Armstrong Rifle	14	14	3	14	32	438	62	0	0	0	0	0	15	0	100	0	12	13	14	15	15	14	13	12	8	8	8	7	5	5	5	4	
+;	;	;	4.5'' Siege RF.	4.5'' Siege Rifle	11	15	3	14	31	450	61	0	0	0	0	0	15	0	100	0	10	11	11	12	12	11	11	10	9	9	9	8	7	7	7	6	
+430	0	1010	11'' Dahlgren	11'' Dahlgren	17	10	4	14	37	564	63	0	0	0	0	0	15	0	100	0	14	15	16	17	17	16	15	14	11	11	11	10	9	9	9	8	
+Confederate Gunboat																																					
+ID	Side	UnitType	Weapon Name	Nickname	Power	HandtoHand	Morale effect	Full Supply	Supply Cost	Weapon Cost	Graphic ID	1861	1862	1863	1864	1865	Range	Indirect?	CanSee	Can't See	0	1	2	3	4	5	6	7	8	9	10	11	12	13	14	15	
+451	0	1011	12#  Howitzer	12# Howitzer	12	23	0	12	15	159	51	0	0	0	0	0	6	2	100	75	17	15	13	9	9	4	3										
+453	0	1011	12# Napoleon SB.	Napolean SB	15	30	0	12	17	214	54	0	0	0	0	0	8	0	100	0	20	17	15	12	11	5	3	3	2								
+454	0	1011	3'' Ordnance  Rifle	3'' Ordnance	7	20	0	12	16	171	55	0	0	0	0	0	9	0	100	0	6	7	7	7	6	5	5	5	5	4	 						
+455	0	1011	10# Tredegar  Rifle	Tredegar RF	9	22	0	12	21	240	57	0	0	0	0	0	10	0	100	0	8	9	9	9	8	7	7	7	6	5	5						The Tredegar is the southern version of the 10# Parrott
+;	;	;	10# Parrot  Rifle	10# Parrot RF	8	22	0	12	21	240	57	0	0	0	0	0	10	0	100	0	8	9	9	9	8	7	7	7	6	5	5						
+456	0	1011	14# James  Rifle	14# James RF	12	18	1	12	24	276	58	0	0	0	0	0	8	0	100	0	10	12	12	12	11	9	9	9	8	 	 						
+457	0	1011	Whitworth  Rifle	Whitworth RF	8	16	1	12	30	270	56	0	0	0	0	0	14	0	100	0	7	8	8	8	8	7	6	6	6	6	5	4	4	4	3		
+458	0	1011	20# James  Rifle	20# James RF	14	18	2	12	27	342	59	0	0	0	0	0	9	0	100	0	12	14	14	12	12	11	10	10	10	9	 	 	 				
+;	;	;	20# Parrot  Rifle	20# Parrot RF	15	18	2	12	26	390	60	0	0	0	0	0	12	0	100	0	12	14	15	14	12	11	9	9	9	8	6	6	5				
+Confederate Mortar Gunboat																																					
+ID	Side	UnitType	Weapon Name	Nickname	Power	HandtoHand	Morale effect	Full Supply	Supply Cost	Weapon Cost	Graphic ID	1861	1862	1863	1864	1865	Range	Indirect?	CanSee	Can't See	0	1	2	3	4	5	6	7	8	9	10	11	12	13	14	15	
+470	0	1012	Coehorn  Mortar	Coehorn Mortar	6	23	0	12	5	75	46	0	0	0	0	0	6	1	85	60	1	2	4	6	6	4	2										
+471	0	1012	10''  Mortar	10'' Mortar	9	15	0	12	10	176	47	0	0	0	0	0	8	1	90	70	1	1	3	6	9	9	9	6	3								
+472	0	1012	13''  Mortar	13'' Mortar	12	13	1	12	15	342	48	0	0	0	0	0	10	1	95	80	1	1	2	4	8	12	12	12	12	8	4						
+***UNION***																																					
+ID	Side	UnitType	Weapon Name	Nickname	Power	HandtoHand	Morale effect	Full Supply	Supply Cost	Weapon Cost	Graphic ID	1861	1862	1863	1864	1865	Range	Indirect?	CanSee	Can't See	0	1	2	3	4	5	6	7	8	9	10	11	12	13	14	15	Notes
+Union Infantry																			Accuracy	Accuracy	Artillery Firepower at various Ranges:																
+501	1	1001	 .69 Farmer SB Musket	Farmer Mskt	26	85	-4	8	1	8	1	100	100	100	100	100	0	0																			Worst weapon  always plenty available  rebs get a good # to start  decreasing w/ time
+502	1	1001	 Prussian 1809 SB Musket	Prussian Mskt	30	94	-3	8	1	9	2	60	50	40	20	10	0	0																			Smoothbore  piece of crap unloaded on the union (no rebs get this walking stick)
+503	1	1001	 .69 US 1822 SB Musket	US 1822 Mskt	34	91	-3	8	1	10	3	70	70	50	30	20	0	0																			Smoothbore  majority of conf. Volunteers carried this in 1st battles
+504	1	1001	 .69 US 1842 SB Musket	US 1842 Mskt	38	91	-3	8	1	12	4	60	60	70	70	40	0	0																			Smoothbore  Better  but not much better  than 1822 ver; Common  rebs still used some at gettysburg
+;	;	;	 1842-Palmetto SB Musket	Palmetto Mskt	38	91	-3	8	1	11	5	0	0	0	0	0	0	0																			Any South Carolina unit that would have gotten a US 1822 or 1842 should get this instead
+505	1	1001	 .69 Re-Bored Farmer Musket	Rebored Farm	45	86	-2	8	2	20	6	75	85	100	100	100	0	0																			Common: Farmer muskets should often get upgraded to these before a real weapon is acquired
+;	;	;	 C & B Musketoon	CB Musketoon	47	60	-1	8	3	22	8	0	0	0	0	0	0	0																			Uncommon; Also used by Cavalry  this is a small weapon (popular  but not effective)
+;	;	;	 .58 Tyler Texas RF	Tyler TX RF	52	65	-1	8	3	30	9	0	0	0	0	0	0	0																			Uncommon; Mongrel Weapons  Southern shops would take parts from wrecked weapons and make a working rifle
+506	1	1001	 .54 Lorenz RF Musket	Lorenz RF Mskt	54	82	0	8	3	33	7	40	60	80	80	80	0	0																			Common  poor man's Enfield
+507	1	1001	 .57 Enfield RF	Enfield RF	58	76	0	8	3	38	13	25	30	30	45	65	0	0																			Common  light weapon: suitable for Engineers  some infantry
+508	1	1001	 .58 US 1855 RFMusket	US 1855 RF	60	83	0	8	3	43	10	60	60	40	30	30	0	0																			Union gets plenty  Rebs start with a fair number but supply declines with time
+;	;	;	 US '55-Hrprs Ferry	Harpers Ferry	62	83	0	8	3	46	11	0	0	0	0	0	0	0																			Southern version of US 1855  made with captured equipment (rare at first  then quite common)
+509	1	1001	 Enfield RF Musket	Enfield RF Mskt	65	82	0	8	3	50	12	50	60	60	70	80	0	0																			Rare at beginning of war  this becomes the standard for the south (imported 400 000 from England)
+;	;	;	 M  J & Gardner RF	M  J&Gardner	68	85	1	8	4	53	14	0	0	0	0	0	0	0																			Small  steady stream from 1862-1864  particularly given to North Carolina units
+510	1	1001	 '41-Mississippi RF	Mississippi	70	75	1	8	4	55	15	15	10	10	10	5	0	0																			Steady  average supply throughout the war  very nice weapon (used by both sides)
+;	;	;	 US'61-Richmond RF	'61-Richmond	77	81	1	8	4	65	16	0	0	0	0	0	0	0																			Rebel Version of the '61 Springfield  Very Rare early on  increasing supply as war progressed
+511	1	1001	 .58 US '61 Springfield	US'61 Spring	78	80	1	8	4	66	17	5	25	50	60	70	0	0																			Standard Union weapon  not available for rebs  Rare in '62  common thereafter
+512	1	1001	 .58 US '63 Springfield	US'63 Spring	80	80	1	8	4	68	18	0	0	5	25	50	0	0																			Standard Union weapon  not available for rebs  Rare in '63  common thereafter
+513	1	1001	 .52 Sharps 1859	Sharps 1859	85	68	2	8	5	75	19	5	10	15	15	20	0	0																			Uncommon throughout the war  can give to 1or 2 small rebel infantry brigades per battle
+514	1	1001	 .54 Colt Revolving RF	Colt Rev. RF	92	70	3	6	9	85	20	0	5	5	5	10	0	0																			None it '62  very rare from then on
+515	1	1001	 Spencer Rifle	Spencer RF	95	67	3	6	9	90	21	0	1	5	5	5	0	0																			Union only  none available early  then still very rare
+516	1	1001	 .44 Henry Rifle	Henry Rifle	99	65	4	6	10	93	8	0	0	1	5	5	0	0																			Union only  none available early  then still extremely rare
+Union Engineers																																					
+ID	Side	UnitType	Weapon Name	Nickname	Power	HandtoHand	Morale effect	Full Supply	Supply Cost	Weapon Cost	Graphic ID	1861	1862	1863	1864	1865	Range	Indirect?	CanSee	Can't See	0	1	2	3	4	5	6	7	8	9	10	11	12	13	14	15	Notes
+530	1	1002	 .69 Farmer SB Mskt	Farmer Mskt	26	85	-4	8	1	8	1	0	0	0	0	0	0	0																			Worst weapon  always plenty available  rebs get a good # to start  decreasing w/ time
+531	1	1002	 Prussian 1809 SB Mskt	Prussian Mskt	30	94	-3	8	1	9	2	0	0	0	0	0	0	0																			Smoothbore  piece of crap unloaded on the union (no rebs get this walking stick)
+532	1	1002	 .69 US 1822 SB Mskt	US 1822 Mskt	34	91	-3	8	1	10	3	0	0	0	0	0	0	0																			Smoothbore  majority of conf. Volunteers carried this in 1st battles
+533	1	1002	 .69 US 1842 SB Mskt	US 1842 Mskt	38	91	-3	8	1	12	4	0	0	0	0	0	0	0																			Smoothbore  Better  but not much better  than 1822 ver; Common  rebs still used some at gettysburg
+;	;	;	 1842-Palmetto SB Mskt	Palmetto Mskt	38	91	-3	8	1	11	5	0	0	0	0	0	0	0																			Any South Carolina unit that would have gotten a US 1822 or 1842 should get this instead
+534	1	1002	 .69 Re-Bored Farmer Mskt	Rebored Farm	45	86	-2	8	2	20	6	0	0	0	0	0	0	0																			Common: Farmer muskets should often get upgraded to these before a real weapon is acquired
+;	;	;	 C&B Musketoon	CB Musketoon	47	60	-1	8	3	22	8	0	0	0	0	0	0	0																			Uncommon; Also used by Cavalry  this is a small weapon (popular  but not effective)
+;	;	;	 .58 Tyler TX RF	Tyler TX RF	52	65	-1	8	3	30	9	0	0	0	0	0	0	0																			Uncommon; Mongrel Weapons  Southern shops would take parts from wrecked weapons and make a working rifle
+535	1	1002	 .54 Lorenz RF Mskt	Lorenz RF Mskt	54	82	0	8	3	33	7	0	0	0	0	0	0	0																			Common  poor man's Enfield
+536	1	1002	 .57  Enfield RF	Enfield RF	58	76	0	8	3	38	13	0	0	0	0	0	0	0																			Common  light weapon: suitable for Engineers  some infantry
+537	1	1002	 .58 US 1855 RF Mskt	.58 1855 RF	60	83	0	8	3	43	10	0	0	0	0	0	0	0																			Union gets plenty  Rebs start with a fair number but supply declines with time
+;	;	;	 US '55 Hrprs Ferry	Harpers Ferry	62	83	0	8	3	46	11	0	0	0	0	0	0	0																			Southern version of US 1855  made with captured equipment (rare at first  then quite common)
+538	1	1002	 Enfield RF Mskt	Enfield RF Mskt	65	82	0	8	3	50	12	0	0	0	0	0	0	0																			Rare at beginning of war  this becomes the standard for the south (imported 400 000 from England)
+;	;	;	 M J & Gardner RF	M  J&Gardner	68	85	1	8	4	53	14	0	0	0	0	0	0	0																			Small  steady stream from 1862-1864  particularly given to North Carolina units
+539	1	1002	 '41 Mississippi RF	Mississippi	70	75	1	8	4	55	15	0	0	0	0	0	0	0																			Steady  average supply throughout the war  very nice weapon (used by both sides)
+;	;	;	 US '61-Richmond RF	'61-Richmond	77	81	1	8	4	65	16	0	0	0	0	0	0	0																			Rebel Version of the '61 Springfield  Very Rare early on  increasing supply as war progressed
+540	1	1002	 .58 US '61 Spring	US'61 Spring	78	80	1	8	4	66	17	0	0	0	0	0	0	0																			Standard Union weapon  not available for rebs  Rare in '62  common thereafter
+541	1	1002	 .58 US '63 Spring	US'63 Spring	80	80	1	8	4	68	18	0	0	0	0	0	0	0																			Standard Union weapon  not available for rebs  Rare in '63  common thereafter
+Union Infantry Headquarters																																					
+ID	Side	UnitType	Weapon Name	Nickname	Power	HandtoHand	Morale effect	Full Supply	Supply Cost	Weapon Cost	Graphic ID	1861	1862	1863	1864	1865	Range	Indirect?	CanSee	Can't See	0	1	2	3	4	5	6	7	8	9	10	11	12	13	14	15	
+550	1	2001	 Colt Revolver & Sword	Colt & Sword	15	95	0	6	1	12	28	0	0	0	0	0	0	0																			
+;	;	;	 Le Mat Revolver & Sword	Le Mat & Sword	16	94	0	10	1	13	27	0	0	0	0	0	0	0																			
+;	;	;	 Palmetto Pistol & Sword	Palmetto & Saber	12	93	-1	6	1	5	29	0	0	0	0	0	0	0																			
+551	1	2001	 US Aston Horse Pistol	US Aston Horse	12	93	-1	6	1	5	29	0	0	0	0	0	0	0																			
+Union Cavalry Headquarters																																					
+ID	side	UnitType	Weapon Name	Nickname	Power	HandtoHand	Morale effect	Full Supply	Supply Cost	Weapon Cost	Graphic ID	1861	1862	1863	1864	1865	Range	Indirect?	CanSee	Can't See	0	1	2	3	4	5	6	7	8	9	10	11	12	13	14	15	
+550	1	2002	 Colt Revolver & Sword	Colt & Sword	15	95	0	6	1	12	28	0	0	0	0	0	0	0																			
+;	;	;	 Le Mat Revolver & Sword	Le Mat & Sword	16	94	0	10	1	13	27	0	0	0	0	0	0	0																			
+;	;	;	 Palmetto Pistol & Sword	Palmetto & Saber	12	93	-1	6	1	5	29	0	0	0	0	0	0	0																			
+551	1	2002	 US Aston Horse Pistol	US Aston Horse	12	93	-1	6	1	5	29	0	0	0	0	0	0	0																			
+Union Artillery Headquarters																																					
+ID	Side	UnitType	Weapon Name	Nickname	Power	HandtoHand	Morale effect	Full Supply	Supply Cost	Weapon Cost	Graphic ID	1861	1862	1863	1864	1865	Range	Indirect?	CanSee	Can't See	0	1	2	3	4	5	6	7	8	9	10	11	12	13	14	15	
+550	1	2003	 Colt Revolver & Sword	Colt & Sword	15	95	0	6	1	12	28	0	0	0	0	0	0	0																		
+;	;	;	 Le Mat Revolver & Sword	Le Mat & Sword	16	94	0	10	1	13	27	0	0	0	0	0	0	0																		
+;	;	;	 Palmetto Pistol & Sword	Palmetto & Saber	12	93	-1	6	1	5	29	0	0	0	0	0	0	0																		
+551	1	2003	 US Aston Horse Pistol	US Aston Horse	12	93	-1	6	1	5	29	0	0	0	0	0	0	0																		
+Union Naval Headquarters																																				
+ID	Side	UnitType	Weapon Name	Nickname	Power	HandtoHand	Morale effect	Full Supply	Supply Cost	Weapon Cost	Graphic ID	1861	1862	1863	1864	1865	Range	Indirect?	CanSee	Can't See	0	1	2	3	4	5	6	7	8	9	10	11	12	13	14	15
+550	1	2004	 Colt Revolver & Sword	Colt & Sword	15	95	0	6	1	12	28	0	0	0	0	0	0	0																		
+;	;	;	 Le Mat Revolver & Sword	Le Mat & Sword	16	94	0	10	1	13	27	0	0	0	0	0	0	0																		
+;	;	;	 Palmetto Pistol & Sword	Palmetto & Saber	12	93	-1	6	1	5	29	0	0	0	0	0	0	0																		
+551	1	2004	 US Aston Horse Pistol	US Aston Horse	12	93	-1	6	1	5	29	0	0	0	0	0	0	0																		
+Union Pickets																																				
+ID	Side	UnitType	Weapon Name	Nickname	Power	HandtoHand	Morale effect	Full Supply	Supply Cost	Weapon Cost	Graphic ID	1861	1862	1863	1864	1865	Range	Indirect?	CanSee	Can't See	0	1	2	3	4	5	6	7	8	9	10	11	12	13	14	15
+600	1	1003	 Sharps New Model	Sharps New Model	85	68	0	8	9	75	19	60	60	60	40	40	1	0																		
+601	1	1003	 Sharps 2 Trigger	Sharps 2 Trigger	87	50	1	8	5	85	22	0	0	0	0	0	1	0		 																
+;	;	;	 Whitworth Sniper	Whitworth Sn	92	35	1	8	7	93	23	15	30	45	60	20	1	0		 																
+;	;	;	 Leonard Target Rifle	Leonard Target	98	30	2	8	10	99	24	0	15	30	45	60	1	0		 																
+602	1	1003	 James Target Rifle	James Target	95	28	2	8	9	95	25	0	0	0	0	0	1	0																		
+603	1	1003	 .46 Morgan Rifle	Morgan Rifle	99	26	3	8	9	99	26	0	0	0	0	0	1	0																		
+Union Cavalry Weapons																																				
+ID	Side	UnitType	Weapon Name	Nickname	Power	Melee	Morale	Full Supply	Supply$	Weapon$	Gfx ID	1861	1862	1863	1864	1865	Range	Indirect?	CanSee	Can't See	0	1	2	3	4	5	6	7	8	9	10	11	12	13	14	15
+;	;	;	 Palmetto Pistol & Saber	Palmetto & Saber	12	93	-1	6	1	5	29	0	0	0	0	0	0	0																		
+650	1	1004	 US Aston Horse	US Aston Horse	12	93	-1	6	1	5	29	100	100	100	100	100	0	0																		
+;	;	;	 Sawed-Off Shotgun	Shotgun	20	95	-1	10	2	12	30	0	0	0	0	0	0	0																		
+;	;	;	 Cook & B Musketoon	CB Musketoon	47	60	-1	10	3	22	8	0	0	0	0	0	0	0																		
+;	;	;	 .58 Richmond Carb	Richmond Crb	58	70	0	10	4	48	41	0	0	0	0	0	0	0																		
+651	1	1004	 US '33 Hall Breech	Hall Breech	64	58	0	10	4	55	42	40	20	10	5	5	0	0																		
+652	1	1004	 Maynard Carbine	Maynard Carbine	65	60	0	10	4	57	34	5	5	15	50	75	0	0																		
+;	;	;	 Billharz  Hall Carbine	Billharz Carb.	72	65	0	10	5	64	33	0	0	0	0	0	0	0																		
+653	1	1004	 Starr Percussion Carbine	Starr Perc. Carb.	66	72	0	10	5	59	32	0	0	15	50	75	0	0																		
+654	1	1004	 Merrill Carbine	Merrill Carbine	69	58	0	10	5	61	31	5	5	10	15	15	0	0																		
+655	1	1004	 Smith Carbine	Smith Carbine	73	55	0	10	5	64	35	15	20	20	20	20	0	0																		
+656	1	1004	 Joslyn Rimfire Carbine	Joslyn Carb.	77	50	0	10	5	68	36	0	0	0	30	50	0	0																		
+;	;	;	 Richmond-Sharps	Rchmnd-Shrps	79	79	1	10	6	72	37	0	0	0	0	0	0	0																			Richmond-Sharps carb and Sharps carb use same graphic  but the Richmond-Sharps isn't as good
+657	1	1004	 .52 Sharps Carbine	Sharps Carb	80	80	1	10	6	74	37	50	60	70	80	90	0	0																			
+658	1	1004	 .54 Burnside Breech	Burnside Br	85	70	2	10	6	79	40	0	5	20	40	60	0	0																			
+659	1	1004	 Colt Revolv.Carb.	Colt Rev. RF	92	68	3	8	9	86	38	0	5	5	5	10	0	0																			
+660	1	1004	 .52 Spencer Carb	Spencer Carb	95	67	3	8	9	90	39	0	1	5	5	5	0	0																			
+661	1	1004	 .44 Henry RF	Henry Rifle	99	65	4	8	10	93	43	0	0	1	5	5	0	0																			
+Union Scouts																																					
+ID	Side	UnitType	Weapon Name	Nickname	Power	Melee	Morale	Full Supply	Supply$	Weapon$	Gfx ID	1861	1862	1863	1864	1865	Range	Indirect?	CanSee	Can't See	0	1	2	3	4	5	6	7	8	9	10	11	12	13	14	15	
+;	;	;	 Palmetto & Saber	Palmetto & Saber	12	93	-1	6	1	5	29	0	0	0	0	0	0	0																			
+675	1	1005	 U.S. Aston Horse 	US Aston Horse	12	93	-1	6	1	5	29	0	0	0	0	0	0	0																			
+;	;	;	 Sawed Off Shotgun	Shotgun	20	95	-1	10	2	12	30	0	0	0	0	0	0	0																			
+;	;	;	 Ck&B Musketoon	CB Musketoon	47	60	-1	10	3	22	8	0	0	0	0	0	0	0																			
+;	;	;	 .58 Richmond Carb.	Richmond Crb	58	70	0	10	4	48	41	0	0	0	0	0	0	0																			
+676	1	1005	 U.S. '33 Hall Breech	Hall Breech	64	58	0	10	4	55	42	0	0	0	0	0	0	0																			
+677	1	1005	 Maynard Carb.	Maynard Carbine	65	60	0	10	4	57	34	0	0	0	0	0	0	0																			
+;	;	;	 Billharz  Hall Carb.	Billharz Carb.	72	65	0	10	5	64	33	0	0	0	0	0	0	0																			
+678	1	1005	 Starr Percussion Carb	Starr Perc. Carb.	66	72	0	10	5	59	32	0	0	0	0	0	0	0																			
+679	1	1005	 Merrill  Carbine	Merrill Carbine	69	58	0	10	5	61	31	0	0	0	0	0	0	0																			
+680	1	1005	 Smith  Carbine	Smith Carbine	73	55	0	10	5	64	35	0	0	0	0	0	0	0																			
+681	1	1005	 Joslyn Rimfire Carb.	Joslyn Carb.	77	50	0	10	5	68	36	0	0	0	0	0	0	0																			
+;	;	;	 Richmond-Sharps Carb.	Rchmnd-Shrps	79	79	1	10	6	72	37	0	0	0	0	0	0	0																			Richmond-Sharps carb and Sharps carb use same graphic  but the Richmond-Sharps isn't as good
+682	1	1005	 .52 Sharps Carb.	Sharps Carb	80	80	1	10	6	74	37	0	0	0	0	0	0	0																			
+683	1	1005	 .54 Burnside Breech Carb.	Burnside Br	85	70	2	10	6	79	40	0	0	0	0	0	0	0																			
+Union Artillery																																					
+ID	Side	UnitType	Weapon Name	Nickname	Power	HandtoHand	Morale effect	Full Supply	Supply Cost	Weapon Cost	Graphic ID	1861	1862	1863	1864	1865	Range	Indirect?	CanSee	Can't See	0	1	2	3	4	5	6	7	8	9	10	11	12	13	14	15	
+700	1	1006	 6# Howitzer	6# Howitzer	8	25	0	12	12	87	50	60	80	100	100	100	5	2	100	60	12	10	8	4	4	3	 										
+701	1	1006	 12# Howitzer	12# Howitzer	12	23	0	12	15	159	51	50	67	67	75	75	6	2	100	75	17	15	13	9	9	4	3										
+702	1	1006	 6# Gun	6# Gun	10	24	-1	12	13	129	53	60	40	15	10	5	7	0	100	0	15	12	10	7	6	3	3	2									
+703	1	1006	 12# Napoleon SB	Napolean SB	15	30	0	12	17	214	54	40	50	50	60	60	8	0	100	0	20	17	15	12	11	5	3	3	2								
+704	1	1006	 3'' Ordnance RF	3'' Ordnance	7	20	0	12	16	171	55	50	75	75	100	100	9	0	100	0	6	7	7	7	6	5	5	5	5	4	 						
+;	;	;	 10# Tredegar RF	Tredegar RF	9	22	0	12	21	240	57	0	0	0	0	0	10	0	100	0	8	9	9	9	8	7	7	7	6	5	5						The Tredegar is the southern version of the 10# Parrott
+705	1	1006	 10# Parrot RF	10# Parrot RF	8	22	0	12	21	240	57	5	15	25	50	67	10	0	100	0	8	9	9	9	8	7	7	7	6	5	5						
+706	1	1006	 14# James RF	14# James RF	12	18	1	12	24	276	58	20	20	34	34	50	8	0	100	0	10	12	12	12	11	9	9	9	8	 	 					
+;	;	;	 Whitworth RF	Whitworth RF	8	16	1	12	30	270	56	0	0	0	0	0	14	0	100	0	7	8	8	8	8	7	6	6	6	6	5	4	4	4	3	
+707	1	1006	 20# James RF	20# James RF	14	18	2	12	27	342	59	0	0	17	25	40	9	0	100	0	12	14	14	12	12	11	10	10	10	9	 	 	 			
+708	1	1006	 20# Parrot RF	20# Parrot RF	15	18	2	12	26	390	60	0	5	15	25	50	12	0	100	0	12	14	15	14	12	11	9	9	9	8	6	6	5			
+Union Horse Artillery																																				
+ID	Side	UnitType	Weapon Name	Nickname	Power	HandtoHand	Morale effect	Full Supply	Supply Cost	Weapon Cost	Graphic ID	1861	1862	1863	1864	1865	Range	Indirect?	CanSee	Can't See	0	1	2	3	4	5	6	7	8	9	10	11	12	13	14	15
+714	1	1007	 3'' Horse Art.	3'' Horse Art	10	27	0	10	11	108	52	0	0	0	0	0	5	2	100	50	14	12	10	5	5	4	 	 	 							
+Union Heavy Artillery																																				
+ID	1	UnitType	Weapon Name	Nickname	Power	HandtoHand	Morale effect	Full Supply	Supply Cost	Weapon Cost	Graphic ID	1861	1862	1863	1864	1865	Range	Indirect?	CanSee	Can't See	0	1	2	3	4	5	6	7	8	9	10	11	12	13	14	15
+806	1	1008	 14# James RF.	14# James RF	12	18	1	12	24	276	58	0	0	0	0	0	8	0	100	0	10	12	12	12	11	9	9	9	8	 	 					
+;	;	;	 Whitworth RF.	Whitworth RF	8	16	1	12	30	270	56	0	0	0	0	0	14	0	100	0	7	8	8	8	8	7	6	6	6	6	5	4	4	4	3	
+807	1	1008	 20# James RF.	20# James RF	14	18	2	12	27	342	59	0	0	0	0	0	9	0	100	0	12	14	14	12	12	11	10	10	10	9	 	 	 			
+808	1	1008	 20# Parrot RF.	20# Parrot RF	15	18	2	12	26	390	60	0	0	0	0	0	12	0	100	0	12	14	15	14	12	11	9	9	9	8	6	6	5			
+;	;	;	 Armstrong RF.	Armstrong Rifle	14	14	3	14	32	438	62	0	0	0	0	0	15	0	100	0	12	13	14	15	15	14	13	12	8	8	8	7	5	5	5	4
+809	1	1008	 4.5'' Siege RF.	4.5'' Siege Rifle	11	15	3	14	31	450	61	0	0	0	0	0	15	0	100	0	10	11	11	12	12	11	11	10	9	9	9	8	7	7	7	6
+Union Mortars																																				
+ID	Side	UnitType	Weapon Name	Nickname	Power	HandtoHand	Morale effect	Full Supply	Supply Cost	Weapon Cost	Graphic ID	1861	1862	1863	1864	1865	Range	Indirect?	CanSee	Can't See	0	1	2	3	4	5	6	7	8	9	10	11	12	13	14	15
+750	1	1009	 Coehorn Mortar	Coehorn Mortar	6	23	0	12	5	75	46	0	0	0	0	0	6	1	85	60	1	2	4	6	6	4	2									
+751	1	1009	 10'' Mortar	10'' Mortar	9	15	0	12	10	176	47	0	0	0	0	0	8	1	90	70	1	1	3	6	9	9	9	6	3							
+752	1	1009	 13'' Mortar	13'' Mortar	12	13	1	12	15	342	48	0	0	0	0	0	10	1	95	80	1	1	2	4	8	12	12	12	12	8	4					
+Union Frigate																																				
+ID	Side	UnitType	Weapon Name	Nickname	Power	HandtoHand	Morale effect	Full Supply	Supply Cost	Weapon Cost	Graphic ID	1861	1862	1863	1864	1865	Range	Indirect?	CanSee	Can't See	0	1	2	3	4	5	6	7	8	9	10	11	12	13	14	15
+827	1	1010	 20# James Rifle	20# James RF	14	18	2	12	27	342	59	0	0	0	0	0	9	0	100	0	12	14	14	12	12	11	10	10	10	9	 	 	 			
+828	1	1010	 20# Parrot Rifle	20# Parrot RF	15	18	2	12	26	390	60	0	0	0	0	0	12	0	100	0	12	14	15	14	12	11	9	9	9	8	6	6	5			
+;	;	;	 Armstrong Rifle	Armstrong Rifle	14	14	3	14	32	438	62	0	0	0	0	0	15	0	100	0	12	13	14	15	15	14	13	12	8	8	8	7	5	5	5	4
+829	1	1010	 4.5'' Siege Rifle	4.5'' Siege Rifle	11	15	3	14	31	450	61	0	0	0	0	0	15	0	100	0	10	11	11	12	12	11	11	10	9	9	9	8	7	7	7	6
+830	1	1010	 11'' Dahlgren	11'' Dahlgren	17	10	4	14	37	564	63	0	0	0	0	0	15	0	100	0	14	15	16	17	17	16	15	14	11	11	11	10	9	9	9	8
+Union Gunboat																																				
+ID	Side	UnitType	Weapon Name	Nickname	Power	HandtoHand	Morale effect	Full Supply	Supply Cost	Weapon Cost	Graphic ID	1861	1862	1863	1864	1865	Range	Indirect?	CanSee	Can't See	0	1	2	3	4	5	6	7	8	9	10	11	12	13	14	15
+851	1	1011	 12#  Howitzer	12# Howitzer	12	23	0	12	15	159	51	0	0	0	0	0	6	2	100	75	17	15	13	9	9	4	3									
+853	1	1011	 12# Napoleon SB.	Napolean SB	15	30	0	12	17	214	54	0	0	0	0	0	8	0	100	0	20	17	15	12	11	5	3	3	2							
+854	1	1011	 3'' Ordnance  Rifle	3'' Ordnance	7	20	0	12	16	171	55	0	0	0	0	0	9	0	100	0	6	7	7	7	6	5	5	5	5	4	 					
+;	;	;	 10# Tredegar  Rifle	Tredegar RF	9	22	0	12	21	240	57	0	0	0	0	0	10	0	100	0	8	9	9	9	8	7	7	7	6	5	5						The Tredegar is the southern version of the 10# Parrott
+855	1	1011	 10# Parrot  Rifle	10# Parrot RF	8	22	0	12	21	240	57	0	0	0	0	0	10	0	100	0	8	9	9	9	8	7	7	7	6	5	5						
+856	1	1011	 14# James  Rifle	14# James RF	12	18	1	12	24	276	58	0	0	0	0	0	8	0	100	0	10	12	12	12	11	9	9	9	8	 	 						
+;	;	;	 Whitworth  Rifle	Whitworth RF	8	16	1	12	30	270	56	0	0	0	0	0	14	0	100	0	7	8	8	8	8	7	6	6	6	6	5	4	4	4	3		
+857	1	1011	 20# James  Rifle	20# James RF	14	18	2	12	27	342	59	0	0	0	0	0	9	0	100	0	12	14	14	12	12	11	10	10	10	9	 	 	 				
+858	1	1011	 20# Parrot  Rifle	20# Parrot RF	15	18	2	12	26	390	60	0	0	0	0	0	12	0	100	0	12	14	15	14	12	11	9	9	9	8	6	6	5				
+Union Mortar Gunboat																																					
+ID	Side	UnitType	Weapon Name	Nickname	Power	HandtoHand	Morale effect	Full Supply	Supply Cost	Weapon Cost	Graphic ID	1861	1862	1863	1864	1865	Range	Indirect?	CanSee	Can't See	0	1	2	3	4	5	6	7	8	9	10	11	12	13	14	15	
+870	1	1012	 Coehorn  Mortar	Coehorn Mortar	6	23	0	12	5	75	46	0	0	0	0	0	6	1	85	60	1	2	4	6	6	4	2										
+871	1	1012	 10''  Mortar	10'' Mortar	9	15	0	12	10	176	47	0	0	0	0	0	8	1	90	70	1	1	3	6	9	9	9	6	3								
+872	1	1012	 13''  Mortar	13'' Mortar	12	13	1	12	15	342	48	0	0	0	0	0	10	1	95	80	1	1	2	4	8	12	12	12	12	8	4						

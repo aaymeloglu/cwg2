@@ -1,0 +1,49 @@
+Current Battle	Confed Major	CM text	Confed Minor	Cm text	Draw	Draw text	Union Minor	Um text	Union Major	UM text
+#Battle1										
+Shiloh4h	Champ1 Stones1	99999	Champ2 Stones2	99999	Champ3 Stones3h	99999	Champ4h Stones4	99999	Champ5 Stones5	99999
+#Battle2										
+Champ1	EC 2Vicks1	99999	2Vicks2	99999	2Vicks2	99999	2Vicks3	99999	2Vicks4h	99999
+Champ2	2Vicks1	99999	2Vicks2	99999	2Vicks3	99999	2Vicks4h	99999	2Vicks4h	99999
+Champ3	2Vicks1	99999	2Vicks2	99999	2Vicks3	99999	2Vicks4h	99999	2Vicks5	99999
+Champ4h	2Vicks2	99999	2Vicks3	99999	2Vicks4h	99999	2Vicks4h	99999	2Vicks5	99999
+Champ5	2Vicks3	99999	2Vicks4h	99999	2Vicks4h	99999	2Vicks4h	99999	EC 2Vicks5	99999
+Stones1	EC Chick1	99999	Chick2	99999	Chick2	99999	Chick3h	99999	Chick3h	99999
+Stones2	Chick1	99999	Chick2	99999	Chick3h	99999	Chick3h	99999	Chick4	99999
+Stones3h	Chick1	99999	Chick2	99999	Chick3h	99999	Chick4	99999	Chick5	99999
+Stones4	Chick2	99999	Chick3h	99999	Chick3h	99999	Chick4	99999	Chick5	99999
+Stones5	Chick3h	99999	Chick3h	99999	Chick4	99999	Chick4	99999	EC Chick5	99999
+#Battle3										
+2Vicks1	EC Chat1	99999	Chat2h	99999	Chat2h	99999	Chat2h	99999	Chat3	99999
+2Vicks2	Chat1	99999	Chat2h	99999	Chat2h	99999	Chat3	99999	Chat4	99999
+2Vicks3	Chat1	99999	Chat2h	99999	Chat3	99999	Chat4	99999	Chat5	99999
+2Vicks4h	Chat2h	99999	Chat2h	99999	Chat3	99999	Chat4	99999	Chat5	99999
+2Vicks5	Chat2h	99999	Chat3	99999	Chat4	99999	Chat4	99999	Chat5	99999
+Chick1	EC Chat1	99999	Chat2h	99999	Chat2h	99999	Chat2h	99999	Chat3	99999
+Chick2	Chat1	99999	Chat2h	99999	Chat2h	99999	Chat3	99999	Chat4	99999
+Chick3h	Chat1	99999	Chat2h	99999	Chat3	99999	Chat4	99999	Chat5	99999
+Chick4	Chat2h	99999	Chat2h	99999	Chat3	99999	Chat4	99999	Chat5	99999
+Chick5	Chat2h	99999	Chat3	99999	Chat4	99999	Chat4	99999	EC Chat5	99999
+#Battle4										
+Chat1	EC Resaca1	99999	Resaca2	99999	Resaca2	99999	Resaca3	99999	Resaca4h	99999
+Chat2h	Resaca1	99999	Resaca2	99999	Resaca3	99999	Resaca4h	99999	Resaca4h	99999
+Chat3	Resaca1	99999	Resaca2	99999	Resaca3	99999	Resaca4h	99999	Resaca5	99999
+Chat4	Resaca2	99999	Resaca3	99999	Resaca4h	99999	Resaca4h	99999	Resaca5	99999
+Chat5	Resaca3	99999	Resaca4h	99999	Resaca4h	99999	Resaca4h	99999	EC Resaca5	99999
+#Battle5										
+Resaca1	EC Kennes1	99999	Kennes2	99999	Kennes2	99999	Kennes3	99999	Kennes3	99999
+Resaca2	Kennes1	99999	Kennes2	99999	Kennes3	99999	Kennes3	99999	Kennes4h	99999
+Resaca3	Kennes1	99999	Kennes2	99999	Kennes3	99999	Kennes4h	99999	Kennes5	99999
+Resaca4h	Kennes2	99999	Kennes3	99999	Kennes3	99999	Kennes4h	99999	Kennes5	99999
+Resaca5	Kennes3	99999	Kennes3	99999	Kennes4h	99999	Kennes4h	99999	EC Kennes5	99999
+#Battle6										
+Kennes1	EC Cheat1	99999	Cheat2	99999	Cheat2	99999	Cheat3	99999	Cheat3	99999
+Kennes2	Cheat1	99999	Cheat2	99999	Cheat3	99999	Cheat3	99999	Cheat4H	99999
+Kennes3	Cheat1	99999	Cheat2	99999	Cheat3	99999	Cheat4H	99999	Cheat5	99999
+Kennes4h	Cheat2	99999	Cheat3	99999	Cheat3	99999	Cheat4H	99999	Cheat5	99999
+Kennes5	Cheat3	99999	Cheat3	99999	Cheat4H	99999	Cheat4H	99999	EC Cheat5	99999
+#Battle7										
+Cheat1	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Cheat2	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Cheat3	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Cheat4H	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Cheat5	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999

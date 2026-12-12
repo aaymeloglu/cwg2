@@ -1,0 +1,8 @@
+scenario=ray1.scf
+maplabel=ray1.mlb
+terrmod=ray1.tmd
+maphex=ray1.mhx
+mapdesc=ray1.mpf
+leader=ray1.ldr
+unitdata=ray1.udt
+org=ray1.org

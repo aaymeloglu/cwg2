@@ -1,0 +1,16 @@
+campaign=AllEast.cmp
+r_leader_name=Robert E. Lee
+u_leader_name=George McClellan
+r_leader_gfx_id=38
+u_leader_gfx_id=37
+fullname=Grand Eastern Theater
+description=Every battle of the eastern theater is linked in a branching
+description= campaign.  Scenarios include all of the battles from the Bu
+description=ll Run, Valley and Peninsula campaigns, plus both of Lee's i
+description=nvasions of the North, and finally the Wilderness Campaign. 
+description= Your performance will determine which battles you can actua
+description=lly fight, with 25 potential scenarios altogether. 
+portrait=AllEast.mrt
+text=AllEast.ftd
+database=AllEast.btl
+End_battle_text=AllEast.txt

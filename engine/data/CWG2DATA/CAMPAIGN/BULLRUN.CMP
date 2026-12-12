@@ -1,0 +1,15 @@
+campaign=BullRun.cmp
+r_leader_name=PGT Beauregard
+u_leader_name=Irvin McDowell
+r_leader_gfx_id=21
+u_leader_gfx_id=39
+fullname=Bull Run Campaign
+description=The Civil War started with the Confederate attack on Fort Su
+description=mter on April 12, 1861, yet three months later there had sti
+description=ll been no major battles fought.  That would change with the
+description= Bull Run Campaign, which includes the battles of Blackburn'
+description=s Ford and First Manassas.
+portrait=BullRun.mrt
+text=BullRun.ftd
+database=BullRun.btl
+End_battle_text=BullRun.txt

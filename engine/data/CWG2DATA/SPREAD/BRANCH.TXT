@@ -1,0 +1,5 @@
+Branch ID	Name	suffix 1	suffix 2	suffix 3	suffix 4	Union Corps max rank	Conf Corps max rank	Union Corps target rank	Conf Corps target rank	Union Corps min rank	Conf Corps min rank	Union Div max rank	Conf Div max rank	Union Div target rank	Conf Div target rank	Union Div min rank	Conf Div min rank	Union Brig max rank	Conf Brig max rank	Union Brig target rank	Conf Brig target rank	Union Brig min rank	Conf Brig min rank	Union Reg max rank	Conf Reg max rank	Union Reg target rank	Conf Reg target rank	Union Reg min rank	Conf Reg min rank
+1001	Infantry	Corps	Div	Bde	Reg	1005	1005	1007	1006	1008	1007	1007	1006	1008	1007	1009	1008	1008	1007	1009	1008	1010	1009	1009	1008	1010	1009	1013	1013
+1002	Cavalry	Corps	CavDiv	CavBde	Cav	1005	1005	1007	1006	1008	1007	1007	1006	1008	1007	1009	1008	1008	1007	1009	1008	1010	1009	1009	1008	1010	1009	1013	1013
+1003	Artillery	Corps	Reserve	Bn	Btry	1005	1005	1008	1007	1010	1009	1008	1008	1010	1009	1012	1011	1010	1009	1012	1011	1013	1012	1011	1010	1013	1012	1013	1013
+1004	Naval	Flotilla	Squadron	Boat	Boat	1001	1001	1001	1001	1002	1002	1001	1001	1002	1002	1003	1003	1002	1002	1003	1003	1004	1004	1003	1003	1004	1004	1004	1004

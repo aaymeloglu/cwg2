@@ -1,0 +1,8 @@
+scenario=Winc2H.scf
+maplabel=Winc2H.mlb
+terrmod=Winc2H.tmd
+maphex=Winc2H.mhx
+mapdesc=Winc2H.mpf
+leader=Winc2H.ldr
+unitdata=Winc2H.udt
+org=Winc2H.org

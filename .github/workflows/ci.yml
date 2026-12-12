@@ -20,7 +20,7 @@ jobs:
         run: cmake --build build
       - name: Test
         run: ctest --test-dir build --output-on-failure
-      - name: Launch script (no game data in CI, so the game must exit 2 with its no-data message)
+      - name: Reject a missing data override
         run: |
           set +e
           CWG2_DATA= ./run.sh --data /nonexistent > run.out 2>&1

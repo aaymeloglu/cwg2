@@ -1,0 +1,17 @@
+campaign=Valley.cmp
+r_leader_name=Thomas J Jackson
+u_leader_name=Nathaniel Banks
+r_leader_gfx_id=26
+u_leader_gfx_id=38
+fullname=Jackson in the Valley 
+description=The Shenandoah Valley was the breadbasket of the South.  Wit
+description=hout it her soldiers and citizens would have a tough time fe
+description=eding themselves.  Both sides knew this, so the North sent a
+description= force under Gen. Banks to seize control.  The resulting str
+description=ing of battles included Kernstown, McDowell, Front Royal, Wi
+description=nchester, Cross Keys and Port Republic -- a campaign that wo
+description=uld establish Stonewall Jackson's primacy among generals.
+portrait=Valley.mrt
+text=Valley.ftd
+database=Valley.btl
+End_battle_text=Valley.txt

@@ -2,14 +2,15 @@
 
 A from-scratch native macOS rebuild of Sierra's *Civil War Generals 2* (1997),
 reimplemented in C++20/SDL2 with game logic recovered from the original binary
-via Ghidra. Personal project; original game assets are not distributed and are
-gitignored.
+via Ghidra. The checkout includes scenarios, campaigns, rule tables and sound
+effects. The game still uses the local CD extraction for graphics and music.
 
 ## Layout
 
 | Path | Contents |
 |---|---|
 | `engine/` | The C++20/SDL2 engine (CMake) |
+| `engine/data/CWG2DATA/` | 213 scenarios, 17 campaigns, 13 rule tables and 63 sound effects |
 | `tools/` | `cwg2tool` — view/play/inspect original assets and game data (LBM/PCX/WAV/SMK, scenarios, campaigns) |
 | `re/` | Ghidra scripts and exported analysis; the binary project itself is gitignored |
 | `docs/` | Design spec, implementation plans, file-format docs, oracle setup |
@@ -23,11 +24,20 @@ gitignored.
     cmake -S engine -B build -G Ninja
     cmake --build build
     ctest --test-dir build --output-on-failure
-    ./run.sh                 # builds if needed, then runs ./build/cwg2 --data iso/CWG2DATA
+    ./run.sh                 # builds if needed, then runs ./build/cwg2
     ./oracle.sh              # the original under Wine (paths for this machine; docs/oracle/setup.md)
 
-`--data` takes the CWG2DATA directory and overrides `CWG2_DATA`. Both the executable and
-corpus tests accept the absolute path to either iso/ or iso/CWG2DATA in that variable. `aiprefs.txt`, the computer opponent's
+CMake links the data under `CWG2DATA` beside the executable. Both `./run.sh` and
+`./build/cwg2` use `SCENARIO`, `CAMPAIGN`, `SPREAD` and `SOUND` from
+`engine/data/CWG2DATA` by default. Keep `PICS` under `iso/CWG2DATA` for menus
+and battles (including headless play) and `MUSIC` for the soundtrack. See the
+movie playback requirements below.
+
+`--data` takes a complete CWG2DATA directory and overrides `CWG2_DATA`. Both replace
+the entire default tree, including scenarios and campaigns. The executable and
+corpus tests accept the absolute path to either `iso/` or `iso/CWG2DATA` in that variable.
+
+`aiprefs.txt`, the computer opponent's
 settings, is read from the directory that stands in for the one beside `Cwg2.exe`. That defaults to
 the executable's own directory, where the build copies `engine/data/aiprefs.txt` (the shipped
 file, with LF line endings). `--exec-dir <dir>` (or `CWG2_EXEC_DIR`) overrides it; a directory without the file
@@ -46,9 +56,10 @@ to run the game. A video that is still a Git LFS pointer is skipped with a messa
     ./build/cwg2tool play  iso/CWG2DATA/MUSIC/DIXIE.WAV
     ./build/cwg2tool video iso/CWG2DATA/VIDEO/CA_EG_1R.SMK
     ./build/cwg2tool info  <any .LBM/.WAV/.SMK/.OVW/.MRT/.NSC/.CMP>
-    ./build/cwg2tool info  iso/CWG2DATA/SCENARIO/2FRED1.NSC   # scenario summary
+    ./build/cwg2tool info  engine/data/CWG2DATA/SCENARIO/2FRED1.NSC   # scenario summary
 
-Corpus tests parse every shipped asset (173 LBM, 113 WAV, 141 SMK); they look
+Tests for the four bundled directories run without a CD extraction.
+Full corpus tests parse every shipped asset (173 LBM, 113 WAV, 141 SMK). They look
 for game data via `CWG2_DATA` (default: `iso/`) and skip if absent. Stage 2
 adds typed loaders and referential-integrity tests over the full game
 database — every scenario, campaign, save, and rule table on the CD (~2,900

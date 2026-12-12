@@ -1,0 +1,16 @@
+campaign=Atlanta.cmp
+r_leader_name=Joseph E. Johnston
+u_leader_name=William T. Sherman
+r_leader_gfx_id=34
+u_leader_gfx_id=34
+fullname=Atlanta Campaign
+description=Three Union armies were dispatched by Gen. Grant to take one
+description= of the Confederacy's last major industrial centers.  Opposi
+description=ng Sherman's drive was Confederate Gen. J.E. Johnston.  This
+description= campaign includes Dalton, Resaca, Allatoona Pass, New Hope 
+description=Church, Kennesaw Mountain, Peach Tree Creek, Hardee's Attack
+description=, Cheatham's Attack, Ezra Church and Jonesboro. 	
+portrait=Atlanta.mrt
+text=Atlanta.ftd
+database=Atlanta.btl
+End_battle_text=Atlanta.txt

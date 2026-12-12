@@ -1,0 +1,16 @@
+campaign=AllWest.cmp
+r_leader_name=Braxton Bragg
+u_leader_name=Ulysses S. Grant
+r_leader_gfx_id=41
+u_leader_gfx_id=42
+fullname=Grand Western Theater
+description=Every battle of the western theater is linked in a branching
+description= campaign.  Scenarios include Shiloh, various assaults on Vi
+description=cksburg, Grand Gulf, Raymond, Jackson, Champion's Hill, Murf
+description=reesboro, Chickamauga, Chattanooga, Dalton, Resaca, Allatoon
+description=a Pass, New Hope Church Kennesaw Mountain and five battles a
+description=round Atlanta.
+portrait=AllWest.mrt
+text=AllWest.ftd
+database=AllWest.btl
+End_battle_text=AllWest.txt
