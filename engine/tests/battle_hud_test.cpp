@@ -1304,6 +1304,32 @@ TEST_CASE("leader portrait: the state-1 plate at the rect origin, then the portr
     CHECK(fb.pixel(6 + 68, 369 + 57) == kPortraitPlateFill[0]);
 }
 
+TEST_CASE("#203: a commander created this battle has a name and portrait before carryover", "[battle_hud]") {
+    Harness h;
+    std::vector<uint8_t> sheet(640 * 480, 0);
+    sheet[54 * 640 + 43] = 90;  // portrait 15, first pixel of column 1, row 1
+    writePbm(h.dir / "PICS" / "CLEADER.LBM", sheet);
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+
+    LeaderRecord own;
+    own.id = 1;
+    own.name = "A";
+    OrgRecord org;
+    org.id = 5;
+    BattleModel m = makeModel(0, {makeUnit(1, 0, own.id, 99999, 0, 18, 31)}, {own}, {org});
+    LeaderState& replacement = m.state.leaders.emplace_back();
+    replacement.minted = true;
+    replacement.name = "Inf Leader #0";
+    replacement.portraitGfxId = 15;
+    m.state.orgs[0].commanderIdx = 1;
+    m.state.units[0].attachedOrgIdx = 0;
+
+    const auto fb = renderPanel(h, hud, m, 0);
+    CHECK(fb.pixel(7 + 45, 428 + 3) == kFontInk);  // beyond the unit leader's one-letter name
+    CHECK(fb.pixel(8, 371) == 90);
+}
+
 TEST_CASE("leader portrait: an unresolved leader (99999) leaves the plate empty",
          "[battle_hud]") {
     Harness h;

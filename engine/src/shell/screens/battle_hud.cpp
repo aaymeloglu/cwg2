@@ -500,6 +500,18 @@ std::array<bool, 2> statCapUnderlines(const BattleState& state, const BattleUnit
     return {cap && unit.stat7 == *cap, cap && unit.stat8 == *cap};
 }
 
+std::optional<LeaderDisplay> leaderDisplay(const BattleState& state, const std::vector<LeaderRecord>* records,
+                                           int idx) {
+    if (idx < 0 || size_t(idx) >= state.leaders.size()) return std::nullopt;
+    if (records && size_t(idx) < records->size()) {
+        const LeaderRecord& record = (*records)[size_t(idx)];
+        return LeaderDisplay{record.name, record.portraitGfxId};
+    }
+    // 00462f90 appends replacements to the live table beyond the scenario's .LDR rows.
+    const LeaderState& leader = state.leaders[size_t(idx)];
+    return LeaderDisplay{leader.name, leader.portraitGfxId};
+}
+
 LeaderBoxStats leaderBoxStats(const BattleState& state, const BattleUnit& unit) {
     LeaderBoxStats box;
     box.combatCounter = unit.combatCounter;
@@ -1022,6 +1034,7 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
     // needs `u`; every other read in this method comes off `bu`.
     const UnitRecord* u = unitRecordOf(bu, roster);
     const LeaderBoxStats box = leaderBoxStats(model.state, bu);
+    const auto leader = leaderDisplay(model.state, &roster.leaders, box.leaderIdx);
 
     // Leader name and org name: two INDEPENDENT text draws at their own
     // pinned origins (FUN_0049aa30 -- see kLeaderNameX/kOrgNameX's citation
@@ -1031,20 +1044,15 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
         // FUN_0049aa30's leader slot reads the leader box's own record (0044b7a0,
         // leaderBoxStats): the attached org's commander for a current-side unit.
         // With row 0 on it shows that leader's rank name (g_RankTable[+0x64] + 4,
-        // RANK.TXT col 1), else the name. A minted leader (00462f90,
-        // rules/leader_replacement.cpp) sits past roster.leaders (state.leaders
-        // grew; the roster is immutable) and has no generated name, so it draws
-        // no name; its rank resolves like any other.
-        const int leaderIdx = box.leaderIdx;
+        // RANK.TXT col 1), else the name.
         if (rowExpanded(side, PanelRow::kLeader)) {
-            const int rankIdx = leaderIdx >= 0 ? model.state.leaders[size_t(leaderIdx)].rankIdx : -1;
+            const int rankIdx = leader ? model.state.leaders[size_t(box.leaderIdx)].rankIdx : -1;
             const auto& ranks = model.set.ranks.rows;
             if (rankIdx >= 0 && size_t(rankIdx) < ranks.size() && ranks[size_t(rankIdx)].raw.size() > 1)
                 nameFont->drawTextPreserve(fb, panel.x + kLeaderNameX[side], panel.y + kNameY,
                                            ranks[size_t(rankIdx)].raw[1]);
-        } else if (leaderIdx >= 0 && size_t(leaderIdx) < roster.leaders.size()) {
-            nameFont->drawTextPreserve(fb, panel.x + kLeaderNameX[side], panel.y + kNameY,
-                                       roster.leaders[size_t(leaderIdx)].name);
+        } else if (leader) {
+            nameFont->drawTextPreserve(fb, panel.x + kLeaderNameX[side], panel.y + kNameY, leader->name);
         }
         // FUN_0049aa30: with the unit-data toggle on, the org slot shows roster
         // +0x34, .UDT field 3 (commandStructure).
@@ -1167,25 +1175,11 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
     if (rowExpanded(side, PanelRow::kLeader)) {
         drawLeaderBox(fb, *font, box, portraitRect.x, portraitRect.y);
     } else {
-        // Leader portrait (Round-3 Item 1): 0049c080 reads the portrait id
-        // through FUN_0049d720 = FUN_0044b7a0(unit) + 0x7c, the same gated
-        // record as the name strip and the leader box (box.leaderIdx), and blits
-        // it at sub-rect +2,+2 (render_DrawTileCell). Real blit when that leader
-        // resolves AND that side's sheet loaded. With no portrait the plate stays
-        // empty (the original asserts on a missing sprite); the gold frame is only
-        // the fallback for a SCRNPART that failed to load. CLEADER.LBM for
-        // Confederate leaders, ULEADER.LBM for Union, keyed off the UNIT's own side (bu.side, Task 6), same
-        // convention the briefing screen's rebLeaderGfxId/unionLeaderGfxId
-        // split uses. A minted replacement leader (00462f90) has no roster row, so it gets
-        // the bare plate but still its sabres (its I values are real) -- the same
-        // no-portrait gap as before; the original draws both from +0x7c.
-        const int leaderIdx = box.leaderIdx;
+        // 0049c080 reads the same leader as the name strip (0049d720, 0044b7a0 + 0x7c).
         const bool portraitSheetLoaded = bu.side == 0 ? confedPortraitLoaded_ : unionPortraitLoaded_;
-        // A minted leader (00462f90, rules/leader_replacement.cpp) has no roster row, so
-        // no portrait, like an HQ-less unit.
-        if (leaderIdx >= 0 && size_t(leaderIdx) < roster.leaders.size() && portraitSheetLoaded) {
+        if (leader && portraitSheetLoaded) {
             const IndexedImage& portraitSheet = bu.side == 0 ? confedPortraits_ : unionPortraits_;
-            blitLeaderPortrait(fb, portraitSheet, roster.leaders[size_t(leaderIdx)].portraitGfxId,
+            blitLeaderPortrait(fb, portraitSheet, leader->portraitGfxId,
                               portraitRect.x + kCellInset, portraitRect.y + kCellInset);
         } else if (!sheetLoaded_) {
             drawFrame(fb, portraitRect.x, portraitRect.y, portraitRect.w, portraitRect.h, kInkGold);
