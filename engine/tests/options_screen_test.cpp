@@ -246,9 +246,8 @@ TEST_CASE("every field toggled through the dialog lands in ctx.prefs on Confirm"
     TempDir tmp{"options_allfields"};
     Harness h;
     h.ctx.prefsPath = tmp / "prefs.ini";
-    // The three greyed groups can't be clicked, so seed them non-default in the
+    // The two greyed groups can't be clicked, so seed them non-default in the
     // input prefs and assert commit preserves them (never clobbers to default).
-    h.prefs.lineOfSight = true;
     h.prefs.timeLimit = TimeLimit::Min15;
     h.prefs.turnSeparators = true;
 
@@ -260,6 +259,8 @@ TEST_CASE("every field toggled through the dialog lands in ctx.prefs on Confirm"
     clickDu(s, h.ctx, 183, 55, 77, 10);   // Music -> Random Selections (idx 3)
     clickDu(s, h.ctx, 169, 113, 81, 10);  // Combat report -> Only When I Defend (idx 3)
     clickDu(s, h.ctx, 23, 96, 53, 10);    // Full Visibility  on -> off
+    REQUIRE(s.lineOfSightEnabled());
+    clickDu(s, h.ctx, 23, 110, 55, 10);   // Line of Sight    off -> on
     clickDu(s, h.ctx, 23, 123, 51, 10);   // Line of Fire     on -> off
     clickDu(s, h.ctx, 119, 148, 61, 10);  // Sound Effects    on -> off
     clickDu(s, h.ctx, 184, 148, 51, 10);  // Video Clips      on -> off
@@ -283,8 +284,8 @@ TEST_CASE("every field toggled through the dialog lands in ctx.prefs on Confirm"
     CHECK_FALSE(p.autoResolutionSwitching);
     CHECK(p.scrollSpeed > 0);
     CHECK(p.moveSpeed > 0);
-    // Greyed groups carried through untouched.
     CHECK(p.lineOfSight);
+    // Greyed groups carried through untouched.
     CHECK(p.timeLimit == TimeLimit::Min15);
     CHECK(p.turnSeparators);
 

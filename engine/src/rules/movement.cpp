@@ -8,64 +8,16 @@
 
 #include "assets/parse_util.h"
 #include "gamedata/spread.h"
+#include "rules/los.h"
 
 namespace cwg2 {
 
-// True hex (cube/axial) distance on the staggered col*100+row grid -- the
-// SAME distance metric the attack ladders' reach rung, the return-fire reach
-// gate, retreat-hex ordering, and the AI planner/driver's own reach probes
-// all share (this function's own long-standing DRY citation below, unchanged
-// by this fix). Hoisted unchanged to movement in Stage 13 Task 4.
-// Originally promoted to combat.h (Stage 7 Task 13): the AI planner's own
-// countEnemiesWithinRange/bestAdjacentAttackHex helpers (rules/ai_planner.cpp,
-// ai.md's ai_DrlCountEnemiesWithinRange/ai_DrlBestAdjacentAttackHex) need the
-// identical distance metric, and the project's DRY directive rules out a
-// second copy.
-//
-// REWRITTEN (Wave 5 Task D, investigator pin): the prior formula --
-// `max(|dc|, |dr| + |dc|/2)`, `dc`/`dr` the raw absolute column/row deltas --
-// is NOT a hex distance; it's a "diamond" (Chebyshev-ish) approximation that
-// silently drops information at odd column-delta parities. The original
-// (`FUN_00434080` -> `FUN_00434190` axial conversion -> `FUN_00434150` cube
-// distance, raw-disasm verified, pure integer -- `FUN_00434190`'s own
-// `y' = row + (mapWidth-col)/2` cancels `mapWidth` between the two endpoints,
-// so a from-scratch, map-width-free axial conversion is the correct port,
-// not a re-derivation of that literal formula) reads exactly 1 hex FARTHER
-// than this port's old formula on ~33% of anti-diagonal deltas (never
-// closer) -- e.g. from (63,36) to (56,40)/(70,40)/(66,42) (real board
-// coordinates) the original reads distance 8, the old formula read 7,
-// letting artillery (and every other Range>1 weapon, plus the return-fire
-// reach gate, retreat-hex search, and AI reach probes) fire/reach 1 hex
-// farther than the original on those bearings.
-//
-// The axial conversion below is derived from THIS port's own ALREADY-
-// CORRECTED per-column parity convention -- hexNeighbors' own even/odd-
-// column branch (movement.cpp:57-64) and HexGeometry::absY's identical
-// stagger (hex_geometry.h:62, `kYHalf * (row*2 + ((col&1)^1))`, even columns
-// pushed a half-row lower) -- rather than re-deriving `FUN_00434190`'s own
-// mapWidth-keyed formula (which the pin above already notes is unnecessary:
-// mapWidth cancels between the two endpoints of any distance, so a
-// map-width-free axial conversion keyed on the SAME parity convention this
-// port's own hexNeighbors already established is both simpler and
-// verifiably equivalent). Setting axial `q = col`, `r = row - (col +
-// (col&1))/2` maps EVERY one of hexNeighbors' 6 offset-grid steps, at BOTH
-// column parities, to the SAME 6 axial unit vectors {(0,-1),(1,-1),(1,0),
-// (0,1),(-1,1),(-1,0)} -- confirmed by direct substitution for all 12
-// step/parity combinations (own derivation, not asserted), and cross-checked
-// against combat.cpp's own `kOppositeDir` table (each vector's index+3
-// mod 6 is its negation, matching `kOppositeDir`'s own rotation). Cube
-// distance is then the standard `max(|dq|, |dr|, |dq+dr|)` (the third term
-// is `|-(dq+dr)|`, the cube coordinate `ds = -dq-dr`'s own magnitude).
-// `combat_test.cpp`'s own "hexDistance(a,b)==1 iff b is a real hexNeighbors(a)
-// member" property test is the permanent mutation guard this class of
-// silent-approximation bug lacked.
+// 00434080 uses 00434190/00434150 just like the LOS walk. The map width cancels in the
+// axial difference, so the original grid width handles every on-board col*100+row id.
 int hexDistance(int fromHexId, int toHexId) {
-    const auto axialR = [](int col, int row) { return row - (col + (col & 1)) / 2; };
-    const auto [fromCol, fromRow] = hexColRow(fromHexId);
-    const auto [toCol, toRow] = hexColRow(toHexId);
-    const int dq = toCol - fromCol;
-    const int dr = axialR(toCol, toRow) - axialR(fromCol, fromRow);
-    return std::max({std::abs(dq), std::abs(dr), std::abs(dq + dr)});
+    const auto [c0, r0] = hexColRow(fromHexId);
+    const auto [c1, r1] = hexColRow(toHexId);
+    return colRowDistance(c0, r0, c1, r1, 100);
 }
 
 // Promoted to movement.h (Stage 7 Task 9) -- see that header's own citation.
@@ -166,7 +118,7 @@ int mpAfterDebit(int mp, int cost) {
 
 bool enemyOccupied(const BattleState& state, int side, int hexId) {
     const std::vector<int>& occupants = state.unitsAt(hexId);
-    return !occupants.empty() && occupants.front() >= 0 && size_t(occupants.front()) < state.units.size() &&
+    return !occupants.empty() && state.unitVisible(occupants.front()) &&
            state.units[size_t(occupants.front())].side != side;
 }
 

@@ -1,0 +1,14 @@
+Filters: [spotting],"every field toggled*"
+RNG seed: 3525698485
+All tests passed (119 assertions in 8 test cases)
+
+
+disabled-los detected by 1 failing assertion(s)
+exclusive-range detected by 9 failing assertion(s)
+routed-full-range detected by 1 failing assertion(s)
+ignore-sight detected by 1 failing assertion(s)
+no-discovery-stop detected by 5 failing assertion(s)
+ai-has-fog detected by 1 failing assertion(s)
+dot-leak detected by 1 failing assertion(s)
+unseen-consent detected by 1 failing assertion(s)
+ignore-save detected by 1 failing assertion(s)

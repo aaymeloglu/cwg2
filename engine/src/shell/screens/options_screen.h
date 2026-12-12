@@ -24,8 +24,8 @@ class FontAtlas;
 //
 // The dialog edits a LOCAL copy of Prefs; Confirm commits it into ctx.prefs and
 // saves to ctx.prefsPath, Escape discards (the local copy is dropped with the
-// screen). Pre-battle greyed groups (Line of Sight, all Time Limit, Turn
-// Separators — shellflow row 7) are constructed disabled.
+// screen). Line of Sight is available only with Full Visibility off.
+// Time Limit and Turn Separators are disabled before battle.
 class OptionsScreen : public Screen {
 public:
     GamePhase phase() const override { return GamePhase::Options; }

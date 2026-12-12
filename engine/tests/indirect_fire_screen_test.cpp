@@ -538,3 +538,30 @@ TEST_CASE("An indirect hit on a hostile hex whose first occupant was attacked fr
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
     CHECK(s.model().state.units[0].fired);
 }
+
+TEST_CASE("Unseen troops have no map selection, attack highlight or minimap dot", "[spotting]") {
+    for (bool full : {true, false}) {
+        Harness h(kWeaponTextIndirect);
+        Prefs prefs;
+        prefs.fullVisibility = full;
+        h.ctx.prefs = &prefs;
+        BattleScreen s(makeArtilleryModel(506, false));
+        enterWithGunSelected(s, h);
+        REQUIRE(s.model().state.unitVisible(1) == full);
+        REQUIRE(s.devAttackRangePtr());
+        CHECK(s.devAttackRangePtr()->contains(509) == full);
+        IndexedFramebuffer fb;
+        s.render(h.ctx, fb);
+        const Rect mini = s.hud().minimapContentRect();
+        CHECK((fb.pixel(mini.x + 5 * 3 + 1, mini.y + 9 * 3 + 1) == 149) == full);
+        UiEvent inspect = leftClickHex(*s.camera(), 5, 9);
+        inspect.rightButton = true;
+        s.handleEvent(h.ctx, inspect);
+        CHECK(s.model().selectedUnit == (full ? 1 : 0));
+        if (!full) {
+            s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 9));
+            REQUIRE(BattleScreenTestApi::indirectFireModalOpen(s));
+            CHECK(BattleScreenTestApi::indirectFireModal(s)->message() == kIndirectEmptyHexConfirmText);
+        }
+    }
+}

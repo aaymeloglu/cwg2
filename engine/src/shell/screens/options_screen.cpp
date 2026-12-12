@@ -160,9 +160,13 @@ void OptionsScreen::build(AppContext&) {
     combat_ = addRadio(kCombat, 4, static_cast<int>(work_.combatReport), true);
 
     fullVis_ = addCheck(kFullVis, "Full Visibility", work_.fullVisibility, true);
-    // Line of Sight greyed pre-battle (the original enables it via Full
-    // Visibility at runtime; here it stays disabled — this screen is pre-battle).
-    lineOfSight_ = addCheck(kLineOfSight, "Line of Sight", work_.lineOfSight, false);
+    // 004d3700 and 004d3150 (controls 0x4d9/0x4da).
+    lineOfSight_ = addCheck(kLineOfSight, "Line of Sight", !work_.fullVisibility && work_.lineOfSight,
+                            !work_.fullVisibility);
+    fullVis_->onChange = [this](bool full) {
+        lineOfSight_->enabled = !full;
+        if (full) lineOfSight_->setChecked(false);
+    };
     lineOfFire_ = addCheck(kLineOfFire, "Line of Fire", work_.lineOfFire, true);
     soundFx_ = addCheck(kSoundFx, "Sound Effects", work_.soundFx, true);
     // Turn Separators carries WS_DISABLED in the template (style 0x58...).

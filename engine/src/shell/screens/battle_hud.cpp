@@ -1011,7 +1011,7 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
     // for the org name, everything else comes off `bu`.
     // An empty panel draws nothing here: FUN_0049afd0 returns before any blit.
     const int idx = lastSelected_[size_t(side)].value_or(-1);
-    if (idx < 0 || size_t(idx) >= model.state.units.size()) return;
+    if (!model.state.unitVisible(idx)) return;
     if (!font) return;
     const BattleUnit& bu = model.state.units[size_t(idx)];
     const Roster& roster = model.set.roster;
@@ -1416,7 +1416,7 @@ void BattleHud::drawMinimap(AppContext& ctx, IndexedFramebuffer& fb, const Battl
     for (const BattleUnit& bu : model.state.units) {
         // A trapped (kOutcomeRemoved) or exited (#76) unit keeps its last hex in the port's stable
         // slot; the original has deleted its record (0046c670), so it draws no dot.
-        if (model.state.removedFromRoster(bu)) continue;
+        if (model.state.removedFromRoster(bu) || !model.state.unitVisible(bu)) continue;
         const int col = HexGeometry::colOf(bu.hexId);
         const int row = HexGeometry::rowOf(bu.hexId);
         if (col < 0 || col >= mapCols_ || row < 0 || row >= mapRows_) continue;

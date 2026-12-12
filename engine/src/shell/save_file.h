@@ -42,6 +42,8 @@ namespace cwg2 {
 // a file without them reads (0, 99999), and an older build ignores them.
 // Stage 51 adds [campaign] reporttext0=/reporttext1= (CampaignSave::reportText) the same way: a file
 // without them shows an empty in-battle Hospital Report.
+// Limited visibility adds fogofwar=, lineofsight= and each unit's spotted=. Older saves
+// use Full Visibility. Mid-half discoveries survive a save even beyond current spotting range.
 inline constexpr int kSaveFormatVersion = 7;
 inline constexpr int kFirstArmySaveVersion = 7;
 inline constexpr int kFirstSaveFormatVersion = 1;

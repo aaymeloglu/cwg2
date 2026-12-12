@@ -1,4 +1,5 @@
 #include "rules/turn.h"
+#include "rules/spotting.h"
 
 #include <algorithm>
 #include <optional>
@@ -103,6 +104,7 @@ EndHalfResult TurnController::endHalf(BattleState& state, const RuleTables& tabl
 }
 
 std::vector<ArrivalInfo> TurnController::closeHalf(BattleState& state, const RuleTables& tables, bool dayHalf) {
+    if (state.fogOfWar) refreshSpotting(state, tables);  // 004bf710 before 004c0070
     // 1. end-half work for the ENDING side. state_EndSideHalf itself (TOP of
     //    the original function, BEFORE the flip, orders.md §5a) was never
     //    chased past its on-board (vestigial) reinforcement pass by RE-prep
@@ -172,6 +174,7 @@ EndHalfResult TurnController::startNextHalf(BattleState& state, const RuleTables
     //    buildBattleState's roster-snapshot seeded it with.
     result.arrivals = arriveReinforcements(state, state.currentSide, state.turn, tables);
     resetUnitsForNewTurn(state, unitTypes);
+    if (state.fogOfWar) refreshSpotting(state, tables);  // 004bf710 after 004c02d0
 
     return result;
 }

@@ -28,7 +28,8 @@ OrderResult portOnlyGates(const BattleState& state, int attackerIdx, int targetH
     const std::vector<int>& occupants = state.unitsAt(targetHexId);
     if (occupants.empty()) {
         if (!allowEmptyTarget) return {false, ""};
-    } else if (state.units[size_t(occupants[0])].side == attacker.side) {
+    } else if (state.units[size_t(occupants[0])].side == attacker.side ||
+               (!allowEmptyTarget && !state.unitVisible(occupants[0]))) {
         return {false, ""};
     }
     return {true, ""};
@@ -65,8 +66,8 @@ OrderResult rangedLadder(const BattleState& state, int attackerIdx, int fromHexI
         return attackRefusal(AttackRefusal::kNotWorthy);
     // 7: 490609..49061e -- 0xc when Line of Fire is on and the LOS walk fails. Not
     // final at once (490623 cmp esi,0xc; je 490630): an indirect weapon's block
-    // clears it (enemy target kind 2, spotted under the port's all-visible model,
-    // 4906c1..4906fa) or replaces it by the 0x77 consent (empty target), so it
+    // clears it (spotted enemy, 4906c1..4906fa) or replaces it by the
+    // 0x77 consent (empty or unspotted target), so it
     // stands only for a direct weapon (490796 jne 490bc9 -> 4911cf).
     if (opts.lineOfFire && !weaponIsIndirect(attacker, weapons) &&
         attackRangeMark(fromHexId, targetHexId, range, /*weaponIndirect=*/false, /*lineOfFire=*/true, map,

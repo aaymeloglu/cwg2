@@ -211,8 +211,8 @@ double vpHexRatio(const BattleState& state, int a, int b, const ScenarioMap* map
                 const MapHex* hex = hexAt(*map, hexId);
                 if (!hex) continue;
                 const int owner = state.ownerAt(hexId);
-                if (owner == a) sumA += state.vpValueAt(*map, hexId, a);
-                else if (owner == b) sumB += state.vpValueAt(*map, hexId, b);
+                if (owner == a) sumA += state.vpPairAt(hex, hexId)[size_t(a)];
+                else if (owner == b) sumB += state.vpPairAt(hex, hexId)[size_t(b)];
             }
     return sumB == 0 ? 1000.0 : double(sumA) / double(sumB);
 }

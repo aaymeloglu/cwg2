@@ -1523,3 +1523,19 @@ TEST_CASE("Stage 44: save parsing rejects a flee mode outside 0..2 or a target o
         CHECK(parseSaveText(text, &err));
     }
 }
+
+TEST_CASE("Native saves retain visibility settings and discoveries", "[spotting]") {
+    SaveGame sg = makeFixtureSave();
+    sg.state.fogOfWar = true;
+    sg.state.lineOfSight = true;
+    sg.state.units[0].spotted = false;
+    std::string err;
+    const auto parsed = parseSaveText(writeSaveText(sg), &err);
+    INFO(err);
+    REQUIRE(parsed);
+    const auto restored = restoreBattle(*parsed, makeFixtureScenarioSet(), kFixtureTileInfo);
+    CHECK(restored.model.state.fogOfWar);
+    CHECK(restored.model.state.lineOfSight);
+    CHECK_FALSE(restored.model.state.units[0].spotted);
+    CHECK(restored.model.state.units[1].spotted);
+}

@@ -1,4 +1,5 @@
 #include "rules/movement.h"
+#include "rules/spotting.h"
 
 #include <algorithm>
 #include <map>
@@ -35,7 +36,12 @@ MoveStepPreview evaluateMoveStep(const BattleState& state, int unitIdx,
     for (int idx : state.unitsAt(step.toHexId)) {
         if (idx == unitIdx) continue;
         if (idx < 0 || size_t(idx) >= state.units.size()) return {};
-        if (state.units[size_t(idx)].side != unit.side) return {};
+        if (state.units[size_t(idx)].side != unit.side) {
+            // 0045e900 checks occupancy >= 2 even for an unseen stack. A single hidden
+            // opponent does not block the flood. The walk stops when contact is made.
+            if (state.unitVisible(idx) || state.unitsAt(step.toHexId).size() >= 2) return {};
+            continue;
+        }
         ++occupants;
         occupantIdx = idx;
     }
@@ -344,18 +350,42 @@ OrderResult executeMovePath(BattleState& state, int unitIdx, std::span<const int
     entry.before = state.units[size_t(unitIdx)];
     entry.originOrderBefore = state.unitsAt(entry.before.hexId);
 
-    const BattleUnit& unit = state.units[size_t(unitIdx)];
+    BattleUnit& unit = state.units[size_t(unitIdx)];
+    // The flood can reach a hidden opponent. Even with a malformed zero spotting range, never
+    // insert a mover into the other side's stack. Back off any intervening transit-only cells.
+    if (state.fogOfWar) {
+        for (size_t i = 0; i < path.size(); ++i) {
+            const auto& at = state.unitsAt(path[i]);
+            if (at.empty() || state.units[size_t(at.front())].side == unit.side) continue;
+            while (i > 0) {
+                const auto& prior = state.unitsAt(path[i - 1]);
+                if (prior.empty() || stackPairAllowed(unitStackOf(unit, unitTypes),
+                        unitStackOf(state.units[size_t(prior.front())], unitTypes))) break;
+                --i;
+            }
+            if (i == 0) return {false, "No path"};
+            path = path.first(i);
+            break;
+        }
+    }
     refreshUnitMorale(state, unitIdx, tables);  // 45c218, before any step
     bool submitsN = false;
     int from = unit.hexId;
-    for (const int stepHex : preview.path) {
+    int remaining = unit.mp;
+    for (const int stepHex : path) {
         applyMarchFatigue(state, unitIdx, from, stepHex, tables, rolls);
         submitsN |= takeStepHex(state, map, stepHex, unit.side, &entry.vpOwnerBefore);
+        if (state.fogOfWar)
+            remaining = mpAfterDebit(remaining, moveCost(unit, unitTypes, map, tileInfo, terrFx, transFx,
+                                                        from, stepHex));
         from = stepHex;
+        if (spotOnStep(state, unitIdx, stepHex, tables, /*moraleMove=*/false)) {
+            submitsN = true;  // 45cf7a..45cfca: discovery on a legal stop submits N and ends the walk
+            break;
+        }
     }
-
-    state.units[size_t(unitIdx)].mp = preview.resultMp;
-    state.stepUnit(unitIdx, preview.destinationHexId, unitTypes);  // 0045cdd0's place (0045d430)
+    unit.mp = state.fogOfWar ? remaining : preview.resultMp;
+    state.stepUnit(unitIdx, from, unitTypes);  // 0045cdd0's place (0045d430)
     // BattleUnit::movedThisHalf's own citation (battle_state.h, Task 8.5):
     // gates the end-turn bulk-resupply pass.
     state.units[size_t(unitIdx)].movedThisHalf = true;
@@ -446,7 +476,8 @@ int fleeEdgeCost(const BattleState& state, int unitIdx, int fromHexId, int toHex
     const std::vector<int>& occupants = state.unitsAt(toHexId);
     // The original tests naval, then occupancy, then enemy, each of the first two only for a non-enemy
     // occupant; every arm refuses, so testing enemy first is the same.
-    if (enemyOccupied(state, unit.side, toHexId)) return kBlockedMoveCost;
+    // Flee paths have no player preview. Never land on an opposing unit, seen or unseen.
+    if (!occupants.empty() && state.units[size_t(occupants.front())].side != unit.side) return kBlockedMoveCost;
     if (isNavalClass(unitClassOf(unit, tables.unitTypes)) && !occupants.empty()) return kBlockedMoveCost;
     if (occupants.size() > 1) return kBlockedMoveCost;
     const int cost = fleeStepCost(state, unitIdx, fromHexId, toHexId, zocMp, tables, mode).flee;
@@ -565,9 +596,11 @@ int walkFleePath(BattleState& state, int unitIdx, int stopHexId, const RuleTable
                 if (attack) applyMarchFatigue(state, unitIdx, from, to, tables, rolls);
                 unit.mp = mpAfterDebit(unit.mp, cost);
             }
+            const bool stop = spotOnStep(state, unitIdx, to, tables, /*moraleMove=*/retreat || attack.has_value());
             state.stepUnit(unitIdx, to, tables.unitTypes);  // 0045cdd0 (45c6e6 / 45c884)
             takeStepHex(state, tables.map, to, unit.side, nullptr);
             if (stepped) stepped->push_back(to);
+            if (stop) break;
         }
         from = to;
     }
