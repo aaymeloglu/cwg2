@@ -8,14 +8,13 @@ namespace cwg2 {
 
 namespace {
 
-// input_PixelToHex's (004748d0) own hit-test slack: -0xf near/top-left,
-// +10 far/bottom-right — asymmetric, not a uniform margin.
-constexpr int kSlackNear = 15;
-constexpr int kSlackFar = 10;
-
-bool withinSlackRect(const ScreenXY& s, int px, int py) {
-    return px > s.x - kSlackNear && px < s.x + HexGeometry::kCellW + kSlackFar &&
-           py > s.y - kSlackNear && py < s.y + HexGeometry::kCellH + kSlackFar;
+// 00474b60 compares against the stored +6c/+70 coordinates. Undo
+// 00443660's final blit offsets before testing the half-size body.
+bool withinSlackRect(const Camera& cam, const ScreenXY& s, int px, int py) {
+    const int near = cam.halfZoom() ? 8 : 15;
+    const int far = cam.halfZoom() ? 5 : 10;
+    return px > s.x - near && px < s.x + cam.cellW() + far &&
+           py > s.y - near && py < s.y + cam.cellH() + far;
 }
 
 struct Candidate {
@@ -26,6 +25,11 @@ struct Candidate {
 }  // namespace
 
 ScreenXY hexToScreen(const Camera& cam, int col, int row) {
+    if (cam.halfZoom()) {
+        const int x = cam.pitchX() * col - 6;
+        const int y = cam.cellH() * row + ((col & 1) ? -13 : 2);
+        return {x - cam.pixelOffsetX() - 3, y - cam.pixelOffsetY() - 5 + cam.contentTopY()};
+    }
     // + contentTopY(): the menu-bar content shift (DAT_005f4de8) added to the
     // map's screen origin -- 0 unless the battle menu bar is visible.
     return {HexGeometry::absX(col) - cam.pixelOffsetX() + HexGeometry::kOriginBias,
@@ -41,7 +45,13 @@ std::optional<HexRef> pixelToHex(const Camera& cam, int px, int py) {
     // rather than a half-span guess, so this scan can't leave a blind strip
     // at the viewport's far edges. Already clamped to [0,mapCols-1] x
     // [0,mapRows-1], matching the shard's own `-1 < col`/`-1 < row` guards.
-    const VisibleHexRange range = cam.visibleHexRange(1);
+    VisibleHexRange range = cam.visibleHexRange(1);
+    if (cam.halfZoom()) {
+        range.colLo = cam.scrollCol();
+        range.rowLo = cam.scrollRow();
+        px -= 3;
+        py -= 5;
+    }
 
     std::array<Candidate, 3> hits{};
     int count = 0;
@@ -51,7 +61,7 @@ std::optional<HexRef> pixelToHex(const Camera& cam, int px, int py) {
     for (int row = range.rowLo; row <= range.rowHi && count < 3; ++row) {
         for (int col = range.colLo; col <= range.colHi && count < 3; ++col) {
             const ScreenXY s = hexToScreen(cam, col, row);
-            if (withinSlackRect(s, px, py)) hits[size_t(count++)] = {{col, row}, s};
+            if (withinSlackRect(cam, s, px, py)) hits[size_t(count++)] = {{col, row}, s};
         }
     }
 
@@ -67,13 +77,13 @@ std::optional<HexRef> pixelToHex(const Camera& cam, int px, int py) {
     if (count < 3) {
         for (int row = range.rowLo; row <= range.rowHi && count < 3; ++row) {
             const ScreenXY s = hexToScreen(cam, -1, row);
-            if (withinSlackRect(s, px, py)) hits[size_t(count++)] = {{-1, row}, s};
+            if (withinSlackRect(cam, s, px, py)) hits[size_t(count++)] = {{-1, row}, s};
         }
     }
     if (count < 3) {
         for (int col = range.colLo; col <= range.colHi && count < 3; ++col) {
             const ScreenXY s = hexToScreen(cam, col, -1);
-            if (withinSlackRect(s, px, py)) hits[size_t(count++)] = {{col, -1}, s};
+            if (withinSlackRect(cam, s, px, py)) hits[size_t(count++)] = {{col, -1}, s};
         }
     }
 
@@ -85,8 +95,8 @@ std::optional<HexRef> pixelToHex(const Camera& cam, int px, int py) {
     int best = 0;
     long long bestDist = -1;
     for (int i = 0; i < count; ++i) {
-        const int cx = hits[size_t(i)].s.x + HexGeometry::kCellW / 2;
-        const int cy = hits[size_t(i)].s.y + HexGeometry::kCellH / 2;
+        const int cx = hits[size_t(i)].s.x + cam.cellW() / 2;
+        const int cy = hits[size_t(i)].s.y + cam.cellH() / 2 - (cam.halfZoom() ? 4 : 0);
         const long long dx = px - cx, dy = py - cy;
         const long long dist = dx * dx + dy * dy;
         if (bestDist < 0 || dist <= bestDist) {

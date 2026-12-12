@@ -10,9 +10,8 @@
 namespace cwg2 {
 
 // Unit status-overlay cells cut from MAPBITS.LBM / NMAPBITS.LBM (night) —
-// full zoom only; HALFBITS.LBM/NHALFBIT.LBM's half-zoom twins are out of
-// scope. All four banks below share one sheet and one 70x60
-// (HexGeometry::kCellW/kCellH) grid; the (cellX,cellY) formulas are read
+// or HALFBITS.LBM / NHALFBIT.LBM for the half-size map. The grid
+// addresses match at both scales. The (cellX,cellY) formulas are read
 // directly off render_LoadMapBits's (00443dd0) register-call literals, which
 // is the only place the packing exists (there's no table).
 //
@@ -20,7 +19,7 @@ namespace cwg2 {
 // by this set) — the MapBitsSet must outlive any CellRef taken from it.
 class MapBitsSet {
 public:
-    static MapBitsSet load(const GameDataPaths& paths, bool night);
+    static MapBitsSet load(const GameDataPaths& paths, bool night, bool halfZoom = false);
     static MapBitsSet forTest(IndexedImage sheet);
 
     // Box/counter unit fallback — drawn instead of the figure only for an
@@ -67,16 +66,7 @@ public:
     // g_MoveRangeUnreachableTile/...Half (MAPBITS.LBM, not MASK*.LBM --
     // registered by render_LoadMapBits 00443dd0, the SAME loader/sheet as
     // the org markers, dug-in shovel, stack pips, and the big-star cell)").
-    // g_MoveRangeUnreachableTile (005a8c34-adjacent, re/export/decomp's
-    // 00443dd0_render_LoadMapBits.c line 222): 00443dd0 registers the
-    // FULL-zoom cell at pixel rect (0,0x1a4,0x46,0x3c) = (0,420,70,60) ->
-    // cellX 0, cellY 7 -- CODE-EXACT, not a candidate/guess (this task's own
-    // research: the RE notes' own "the exact cell needs identifying" framing
-    // undersold how directly this resolves once the loader's OWN
-    // registration call is read). g_MoveRangeUnreachableTileHalf's sibling
-    // registration (line 227) is the HALFBITS.LBM/NHALFBIT.LBM half-zoom
-    // twin -- out of scope, matching this class's own half-zoom exclusion
-    // (Stage 5's deferred half-zoom art gap, gameplay.md's own scope ruling).
+    // 00443dd0 registers the same grid cell (0, 7) at both scales.
     std::optional<CellRef> moveRangeUnreachable() const;
     // 004b7a40's mark-2 overlay DAT_005a8da0: render_LoadMapBits (00443dd0:232)
     // registers MAPBITS.LBM rect (70,420,70,60) -- the cell right of the shade tile.
@@ -87,6 +77,8 @@ public:
     std::optional<CellRef> vpValueOwner(int owner) const;
 
 private:
+    bool halfZoom_ = false;
+    CellRef cell(int col, int row) const;
     std::unique_ptr<IndexedImage> sheet_;
 };
 

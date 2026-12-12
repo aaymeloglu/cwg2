@@ -55,7 +55,7 @@ std::vector<MenuColumn> buildBattleMenu102() {
     m.push_back({"Display",
                  {E::item("Grid", "G", menu_cmd::kGrid, true),
                   E::item("Overview Map", "O", menu_cmd::kOverview, /*checkable=*/true),
-                  E::item("Zoom In/Out", "Z", 0x9cc4),
+                  E::item("Zoom In/Out", "Z", menu_cmd::kZoom, true),
                   E::item("Times Defended Markers", "I", menu_cmd::kTimesDefended, /*checkable=*/true),
                   E::item("Movement/LOF Range Grayout", "Ctrl-M", menu_cmd::kRangeGrayout, /*checkable=*/true), E::sep(),
                   E::item("Show Victory Point Locations", "Ctrl-F2", menu_cmd::kHighlights[0], /*checkable=*/true),

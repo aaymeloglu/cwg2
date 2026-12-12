@@ -301,7 +301,7 @@ constexpr int kRightSlotX = 450;
 
 // The strip buttons' MOUSE01.LBM cuts (00453f70; pins-s50-hud.md, pins-s56-hud.md), 19 rows, colour 0 keyed
 // (none of the cuts below has a keyed pixel). ButtonBar offsets use the strip block.
-// TurnDisplay offsets use its window origin (004c4bb0). Zoom remains unwired.
+// TurnDisplay offsets use its window origin (004c4bb0).
 struct StripCut {
     int srcX, srcY, w;
     bool turnGroup;  // TurnDisplay's block (kTurnGroupSrc), else the ButtonBar block (kBbGroupSrc)
@@ -799,7 +799,7 @@ bool BattleHud::handleEvent(const UiEvent& e, Camera& cam) {
             } else if (content.contains(e.x, e.y)) {
                 // 00432230 -> 00432350 offsets the client click before conversion.
                 // Camera also clamps negative coordinates at the north and west edges.
-                cam.scrollTo((e.x - content.x - 11) / kMinimapHexPx, (e.y - content.y - 5) / kMinimapHexPx);
+                cam.scrollToFocus((e.x - content.x - 11) / kMinimapHexPx, (e.y - content.y - 5) / kMinimapHexPx);
             }
             return true;  // the frame consumes clicks too
         }

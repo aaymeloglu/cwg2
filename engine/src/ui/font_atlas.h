@@ -60,6 +60,7 @@ public:
 
     static FontAtlas carve(const IndexedImage& sheet, const CarveSpec& spec);
 
+    int cellWidth() const { return cellWidth_; }
     int height() const { return cellHeight_; }
     int lineAdvance() const { return lineAdvance_; }
     int spacing() const { return 0; }  // advance gap is baked into glyph widths

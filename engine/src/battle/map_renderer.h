@@ -59,7 +59,7 @@ public:
     // battlefield.md's directly-sampled oracle RGB triples (blue (0,0,245),
     // white (255,255,255), red (234,51,35) — see map_renderer.cpp's own
     // citation).
-    static UnitChromeSet generate(const std::array<Color, 256>& palette);
+    static UnitChromeSet generate(const std::array<Color, 256>& palette, bool halfZoom = false);
 
     // Friendly at-rest (blue) / friendly selected (white) / enemy selected
     // (red) hex outline.
@@ -71,6 +71,7 @@ public:
 
 private:
     std::unique_ptr<IndexedImage> sheet_;         // vpFlag only
+    bool halfZoom_ = false;
     std::unique_ptr<IndexedImage> outlineSheet_;  // outline only (generate()/forTestOutline())
 };
 

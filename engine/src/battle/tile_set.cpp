@@ -54,8 +54,9 @@ cwg2::IndexedImage buildMinimapPage(const cwg2::IndexedImage& full) {
 
 namespace cwg2 {
 
-TileSet TileSet::load(const GameDataPaths& paths, const TileInfoTable& table, bool night) {
+TileSet TileSet::load(const GameDataPaths& paths, const TileInfoTable& table, bool night, bool halfZoom) {
     TileSet ts;
+    ts.halfZoom_ = halfZoom;
     ts.table_ = table;
     ts.paths_ = paths;
     ts.night_ = night;
@@ -79,7 +80,8 @@ const IndexedImage* TileSet::pageSheet(int page) const {
     if (page < 0 || static_cast<size_t>(page) >= pages_.size()) return nullptr;
     if (!pages_[page]) {
         if (!lazy_) return nullptr;  // defensive: forTest currently never leaves a slot null
-        const std::string filename = (night_ ? "NHEX" : "HEX") + std::to_string(page + 1) + ".LBM";
+        const char* prefix = halfZoom_ ? (night_ ? "NHALF" : "HALF") : (night_ ? "NHEX" : "HEX");
+        const std::string filename = prefix + std::to_string(page + 1) + ".LBM";
         pages_[page] = std::make_unique<IndexedImage>(loadLbm(paths_.picsDir() / filename));
     }
     return pages_[page].get();
@@ -101,7 +103,7 @@ std::optional<CellRef> TileSet::cellForTileId(int tileId) const {
     const TileInfoRow& r = table_.rows[row];
     const IndexedImage* sheet = pageSheet(r.page);
     if (!sheet) return std::nullopt;
-    return gridCell(sheet, r.cellX, r.cellY, HexGeometry::kCellW, HexGeometry::kCellH);
+    return gridCell(sheet, r.cellX, r.cellY, HexGeometry::width(halfZoom_), HexGeometry::height(halfZoom_));
 }
 
 std::optional<CellRef> TileSet::minimapCellForTileId(int tileId) const {

@@ -170,23 +170,14 @@ void BattleScreen::centerCameraOnFirstPlayerUnit() {
     const std::optional<int> stateIdx = unitCycle_.front();
     if (!stateIdx || !model_.state.unitVisible(*stateIdx)) return;
     const BattleUnit& u = model_.state.units[size_t(*stateIdx)];
-    // FUN_004b7660 (battlefield.md "CAMERA CENTRING -- PARTIAL", Task 13
-    // pin): scrollTo(col - halfSpanX/2, row - halfSpanY/2). halfSpanX/Y are
-    // Camera::kHalfSpanX/Y (camera.h's own citation: render_ClampViewport's
-    // 0049fde0 dynamic per-viewport-state formula, evaluated at the battle-
-    // open window state's fixed inputs, disassembly-confirmed Round-3 Item 3)
-    // -- shared with Camera's own max-scroll clamp, not a second, locally
-    // duplicated copy of the same two constants. Oracle shots 13 and 23 are
-    // BULL2H (#147): its unit 1015 (69,46) scrolls to (63,43), the shots'
-    // "Lookout Hill" framing (columns as measured; the measured top row is
-    // 1-1.7 rows lower, battlefield.md). BULL1's 1003 (61,34) gives (55,31).
     centerCameraOnHex(u.hexId);
 }
 
 void BattleScreen::centerCameraOnHex(int hexId) {
     if (!camera_) return;
-    camera_->scrollTo(HexGeometry::colOf(hexId) - (Camera::kHalfSpanX / 2),
-                      HexGeometry::rowOf(hexId) - (Camera::kHalfSpanY / 2));
+    // 004b7660 uses the live spans for the current scale.
+    camera_->scrollToFocus(HexGeometry::colOf(hexId) - camera_->spanX() / 2,
+                           HexGeometry::rowOf(hexId) - camera_->spanY() / 2);
 }
 
 void BattleScreen::selectFirstPlayerUnit() {
@@ -400,18 +391,13 @@ void BattleScreen::loadPeriodArt(AppContext& ctx, bool night) {
     // range, so the whole-palette install matches. MAINSCR2/NMAINSC2 (the menu-bar layout twins)
     // are not used: MAINSCRN = MAINSCR2, and NMAINSCR differs from NMAINSC2 in entry 18 only.
     const IndexedImage bg = loadLbm(ctx.paths.picsDir() / (night ? "NMAINSCR.LBM" : "MAINSCRN.LBM"));
-    TileSet tiles = TileSet::load(ctx.paths, tileInfo_, night);
-    // render_LoadHexTiles(1) decodes the pages here; decoding the ones this map draws (base tiles
-    // and overlays) makes a missing HEX/NHEX page fail now, before anything is installed, rather
-    // than at the next paint. Pages the map never draws stay lazy.
-    for (const MapHex& hex : model_.set.map.hexes) {
-        (void)tiles.cellForTileId(hex.tileId);
-        for (const int overlay : hex.list3) (void)tiles.cellForTileId(overlay);
-    }
-    ModifierCells mods = ModifierCells::load(ctx.paths, night);
-    MapBitsSet mapBits = MapBitsSet::load(ctx.paths, night);
+    PaletteManager palette;
+    palette.setMaster(bg.palette);
+    PeriodArt full = mapArt(ctx.paths, night, false, palette.master());
+    std::optional<PeriodArt> half;
+    if (camera_ && camera_->halfZoom()) half = mapArt(ctx.paths, night, true, palette.master());
 
-    ctx.palette.setMaster(bg.palette);
+    ctx.palette = palette;
     ctx.style.resolve(ctx.palette.master());
     // Closing a full-screen overlay (each installs its backdrop's palette) restores this.
     battlePalette_ = ctx.palette.master();
@@ -420,13 +406,43 @@ void BattleScreen::loadPeriodArt(AppContext& ctx, bool night) {
     turnModalStyle_.resolve(ctx.palette.master());
     resupplyModalStyle_.resolve(ctx.palette.master());
     menuBar_.resolve(ctx.palette.master());
-    // Item 2 (hex-outline chrome) is generated, not loaded: nearestIndex against the
-    // oracle-sampled ring colours (map_renderer.h), so it follows the palette.
-    chrome_ = UnitChromeSet::generate(ctx.palette.master());
-    tiles_ = std::move(tiles);
-    mods_ = std::move(mods);
-    mapBits_ = std::move(mapBits);
+    fullArt_ = std::move(full);
+    if (half) halfMap_->art = std::move(*half);
+    else halfMap_.reset();
     model_.night = night;
+}
+
+BattleScreen::PeriodArt BattleScreen::mapArt(const GameDataPaths& paths, bool night, bool halfZoom,
+                                             const std::array<Color, 256>& palette) const {
+    TileSet tiles = TileSet::load(paths, tileInfo_, night, halfZoom);
+    // Resolve every used page before publishing a new period or zoom level.
+    for (const MapHex& hex : model_.set.map.hexes) {
+        (void)tiles.cellForTileId(hex.tileId);
+        for (const int overlay : hex.list3) (void)tiles.cellForTileId(overlay);
+    }
+    return {std::move(tiles), ModifierCells::load(paths, night, halfZoom),
+            MapBitsSet::load(paths, night, halfZoom), UnitChromeSet::generate(palette, halfZoom)};
+}
+
+void BattleScreen::toggleZoom(AppContext& ctx) {
+    if (!camera_) return;
+    if (!halfMap_) {
+        try {
+            // 0049fa20: both the half-map labels and number overlays use 005e0aa0.
+            constexpr FontAtlas::CarveSpec font{0, 430, 28, 440, 7, 10, 10, "half map"};
+            halfMap_.emplace(mapArt(ctx.paths, model_.night, true, battlePalette_),
+                             UnitSpriteSet::load(ctx.paths, true),
+                             FontAtlas::carve(loadLbm(ctx.paths.picsDir() / "FONTS.LBM"), font));
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "cwg2: could not zoom map: %s\n", e.what());
+            return;
+        }
+    }
+    camera_->toggleZoom();
+    const bool half = camera_->halfZoom();
+    const PeriodArt& art = half ? halfMap_->art : fullArt_;
+    renderer_.emplace(art.tiles, art.mods, half ? halfMap_->sprites : sprites_, art.bits, art.chrome, unitTypes_);
+    menuBar_.setChecked(menu_cmd::kZoom, half);
 }
 
 void BattleScreen::playBattleMusic(AppContext& ctx, bool night, bool sameId) {
@@ -719,6 +735,11 @@ bool BattleScreen::pressHudButton(const UiEvent& e) {
         if (!aiTurn) startButtonPress(BattleHud::kEndTurnButtonIndex, [this](AppContext& c) { endTurn(c); });
         return true;
     }
+    // 004c3ca0, zone 0x37f. The display button also works while watching an AI half.
+    if (hud_.buttonClicked(e, BattleHud::kZoomButtonIndex)) {
+        startButtonPress(BattleHud::kZoomButtonIndex, [this](AppContext& c) { toggleZoom(c); });
+        return true;
+    }
     // Zone 0x380: only with an undo pending (g_UndoSnapshotPending, 4c3f72); otherwise
     // audio_PlaySfx(0x41b), which plays nothing (4c3fdd). Then it posts 0x9cc3 (004d03b0:801-829).
     if (hud_.buttonClicked(e, BattleHud::kUndoButtonIndex)) {
@@ -934,6 +955,9 @@ void BattleScreen::dispatchMenuCommand(AppContext& ctx, int command) {
             // actually stops it if dispatchMenuCommand is ever reached another
             // way (e.g. a future test seam bypassing the greyed hit-test).
             if (!aiControlsCurrentSide() && !model_.placingCommanderOrg) endTurn(ctx);
+            break;
+        case menu_cmd::kZoom:
+            if (!anyModalOpen()) toggleZoom(ctx);  // 004d03b0, no press flash on menu or accelerator
             break;
         case menu_cmd::kGrid:
         case menu_cmd::kOverview:
@@ -2269,6 +2293,8 @@ void BattleScreen::enter(AppContext& ctx) {
     hud_.setOverviewVisible(true);
     for (int cmd : menu_cmd::kHighlights) menuBar_.setEnabled(cmd, true);
     syncDisplayMenu();
+    menuBar_.setEnabled(menu_cmd::kZoom, true);
+    menuBar_.setChecked(menu_cmd::kZoom, false);
     if (ctx.menuFont) menuBar_.layout(*ctx.menuFont);
     for (int cmd : {menu_cmd::kNew, menu_cmd::kExit, menu_cmd::kEndTurn,
                     menu_cmd::kGrid, menu_cmd::kOverview, menu_cmd::kTimesDefended, menu_cmd::kRangeGrayout,
@@ -2338,7 +2364,7 @@ void BattleScreen::enter(AppContext& ctx) {
         // Stage 7 Task 9: the combat-clip table (gamedata/videotable.h),
         // loaded the same way/place as soundFx_ just above.
         videoTable_ = loadVideoTable(ctx.paths.spreadDir() / "VIDEO.TXT");
-        renderer_.emplace(tiles_, mods_, sprites_, mapBits_, chrome_, unitTypes_);
+        renderer_.emplace(fullArt_.tiles, fullArt_.mods, sprites_, fullArt_.bits, fullArt_.chrome, unitTypes_);
 
         // Stage 7 Task 15: the AI turn driver, built ONLY when this battle
         // actually has an AI seat (model_.state.aiControlled, set before this
@@ -2381,7 +2407,7 @@ void BattleScreen::enter(AppContext& ctx) {
         hud_.resetMinimap(model_.set.map.info.xsize, model_.set.map.info.ysize);
         // Task 13 live-session round 2: side-mirrored button strip
         // (battle_hud.h's setCurrentSide citation) and the minimap's real
-        // per-hex terrain (attachTileSet -- tiles_ is already loaded above
+        // per-hex terrain (attachTileSet -- fullArt_.tiles is already loaded above
         // and, per this class's own lifetime-contract comment, outlives this
         // screen's hud_ member). Stage 6 Task 7: currentSide, not
         // playerSide (see centerCameraOnFirstPlayerUnit's own citation) --
@@ -2395,7 +2421,7 @@ void BattleScreen::enter(AppContext& ctx) {
         // above predates this AI-aware check, so re-assert it here the same
         // way finishEndTurn() does at every later half boundary.
         menuBar_.setEnabled(menu_cmd::kEndTurn, !aiControlsCurrentSide());
-        hud_.attachTileSet(&tiles_);
+        hud_.attachTileSet(&fullArt_.tiles);
         // Stage 6 Task 11: the panel's own live fire-estimate number
         // (rules/fire_estimate.h) -- unitTypes_/weapons_ are already loaded
         // above and, per attachTileSet's own established lifetime contract,
@@ -2567,17 +2593,6 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
         return;
     }
 
-    // Stage 6 Task 8.5: F = change formation, R = rest/resupply (gameplay.md
-    // §4's own hotkey table -- Z/zoom stays deferred, Stage 5's own art
-    // gap). Bare letter keys arrive as TextChar (main.cpp's own mapKey
-    // citation: only Ctrl/Cmd-modified keys become a dedicated UiKey), so
-    // this is intentionally NOT a KeyDown branch.
-    // Stage 7 Task 15 fix round (sibling gap to the deadlock fix above): F/R
-    // are ORDER-issuing hotkeys (formation toggle / open the rest ladder) --
-    // inert while the AI owns the current side, same rule every other
-    // order-issuing path below observes (aiControlsCurrentSide()'s own
-    // citation). Falls through to the shared `return` either way (no other
-    // TextChar does anything here).
     if (e.type == UiEvent::TextChar) {
         // Accelerator table 107 (U2), unmodified keys: Next is `=`, N and numpad plus; Previous is `-`, P
         // and numpad minus; Skip is S and Centre is C; Dig In D, Rest R, Change Formation F (#273). The
@@ -2591,6 +2606,9 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
                 return;
             case 's': case 'S':
                 dispatchMenuCommand(ctx, menu_cmd::kSkipUnit);
+                return;
+            case 'z': case 'Z':
+                dispatchMenuCommand(ctx, menu_cmd::kZoom);
                 return;
             case 'a': case 'A':
                 dispatchMenuCommand(ctx, menu_cmd::kReassignCommander);
@@ -2977,17 +2995,9 @@ void BattleScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
     fb.clear(0);
 
     if (camera_ && renderer_) {
-        // Task 13 live-session round 2 fidelity fix: map labels ("Lookout
-        // Hill", "Chambersburg Pike", ...) are SOLID GOLD in the oracle
-        // captures (23/27/28-*.png), not black-with-gold-highlight -- i.e.
-        // the menu font's ink (battle_hud.cpp's own two-ink-region citation:
-        // kMenuFontSpec is baked solid gold, kSmallFontSpec black+gold),
-        // matching menuFont's use for the HUD's own leader/org names and
-        // message strip, not smallFont's use for panel digits. render_Draw-
-        // MapLabel (004b72f0) doesn't name which font/ink it selects in the
-        // shard chased so far, so this is matched to the capture rather than
-        // a further decompile hop.
-        const FontAtlas* labels = reports_.active(MapReport::Labels) ? ctx.menuFont.get() : nullptr;
+        // 004b72f0 and the numeric report passes share the zoom-specific font.
+        const FontAtlas* mapFont = camera_->halfZoom() ? &halfMap_->font : ctx.menuFont.get();
+        const FontAtlas* labels = reports_.active(MapReport::Labels) ? mapFont : nullptr;
         renderer_->renderTerrain(fb, *camera_, model_, labels);
         // Stage 6 Task 8: moveRange_ (nullopt when no own-side unit is
         // selected -- BattleScreenInput::recomputeMoveRange's own citation)
@@ -2997,8 +3007,6 @@ void BattleScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
         // Stage 6 playtest bug 10: attackRangePtr() is the selected unit's
         // planAttack set -- MapRenderer leaves those enemy hexes unshaded so
         // attackable enemies render normally instead of greyed.
-        // Stage 6 Task 14: showVpLocations_ gates the captured-hex VP flag
-        // (Display > "Show Victory Point Locations" toggle).
         // Stage 6 playtest bug 9: while a move animation is in flight, hand the
         // renderer the sliding unit + the hex it currently occupies so the
         // sprite steps hex-by-hex instead of teleporting to its (already-final)
@@ -3014,8 +3022,8 @@ void BattleScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
         }
         // Stage 14 T4 (P-13): input_.indirectBlindPtr() is the mark-2 subset.
         std::optional<MapReportPaint> reportPaint;
-        if (reports_.hasNumbers() && ctx.menuFont)
-            reportPaint.emplace(reports_, input_.ruleTables(), *ctx.menuFont, rulesDifficulty(ctx.prefs),
+        if (reports_.hasNumbers() && mapFont)
+            reportPaint.emplace(reports_, input_.ruleTables(), *mapFont, rulesDifficulty(ctx.prefs),
                                 [this](int i) { return model_.state.unitVisible(i); });
         // AI orders still need the planner's range caches. Their shading would give away a hidden unit.
         const bool showRanges = model_.display.grayout && model_.state.currentSide == campaignSideFlag() &&

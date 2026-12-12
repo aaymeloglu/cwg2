@@ -54,6 +54,7 @@ constexpr int kGrid = 0x9c48;
 constexpr int kOverview = 0x9c55;
 constexpr int kTimesDefended = 0x9cd7;
 constexpr int kRangeGrayout = 0x9c76;
+constexpr int kZoom = 0x9cc4;                 // Display > Zoom In/Out (40132)
 constexpr int kShowVpLocations = 0x9cda;      // Display > Show Victory Point Locations (40154)
 // 00455ff0, in BattleModel::Highlight / accelerator order.
 inline constexpr std::array kHighlights = {kShowVpLocations, 0x9cee, 0x9cef, 0x9cf0, 0x9cf1, 0x9cf2};

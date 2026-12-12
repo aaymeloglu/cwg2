@@ -372,6 +372,7 @@ public:
     // TurnDisplay's own trio (index 6-8: undo/zoom/end turn -- kButtonCount's
     // own citation). Stage 6 Task 7 wires end-turn; Task 8 wires undo.
     static constexpr int kEndTurnButtonIndex = 8;
+    static constexpr int kZoomButtonIndex = 7;
     static constexpr int kUndoButtonIndex = 6;
     // ButtonBar1's own trio (index 0-2 -- kHints' own citation, battle_hud.cpp).
     // Stage 6 Task 8.5 wires all three.

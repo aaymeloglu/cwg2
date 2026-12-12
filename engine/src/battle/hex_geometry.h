@@ -56,6 +56,8 @@ class Camera;
 struct HexGeometry {
     static constexpr int kCellW = 70, kCellH = 60;
     static constexpr int kXPitch = 53, kYHalf = 30;
+    static constexpr int width(bool half) { return half ? 35 : kCellW; }
+    static constexpr int height(bool half) { return half ? 30 : kCellH; }
     static constexpr int kOriginBias = -5;
 
     static constexpr int absX(int col) { return kXPitch * col; }
@@ -75,7 +77,7 @@ struct ScreenXY {
     int x = 0, y = 0;
 };
 
-// (53*col [+30 if col odd], 30*row*2) - cam.pixelOffset{X,Y}() + the -5
+// Half zoom uses 00443660 (map-zoom.md Z2). Full zoom uses the -5
 // sprite-origin bias, per render_HexToScreen (00484800): the same math with
 // the per-hex absolute coordinate replaced by HexGeometry::absX/absY (the
 // original's writer for those is unlocated but recomputable, see above).

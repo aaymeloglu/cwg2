@@ -148,6 +148,7 @@ target_sources(cwg2_tests PRIVATE tests/spotting_test.cpp)
 target_sources(cwg2_tests PRIVATE tests/occupant_order_test.cpp)
 target_sources(cwg2_tests PRIVATE tests/map_reports_test.cpp)
 target_sources(cwg2_tests PRIVATE tests/battle_display_test.cpp)
+target_sources(cwg2_tests PRIVATE tests/map_zoom_test.cpp)
 # Stage 45: the campaign soak through the real shell (hidden, [.soak]; see the file head).
 target_sources(cwg2_tests PRIVATE tests/campaign_soak_test.cpp)
 # The HD replacement videos: the reader against a committed fixture, and the 141 videos against their SMKs.

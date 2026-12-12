@@ -1,0 +1,13 @@
+Filters: [map-zoom]
+RNG seed: 2056345524
+All tests passed (869 assertions in 8 test cases)
+
+
+lose-centre detected by 4 failing assertion(s)
+omit-extra-row detected by 1 failing assertion(s)
+miss-hit-offset detected by 1 failing assertion(s)
+wrong-unit-size detected by 1 failing assertion(s)
+wrong-night-art detected by 1 failing assertion(s)
+wrong-report-offset detected by 1 failing assertion(s)
+skip-press detected by 1 failing assertion(s)
+ignore-key detected by 4 failing assertion(s)

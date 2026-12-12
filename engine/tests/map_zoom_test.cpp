@@ -1,0 +1,202 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include "assets/lbm.h"
+#include "battle_screen_test_util.h"
+#include "corpus_util.h"
+
+using namespace cwg2;
+
+namespace {
+void installHalfArt(test::Harness& h) {
+    const auto pics = h.dir / "PICS";
+    for (const char* name : {"HALFBITS.LBM", "NHALFBIT.LBM", "HALFMOD.LBM", "NHALFMOD.LBM"})
+        test::writeMinimalLbm(pics / name, 320, 240, 0);
+    for (const char* name : {"S1.LBM", "S2.LBM", "S3.LBM", "S4.LBM", "N1.LBM", "N2.LBM", "N3.LBM", "N4.LBM"})
+        test::writeMinimalLbm(pics / name, 320, 240, 61);
+    test::writeMinimalLbm(pics / "HALF1.LBM", 320, 240, 41);
+    test::writeMinimalLbm(pics / "NHALF1.LBM", 320, 240, 42);
+    test::writeMinimalLbm(pics / "FONTS.LBM", 640, 480, 0);
+}
+}  // namespace
+
+TEST_CASE("Zoom preserves the centre and distinguishes toggle, scroll and focus bounds", "[map-zoom]") {
+    Camera cam(80, 60);
+    cam.scrollTo(23, 18);
+    cam.toggleZoom();
+    CHECK(cam.scrollCol() == 17);
+    CHECK(cam.scrollRow() == 15);
+    CHECK(cam.maxScrollCol() == 56);
+    CHECK(cam.maxScrollRow() == 47);
+    cam.toggleZoom();
+    CHECK(cam.scrollCol() == 23);
+    CHECK(cam.scrollRow() == 18);
+    cam.scrollTo(80, 60);
+    cam.toggleZoom();
+    CHECK(cam.scrollCol() == 56);
+    CHECK(cam.scrollRow() == 46);
+    cam.scrollBy(1, 1);
+    CHECK(cam.scrollCol() == 56);
+    CHECK(cam.scrollRow() == 47);
+    cam.scrollToFocus(79, 59);
+    CHECK(cam.scrollCol() == 55);
+    CHECK(cam.scrollRow() == 47);
+    Camera tiny(4, 3);
+    tiny.toggleZoom();
+    CHECK(tiny.scrollCol() == 0);
+    CHECK(tiny.scrollRow() == 0);
+}
+
+TEST_CASE("Half-map screen coordinates and picking follow column parity and the menu", "[map-zoom]") {
+    Camera cam(80, 60);
+    cam.toggleZoom();
+    cam.scrollTo(5, 4);
+    cam.setContentTopY(16);
+    CHECK(hexToScreen(cam, 5, 4).x == -6);
+    CHECK(hexToScreen(cam, 5, 4).y == 1);
+    CHECK(hexToScreen(cam, 6, 5).x == 21);
+    CHECK(hexToScreen(cam, 6, 5).y == 46);
+    for (int col = 5; col < 29; ++col) {
+        for (int row = 5; row < 16; ++row) {
+            const auto p = hexToScreen(cam, col, row);
+            const auto hit = pixelToHex(cam, p.x + 17, p.y + 15);
+            REQUIRE(hit);
+            REQUIRE(hit->col == col);
+            REQUIRE(hit->row == row);
+        }
+    }
+    // 00417a50, centre y at blit+16. Tie between rows 5 and 6 goes to 6.
+    const auto near = pixelToHex(cam, 41, 76);
+    const auto tie = pixelToHex(cam, 41, 77);
+    REQUIRE(near);
+    REQUIRE(tie);
+    CHECK(near->row == 5);
+    CHECK(tie->row == 6);
+}
+
+TEST_CASE("Zoom button flashes, Z and menu switch immediately, and inspection tracks the new view", "[map-zoom]") {
+    test::Harness h;
+    installHalfArt(h);
+    test::installMenuFont(h.ctx);
+    BattleScreen s(test::makeTestModel());
+    s.enter(h.ctx);
+    REQUIRE(s.camera());
+    REQUIRE(s.menuBar().enabled(menu_cmd::kZoom));
+    s.handleEvent(h.ctx, UiEvent::text('z'));
+    CHECK_FALSE(s.camera()->halfZoom());  // turn modal
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    const auto before = s.model().state.units;
+    const auto r = BattleHud::buttonRect(7, s.hud().currentSide());
+    s.handleEvent(h.ctx, UiEvent::mouseDown(r.x + 4, r.y + 5));
+    REQUIRE(BattleScreenTestApi::buttonPressActive(s));
+    CHECK_FALSE(s.camera()->halfZoom());
+    REQUIRE(BattleScreenTestApi::finishButtonPress(s, h.ctx));
+    REQUIRE(s.camera()->halfZoom());
+    CHECK(s.menuBar().checked(menu_cmd::kZoom));
+    CHECK(s.model().state.units == before);
+    const auto viewport = s.hud().minimapViewportRect(*s.camera());
+    CHECK(viewport.w == 72);
+    CHECK(viewport.h == 36);
+    IndexedFramebuffer fb;
+    s.render(h.ctx, fb);
+    CHECK(fb.pixel(212, 100) == 41);
+    const auto pos = hexToScreen(*s.camera(), 10, 10);
+    CHECK(fb.pixel(pos.x + 17, pos.y + 15) == 61);
+    UiEvent click = UiEvent::mouseDown(pos.x + 17, pos.y + 15);
+    click.rightButton = true;
+    s.handleEvent(h.ctx, click);
+    CHECK(s.model().selectedUnit == 1);
+    const auto inspected = s.model().state.units;
+    REQUIRE(test::clickMenuItem(s, h.ctx, menu_cmd::kZoom));
+    CHECK_FALSE(s.camera()->halfZoom());
+    CHECK_FALSE(s.menuBar().checked(menu_cmd::kZoom));
+    s.handleEvent(h.ctx, UiEvent::text('Z'));
+    CHECK(s.camera()->halfZoom());
+    CHECK(s.model().state.units == inspected);
+}
+
+TEST_CASE("The half-size map keeps an unspotted enemy out of rendering and selection", "[map-zoom]") {
+    test::Harness h;
+    installHalfArt(h);
+    Prefs prefs;
+    prefs.fullVisibility = false;
+    h.ctx.prefs = &prefs;
+    BattleScreen s(test::makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    s.handleEvent(h.ctx, UiEvent::text('z'));
+    REQUIRE(s.camera()->halfZoom());
+    REQUIRE_FALSE(s.model().state.unitVisible(1));
+    const auto pos = hexToScreen(*s.camera(), 10, 10);
+    IndexedFramebuffer fb;
+    s.render(h.ctx, fb);
+    CHECK(fb.pixel(pos.x + 17, pos.y + 15) == 1);  // only the unreachable-hex shade
+    UiEvent click = UiEvent::mouseDown(pos.x + 17, pos.y + 15);
+    click.rightButton = true;
+    s.handleEvent(h.ctx, click);
+    CHECK(s.model().selectedUnit == 0);
+}
+
+TEST_CASE("A half-size battlefield changes sheets at dusk and returns to the full night map", "[map-zoom]") {
+    test::Harness h;
+    installHalfArt(h);
+    BattleModel model = test::makeTestModel();
+    model.set.info.lastTurn.hour = 2;
+    BattleScreen s(std::move(model), 11, 23);
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    s.handleEvent(h.ctx, UiEvent::text('z'));
+    REQUIRE(s.camera()->halfZoom());
+    for (int half = 0; half < 4; ++half) s.devFinishEndTurn(h.ctx);
+    REQUIRE(s.model().night);
+    REQUIRE(s.camera()->halfZoom());
+    const auto tile = BattleScreenTestApi::periodArtForTest(s).tiles.cellForTileId(1);
+    REQUIRE(tile);
+    CHECK(tile->sheet->pixels.front() == 42);
+    while (s.turnModalOpen()) s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    s.handleEvent(h.ctx, UiEvent::text('z'));
+    CHECK_FALSE(s.camera()->halfZoom());
+    CHECK(BattleScreenTestApi::periodArtForTest(s).tiles.cellForTileId(1)->w == 70);
+}
+
+TEST_CASE("The half map uses the bundled unit and status sheets and the 36 by 31 oracle outline", "[map-zoom]") {
+    const auto paths = test::bundledGamePaths();
+    const auto sprites = UnitSpriteSet::load(paths, true);
+    const auto bits = MapBitsSet::load(paths, true, true);
+    const auto mods = ModifierCells::load(paths, false, true);
+    const auto sprite = sprites.cell(6, 1, 1, 1, 2);
+    REQUIRE(sprite);
+    CHECK(sprite->srcX == 175);
+    CHECK(sprite->srcY == 150);
+    CHECK(sprite->sheet->pixels == loadLbm(paths.picsDir() / "N2.LBM").pixels);
+    CHECK(bits.moveRangeUnreachable()->srcY == 210);
+    CHECK(bits.counter(0)->sheet->pixels == loadLbm(paths.picsDir() / "NHALFBIT.LBM").pixels);
+    CHECK(mods.cellForIndex(9)->sheet->pixels == loadLbm(paths.picsDir() / "HALFMOD.LBM").pixels);
+    CHECK(mods.cellForIndex(9)->srcX == 35);
+    CHECK(mods.cellForIndex(9)->srcY == 30);
+    std::array<Color, 256> palette{};
+    palette[9] = Color{255, 255, 255};
+    const auto chrome = UnitChromeSet::generate(palette, true);
+    const auto ring = chrome.outline(UnitChromeSet::Outline::kWhiteSelected);
+    REQUIRE(ring);
+    CHECK(ring->w == 36);
+    CHECK(ring->h == 31);
+    const auto ink = [&](int x, int y) { return ring->sheet->pixels[y * ring->sheet->width + ring->srcX + x]; };
+    CHECK(ink(8, 0) == 0);
+    CHECK(ink(9, 0) == 9);
+    CHECK(ink(0, 15) == 9);
+    CHECK(ink(8, 30) == 9);
+}
+
+TEST_CASE("Missing half-map art leaves the full view and Zoom check unchanged", "[map-zoom]") {
+    test::Harness h;
+    BattleScreen s(test::makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    s.handleEvent(h.ctx, UiEvent::text('z'));
+    REQUIRE(s.camera());
+    CHECK_FALSE(s.camera()->halfZoom());
+    CHECK_FALSE(s.menuBar().checked(menu_cmd::kZoom));
+    installHalfArt(h);
+    s.handleEvent(h.ctx, UiEvent::text('z'));
+    CHECK(s.camera()->halfZoom());
+}

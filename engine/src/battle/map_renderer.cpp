@@ -21,14 +21,9 @@ namespace {
 constexpr int kNoLabel = 99999;     // .MHX field 9 sentinel (mhx.md, mlb.md)
 constexpr int kModCellCount = 72;   // .MHX field 16 valid range [0, 72); 99999 = none
 
-// render_DrawMapLabel (004b72f0): the hex's own screen position gets a fixed
-// full-zoom +0xd (13px) vertical offset first, then BOTH the measure call
-// (FUN_004b7440) and the actual blit (render_CopyPixelRectTransparent) draw
-// at (x+3, y+3) on top of that — i.e. the final full-zoom origin is
-// (hexX+3, hexY+13+3) = (hexX+3, hexY+16). The half-zoom variant (+3 instead
-// of +13, same trailing +3,+3) is out of scope this stage.
+// 004b72f0 adds three pixels to both axes after the scale-dependent y offset.
 constexpr int kLabelXOffset = 3;
-constexpr int kLabelYOffset = 13 + 3;
+
 
 void blit(IndexedFramebuffer& fb, const CellRef& cell, int x, int y) {
     blitImageRect(fb, *cell.sheet, cell.srcX, cell.srcY, cell.w, cell.h, x, y, /*colorKey0=*/true);
@@ -193,17 +188,26 @@ constexpr int kOutlineCellH = HexGeometry::kCellH + 1;   // 61
 constexpr int kRingHalfWidth = 17;
 constexpr int kRingSplitY = 31;
 
-void drawHexRingCell(IndexedImage& img, int originX, uint8_t colorIndex) {
-    for (int y = 0; y < kOutlineCellH; ++y) {
-        double x;
-        if (y <= kRingSplitY) {
-            x = kRingHalfWidth * (1.0 - double(y) / kRingSplitY);
-        } else {
-            x = kRingHalfWidth * (double(y - kRingSplitY) / (kOutlineCellH - 1 - kRingSplitY));
-        }
-        const int left = static_cast<int>(std::floor(x + 0.5));
-        const int right = (kOutlineCellW - 1) - left;
-        if (y == 0 || y == kOutlineCellH - 1) {
+int fullRingInset(int y) {
+    double x;
+    if (y <= kRingSplitY) {
+        x = kRingHalfWidth * (1.0 - double(y) / kRingSplitY);
+    } else {
+        x = kRingHalfWidth * (double(y - kRingSplitY) / (kOutlineCellH - 1 - kRingSplitY));
+    }
+    return static_cast<int>(std::floor(x + 0.5));
+}
+
+void drawHexRingCell(IndexedImage& img, int width, int slot, uint8_t colorIndex) {
+    // 00454970, g_UnitOutlineSheetBaseHalf. Insets from the oracle mask
+    // hex_outline_halfzoom.png, mirrored across the cell (map-zoom.md Z3).
+    static constexpr int halfInsets[] = {9,8,7,7,6,6,5,5,4,3,3,2,2,1,1,0,
+                                          0,1,1,2,2,3,3,4,5,5,6,6,7,7,8};
+    const int originX = slot * width;
+    for (int y = 0; y < img.height; ++y) {
+        const int left = img.height == kOutlineCellH ? fullRingInset(y) : halfInsets[y];
+        const int right = width - 1 - left;
+        if (y == 0 || y == img.height - 1) {
             for (int px = left; px <= right; ++px) img.pixels[size_t(y) * img.width + (originX + px)] = colorIndex;
         } else {
             img.pixels[size_t(y) * img.width + (originX + left)] = colorIndex;
@@ -226,7 +230,7 @@ UnitChromeSet UnitChromeSet::forTestOutline(IndexedImage sheet) {
     return c;
 }
 
-UnitChromeSet UnitChromeSet::generate(const std::array<Color, 256>& palette) {
+UnitChromeSet UnitChromeSet::generate(const std::array<Color, 256>& palette, bool halfZoom) {
     // Oracle-sampled RGB triples, battlefield.md: blue (0,0,245) — the
     // friendly at-rest outline, directly sampled off
     // 12-battle-open-turn-modal.png's Confederate units; white (255,255,255)
@@ -245,25 +249,27 @@ UnitChromeSet UnitChromeSet::generate(const std::array<Color, 256>& palette) {
 
     UnitChromeSet c;
     IndexedImage img;
-    img.width = kOutlineCellW * 4;
-    img.height = kOutlineCellH;
+    c.halfZoom_ = halfZoom;
+    const int width = HexGeometry::width(halfZoom) + 1;
+    img.width = width * 4;
+    img.height = HexGeometry::height(halfZoom) + 1;
     img.pixels.assign(size_t(img.width) * size_t(img.height), 0);
     img.palette = palette;
 
-    drawHexRingCell(img, 0 * kOutlineCellW, nearestIndex(palette, kBlue));
-    drawHexRingCell(img, 1 * kOutlineCellW, nearestIndex(palette, kWhite));
-    drawHexRingCell(img, 2 * kOutlineCellW, nearestIndex(palette, kRed));
+    drawHexRingCell(img, width, 0, nearestIndex(palette, kBlue));
+    drawHexRingCell(img, width, 1, nearestIndex(palette, kWhite));
+    drawHexRingCell(img, width, 2, nearestIndex(palette, kRed));
 
-    drawHexRingCell(img, 3 * kOutlineCellW, 0x76);  // 004b7a40
+    drawHexRingCell(img, width, 3, 0x76);  // 004b7a40
     c.outlineSheet_ = std::make_unique<IndexedImage>(std::move(img));
     return c;
 }
 
 std::optional<CellRef> UnitChromeSet::outline(Outline kind) const {
     if (!outlineSheet_) return std::nullopt;
-    const int cellX = int(kind);
-    if ((cellX + 1) * kOutlineCellW > outlineSheet_->width) return std::nullopt;
-    return CellRef{outlineSheet_.get(), cellX * kOutlineCellW, 0, kOutlineCellW, kOutlineCellH};
+    const int width = halfZoom_ ? HexGeometry::width(true) + 1 : kOutlineCellW;
+    const int height = halfZoom_ ? HexGeometry::height(true) + 1 : kOutlineCellH;
+    return gridCell(outlineSheet_.get(), int(kind), 0, width, height);
 }
 
 std::optional<CellRef> UnitChromeSet::vpFlag(int side) const {
@@ -375,12 +381,12 @@ void MapRenderer::renderTerrain(IndexedFramebuffer& fb, const Camera& cam, const
             if (!text || text->empty()) continue;
             const ScreenXY pos = hexToScreen(cam, col, row);
             // render_DrawMapLabel (004b72f0): draws at the hex's own screen
-            // position plus the (+3, +16) full-zoom offset above.
+            // position plus 004b72f0's offset for this zoom level.
             // battlefield.md observed gold text with a drop shadow; the
             // shard's ink table (DAT_005f2930) isn't pixel-verified yet, so
             // this draws a single preserve-ink pass — Task 13 adds the shadow
             // pass once the two ink indices are pinned against the oracle.
-            labelFont->drawTextPreserve(fb, pos.x + kLabelXOffset, pos.y + kLabelYOffset, *text);
+            labelFont->drawTextPreserve(fb, pos.x + kLabelXOffset, pos.y + (cam.halfZoom() ? 6 : 16), *text);
         }
     }
 }
@@ -534,7 +540,7 @@ void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const B
             if (animSprite && animSprite->visible && hexId == animSprite->hexId)
                 drawOccupant(fb, model, animSprite->unitIdx, 1, 0, pos, classThresholds);
 
-            if (reports) reports->draw(fb, model, hexId, pos, cam.contentTopY());
+            if (reports) reports->draw(fb, model, hexId, pos, cam.contentTopY(), cam.halfZoom());
         }
     }
 }
@@ -697,7 +703,8 @@ void MapRenderer::drawOccupant(IndexedFramebuffer& fb, const BattleModel& model,
         outlineKind = UnitChromeSet::Outline::kRedSelectedEnemy;
     }
     if (outlineKind) {
-        if (const auto o = chrome_->outline(*outlineKind)) blit(fb, *o, pos.x, pos.y);
+        if (const auto o = chrome_->outline(*outlineKind))
+            blit(fb, *o, pos.x, pos.y - (o->h == kOutlineCellH ? 0 : 1));  // 004b9990
     }
 }
 
