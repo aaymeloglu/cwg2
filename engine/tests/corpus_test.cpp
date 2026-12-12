@@ -1,4 +1,4 @@
-// The bundled sound effects are always available. Full CD scans use CWG2_DATA
+// The bundled artwork and audio are always available. Full CD scans use CWG2_DATA
 // or <repo>/iso and skip when absent.
 #include <catch2/catch_test_macros.hpp>
 
@@ -33,11 +33,7 @@ std::vector<fs::path> collect(const fs::path& root, const std::string& wantExt) 
     return out;
 }
 
-}  // namespace
-
-TEST_CASE("corpus: every shipped LBM decodes", "[corpus]") {
-    const fs::path root = corpusDataRoot();
-    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+void checkPictures(const fs::path& root) {
     const auto files = collect(root, ".lbm");
     CHECK(files.size() == 173);
     for (const auto& f : files) {
@@ -47,6 +43,31 @@ TEST_CASE("corpus: every shipped LBM decodes", "[corpus]") {
                                (img.width == 320 && img.height == 240);
         CHECK(knownDims);
         CHECK(img.pixels.size() == size_t(img.width) * img.height);
+    }
+}
+
+}  // namespace
+
+TEST_CASE("all bundled pictures decode") {
+    checkPictures(cwg2::test::bundledGamePaths().picsDir());
+}
+
+TEST_CASE("corpus: every shipped LBM decodes", "[corpus]") {
+    const fs::path root = corpusDataRoot();
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    checkPictures(root);
+}
+
+TEST_CASE("all bundled music tracks decode") {
+    const auto files = collect(cwg2::test::bundledGamePaths().musicDir(), ".wav");
+    REQUIRE(files.size() == 22);
+    for (const auto& f : files) {
+        INFO(f.string());
+        const WavSound s = loadWav(f);
+        CHECK(s.channels == 1);
+        CHECK(s.bitsPerSample == 8);
+        CHECK((s.sampleRate == 11025 || s.sampleRate == 22050));
+        CHECK_FALSE(s.samples.empty());
     }
 }
 

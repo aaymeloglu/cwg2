@@ -96,14 +96,10 @@ configure_file(${CMAKE_CURRENT_SOURCE_DIR}/data/aiprefs.txt ${CMAKE_CURRENT_BINA
 # Civilwar.ini beside it too: 0045ab90 reads the [main] VP constants from the cwd's civilwar.ini
 # (gamedata/vp_rules.h). engine/data/Civilwar.ini is gamefiles/WIN95/Civilwar.ini with LF line endings.
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/data/Civilwar.ini ${CMAKE_CURRENT_BINARY_DIR}/Civilwar.ini COPYONLY)
-# Expose one CWG2DATA root beside the binary, with the remaining CD assets linked separately.
+# Link only the runtime data. Movies live in video_hd and saves in the user's Application Support.
 file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/CWG2DATA")
-foreach(dir SCENARIO CAMPAIGN SPREAD SOUND)
+foreach(dir SCENARIO CAMPAIGN SPREAD SOUND PICS MUSIC)
   file(CREATE_LINK "${CMAKE_CURRENT_SOURCE_DIR}/data/CWG2DATA/${dir}"
-                   "${CMAKE_CURRENT_BINARY_DIR}/CWG2DATA/${dir}" SYMBOLIC)
-endforeach()
-foreach(dir PICS MUSIC VIDEO SAVEGAME)
-  file(CREATE_LINK "${CMAKE_CURRENT_SOURCE_DIR}/../iso/CWG2DATA/${dir}"
                    "${CMAKE_CURRENT_BINARY_DIR}/CWG2DATA/${dir}" SYMBOLIC)
 endforeach()
 # The HD videos beside the binary too (GameDataPaths::hdVideoDir), linked rather than copied: they are 1.1 GB.

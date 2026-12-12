@@ -2,14 +2,21 @@
 
 A native macOS port (C++20, SDL2) of Civil War Generals 2 (1997), with the
 game logic recovered from the original binary. Andy owns the game; Ghidra
-decompilation of it is the sanctioned method. Layout and build basics are in
-`README.md`.
+decompilation of it is the sanctioned method. Keep `README.md` focused on
+installing and playing the game.
 
 This file is the process of record. Older stage specs, plans and progress
 notes are history: where they disagree with this file, this file wins.
 
 ## Where things are
 
+- `engine/` contains the port. CMake links the six runtime directories in
+  `engine/data/CWG2DATA/` and the HD movies in `engine/data/video_hd/` beside
+  the executable. It copies `Civilwar.ini` and `aiprefs.txt` there too.
+- `tools/cwg2tool.cpp` builds as `./build/cwg2tool`. Use `view` for images,
+  `play` for WAV, `video` for SMK and `info` for asset and game data summaries.
+- `iso/` (raw CD) and `gamefiles/` (installed Windows files) are gitignored
+  references. For the Wine oracle see `docs/oracle/setup.md` and `./oracle.sh`.
 - `re/notes/`: what is known about the original, with addresses. Start at
   `implementation.md`. Stage pins live here too.
 - `re/notes/deviations.md`: every original bug the port fixes instead of
@@ -76,7 +83,7 @@ steps to the work; a few-file fix does not need lanes.
 Andy uses this machine while agents work. Do not open the game window or inject
 mouse and keyboard input unless he agrees. These cover the same ground:
 
-- `./build/cwg2 --data <root>/iso/CWG2DATA --campaign <CMP stem> --side <0|1> --max-battles 64`
+- `./build/cwg2 --campaign <CMP stem> --side <0|1> --max-battles 64`
   plays a campaign headless, both seats AI, one line per battle. Run it for
   every `.CMP` and both sides and diff against the latest
   `re/export/stage*-evidence/headless_sweep_s*.log`: an unintended outcome
@@ -115,9 +122,15 @@ mouse and keyboard input unless he agrees. These cover the same ground:
 - Configure with
   `SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk cmake -S engine -B build -G Ninja`
   (the 27.0 SDK breaks the link). The default build type is `RelWithDebInfo`.
-- A fresh worktree needs an untracked `gamefiles` symlink to the root
-  checkout's `gamefiles`, and `CWG2_DATA` set to the root checkout's `iso`
-  (absolute path), or corpus tests skip.
+- Run `cmake --build build` for the game, asset toolkit and tests. Keep the
+  same SDKROOT exported for the build.
+- Leave `CWG2_DATA` unset to exercise the bundled data. For full CD corpus
+  tests, set it on the test command to the absolute path of `iso/` or
+  `iso/CWG2DATA`. Link the root checkout's `gamefiles` into a worktree for
+  checks against the Windows install. These external checks skip if absent.
+- `--data <CWG2DATA directory>` overrides `CWG2_DATA` and replaces the entire
+  runtime data root. `--exec-dir` overrides `CWG2_EXEC_DIR` for settings only.
+  A directory without `aiprefs.txt` gives the AI's no-file defaults.
 - A worktree checks out the HD videos (`engine/data/video_hd`, Git LFS, 1.1 GB)
   from the local LFS cache. Create it with `GIT_LFS_SKIP_SMUDGE=1` to leave
   them as pointers when the lane doesn't touch video: movies are then skipped
