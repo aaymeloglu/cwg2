@@ -2451,13 +2451,13 @@ TEST_CASE("#144 [RE 0043d060, 0042a150]: the portrait, stat and terrain areas sh
         CHECK(enterAt(hud, cam, 149 + dx, kStatTopBandY) == "Toggle Unit Data");
         CHECK(enterAt(hud, cam, 77 + 1 + dx, 398) == "Toggle Unit Data");     // the 3 px left column
         CHECK(enterAt(hud, cam, 77 + 0x20 + dx, 398) == "Toggle Unit Data");  // the gap at +0x20
-        CHECK(enterAt(hud, cam, 149 + dx, 398).empty());                      // 0x401 / 0x405, not ported
-        CHECK(enterAt(hud, cam, 77 + 10 + dx, 398).empty());                  // 0x40a / 0x40d
+        CHECK(enterAt(hud, cam, 149 + dx, 398) == "Unit's Health");
+        CHECK(enterAt(hud, cam, 77 + 10 + dx, 398) == "Unit's Supply Points");
         CHECK(enterAt(hud, cam, 10 + dx, 436).empty());                       // the panel, no area
         // Inclusive inner bounds: 0x408's right edge x 0x1f, 0x402's bottom edge y 0x38; the band
         // below y 0x38 is the stat block's own.
-        CHECK(enterAt(hud, cam, 77 + 0x1f + dx, 368 + 10).empty());
-        CHECK(enterAt(hud, cam, 77 + 0x30 + dx, 368 + 0x38).empty());
+        CHECK(enterAt(hud, cam, 77 + 0x1f + dx, 368 + 10) == "Movement Points Remaining");
+        CHECK(enterAt(hud, cam, 77 + 0x30 + dx, 368 + 0x38) == "Unit's Organization");
         CHECK(enterAt(hud, cam, 77 + 0x30 + dx, 368 + 0x39) == "Toggle Unit Data");
     }
 
@@ -2485,6 +2485,60 @@ TEST_CASE("#144 [RE 0043d060, 0042a150]: the portrait, stat and terrain areas sh
     REQUIRE(fy < 369 + 58);
     CHECK(hud.handleEvent(UiEvent::mouseDown(fx, fy), cam));
     CHECK_FALSE(hud.rowExpanded(0, BattleHud::PanelRow::kLeader));
+}
+
+TEST_CASE("#148: inner stat hints and both name strips use the first registered area", "[battle_hud]") {
+    BattleHud hud;
+    Camera cam(10, 10);
+    for (int side : {0, 1}) {
+        CAPTURE(side);
+        hud.noteSelection(side, 0);
+        const int dx = side * 333;
+        const auto stat = [&](int x, int y) { return hoverAt(hud, cam, 77 + dx + x, 368 + y); };
+        CHECK(stat(3, 0x15) == "Movement Points Remaining");
+        CHECK(stat(3, 0x16) == "Unit's Supply Points");
+        CHECK(stat(3, 0x26) == "Unit's Firepower");
+        CHECK(stat(0x21, 4) == "Unit's Organization");
+        CHECK(stat(0x3d, 4) == "Unit's Health");
+        CHECK(stat(0x5a, 4) == "Unit's Morale");
+        CHECK(stat(0x90, 4) == "Unit Type");
+        CHECK(hoverAt(hud, cam, 120 + dx, 428) == "Toggle Unit Data"); // stat bottom edge wins
+        CHECK(hoverAt(hud, cam, 120 + dx, 429) == "Change Unit's Name");
+        CHECK(hoverAt(hud, cam, 20 + dx, 428) == "Change Leader's Name");
+        hud.toggleAllRows(side);
+        CHECK(stat(0x21, 4).empty());
+        CHECK(hoverAt(hud, cam, 110 + dx, 438) == "Change Leader's Name");
+        CHECK(hoverAt(hud, cam, 111 + dx, 438).empty());
+        CHECK(hoverAt(hud, cam, 210 + dx, 438) == "Change Unit's Name");
+    }
+}
+
+TEST_CASE("#148: either mode icon uses the selected unit on entry", "[battle_hud]") {
+    SpreadTable types;
+    types.header = {"ID", "Class", "MP", "Charge?"};
+    types.rows = {{"9001", "1", "10", "1"}};
+    BattleHud hud;
+    hud.attachCombatTables(&types, nullptr);
+    Camera cam(10, 10);
+    BattleModel m = makeModel(0, {makeUnit(1, 0, 99999, 99999, 303, 10, 100),
+                                  makeUnit(2, 1, 99999, 99999, 304, 10, 100)});
+    BattleUnit& unit = m.state.units[0];
+    unit.unitTypeIdx = 0;
+    unit.mp = 10;
+    unit.supply = 5;
+    const auto hover = [&](int side) {
+        const Rect r = BattleHud::modeIconRect(side);
+        hud.handleEvent(UiEvent::mouseMove(r.x + 5, r.y + 5), cam, &m);
+        return hud.messageText();
+    };
+    CHECK(hover(0).empty());
+    m.selectedUnit = 0;
+    CHECK(hover(1) == "LC - Order a Charge");
+    unit.outcomeCode = kOutcomeRouted;
+    CHECK(hover(1) == "LC - Order a Charge");  // same area, still latched
+    CHECK(hover(0) == "LC - Rally this Routed Unit");
+    unit.mp = 0;
+    CHECK(hover(1).empty());
 }
 
 TEST_CASE("#144 [RE input_IsHoverCmdBlocked 0042ae30]: no hint while that panel's stat row is expanded, "

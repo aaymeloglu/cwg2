@@ -840,9 +840,20 @@ A blocked id resets the bar to its default. The strings are cached in
 - `0x3e9` / `0x3fb` -> `0c4c` = 104 "Toggle Leader Data";
 - `0x3eb` / `0x3fd` -> `0c54` = 106 "Toggle Terrain Data".
 
-The inner areas carry 96-102 (`0x408`=96 "Movement Points Remaining" ...
-`0x403`=102 "Unit Type"), the mode icon 105 (via `input_GetChargeRallyCursorCmd`),
-and the name strips 107 / 108. Those are out of #144's scope.
+**Additional hints (#148).** 0042a150 maps the four tall areas from left to
+right to 101, 100, 99 and 102 (organization, health, morale and type).
+The three small areas from top to bottom are 96, 98 and 97 (movement,
+supply and firepower). These pass the same 0042ae30 check as the toggles.
+
+The names and mode icon bypass that check. 0043d060 registers both name
+strips relative to the portrait at y +0x3b..+0x45. The leader strip at
+x +0xe..+0x68 has string 107 and the unit strip at +0x72..+0xcc has 108.
+For either mode icon 0042a150 replaces 0x3ea/0x3fc via 0042aef0 before
+the text switch, so the generic string 105 is unreachable here. The
+selected unit's mode (00417bc0) gives 0xcb2 for Charge, 0xcb3 for Rally,
+or -1 for no action. The cache pointers at 005e1244 and 005e1248 are
+slots 0x1e5 and 0x1e6 from 005e0ab0, loaded by 0041a570 as strings
+654 and 655. Resolve the mode only when the pointer enters the area.
 
 **Latch.** The left stat click (`0x350`) calls `input_ResetMsgBarText` after
 the flip (`00478560:74-75`, `478721-478727`); the right one (`0x351`,
@@ -854,12 +865,10 @@ bar to blank (`0044fa80`). The AI status (`00434b70`, strings 662/663/664)
 writes the bar directly, so the last write wins over a latched hint (audit).
 
 **Port.** The panel's hover hint is latched when the pointer enters an area,
-computed from the first-match table. The inner areas yield no text until their
-hints are ported. A left stat-row click clears the hint; a right one doesn't.
+computed from the first-match table. A left stat-row click clears the hint; a right one doesn't.
 Entering no area blanks the bar, the map hint included (BattleScreen then
 recomputes its own map hint on the same move). The AI status write
-(`setStatusText`) drops the latched hint. The port's half-open rects drop the
-inclusive right and bottom edge pixel, as the click zones already do.
+(`setStatusText`) drops the latched hint. Hover uses inclusive element bounds. Click zones remain half-open.
 
 ### Leader-name click (#144, not ported)
 

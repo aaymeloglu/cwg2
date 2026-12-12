@@ -2717,7 +2717,7 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
     bool hudConsumed = false;
     if (camera_ && (e.type == UiEvent::MouseMove || e.type == UiEvent::MouseDown ||
                     e.type == UiEvent::MouseUp)) {
-        hudConsumed = hud_.handleEvent(e, *camera_);
+        hudConsumed = hud_.handleEvent(e, *camera_, &model_);
     }
 
     if (e.type == UiEvent::MouseMove) {
