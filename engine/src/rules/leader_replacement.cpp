@@ -216,7 +216,7 @@ int tier6Mint(BattleState& s, int orgIdx, Rng& rng) {
     minted.outOfAction = false;              // 46306b
     minted.minted = true;                    // 463072 (+0x98); +0x94 stays 0 (46307d)
     // 463084..463098: the portrait id rand()%20 (+0x7c), one draw at this point in the stream. The
-    // battle's HUD draws no portrait for a fresh mint (#203); the fold carries it to his record.
+    // HUD reads it immediately, and the campaign carries it into the next battle.
     minted.portraitGfxId = rng.roll(0, 19);
     // 4630a2..46314d: "<suffix> Leader #k" (BRANCH +0x2c + level*0x28, format 004f495c), k from 0
     // until 0041d5a0 finds no leader of the side with that exact name (41d60b..41d653; its

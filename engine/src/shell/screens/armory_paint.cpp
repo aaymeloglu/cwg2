@@ -186,18 +186,6 @@ int commanderU6(const ArmoryView& v, int org) {
     return idx < 0 ? 0 : v.leaders->leaders[size_t(idx)].u6;
 }
 
-// leader +4 and +0x7c: the file record's name and portrait, or a mint's own (past the records, as
-// battle_hud.cpp reads a mint).
-const std::string& leaderName(const ArmoryView& v, int idx) {
-    if (v.leaderRecords && size_t(idx) < v.leaderRecords->size()) return (*v.leaderRecords)[size_t(idx)].name;
-    return v.leaders->leaders[size_t(idx)].name;
-}
-int leaderPortrait(const ArmoryView& v, int idx) {
-    if (v.leaderRecords && size_t(idx) < v.leaderRecords->size())
-        return (*v.leaderRecords)[size_t(idx)].portraitGfxId;
-    return v.leaders->leaders[size_t(idx)].portraitGfxId;
-}
-
 }  // namespace
 
 ArmoryDerived armoryDerive(const ArmoryView& v) {
@@ -421,9 +409,11 @@ void ArmoryPainter::drawLeaderSlots(IndexedFramebuffer& fb, const ArmoryView& v)
         sprite(fb, kPortraitFrame, x, kSlotY);
         const int leader = commanderOf(v, org);
         if (leader < 0) continue;  // the original reads leader row 99999; never for a listed org
+        const auto display = leaderDisplay(*v.leaders, v.leaderRecords, leader);
+        if (!display) continue;
         // render_DrawTileCell at the origin, no inset; the sheet is the campaign side's.
-        blitLeaderPortrait(fb, portraits_[size_t(v.side)], leaderPortrait(v, leader), x, kSlotY);
-        menuFont_->drawTextPreserveClipped(fb, x, kSlotNameY, leaderName(v, leader), kSlotNameRight[k]);
+        blitLeaderPortrait(fb, portraits_[size_t(v.side)], display->portraitGfxId, x, kSlotY);
+        menuFont_->drawTextPreserveClipped(fb, x, kSlotNameY, display->name, kSlotNameRight[k]);
         // 004cd2b0: full sabres from y + 10 upward 0xb apart, then the half, at x + 2.
         const LeaderRatingMarks marks = ratingMarksOf(armorySabreValue(v.leaders->leaders[size_t(leader)]));
         int y = kSabreCallY + 10;

@@ -70,20 +70,8 @@ double fireEstimateCore(const BattleState& state, int queriedIdx, const SpreadTa
     const double weaponTerm = weaponPowerTerm(unit, weapons);
     const double elevFactor = 1.0;
 
-    // organizationStrength's third argument -- men (current), NOT origMen
-    // (starting): a deliberate departure from combat.cpp's own live-combat
-    // calls (which still pass origMen, unchanged by this task -- out of
-    // Step 3b's scope, see battle_hud.cpp). Reasoning specific to THIS call:
-    // (1) combat.md's Dyntrace section proved FUN_00475180's own confirmed
-    // call site (the stat-block badge painter) reads roster +0xbc = men, the
-    // SAME address family this function (also FUN_00475180) is called from;
-    // (2) gameplay.md Sec.8's own calibration observation -- "Attacking:
-    // decreased BOTH SP and FP" -- is explained cleanly by a casualty-
-    // sensitive strength term (an attack's own return-fire casualties drop
-    // `men` immediately) but NOT by a static origMen term, which never
-    // changes across an attack. Both point the same direction for this call
-    // site independent of the badge's own revert (Step 3b, battle_hud.cpp).
-    int strength = organizationStrength(unit.stat7, unit.stat8, unit.men);
+    // 00475180 reads current men (+0xbc) for the estimate and the HUD badge.
+    int strength = effectiveStrength(unit);
     // mounted/long-range strength scale-ups -- applyMountedLongRangeScale
     // (combat.h, Stage 6 Task 11 quality-review fold-in): the SAME shared
     // helper firePowerCore's own identical block calls too (combat.cpp).

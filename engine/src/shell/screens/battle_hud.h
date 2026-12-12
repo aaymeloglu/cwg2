@@ -3,6 +3,8 @@
 #include <array>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <vector>
 
 #include "assets/indexed_image.h"
 #include "battle/battle_model.h"
@@ -106,6 +108,15 @@ struct LeaderBoxStats {
     int combatCounter = 0;
 };
 LeaderBoxStats leaderBoxStats(const BattleState& state, const BattleUnit& unit);
+
+// The compact panel and Armory both read the same leader's +4 and +0x7c.
+struct LeaderDisplay {
+    std::string_view name;
+    int portraitGfxId;
+};
+std::optional<LeaderDisplay> leaderDisplay(const BattleState& state, const std::vector<LeaderRecord>* records,
+                                           int idx);
+
 // The leader box's pips (FUN_0049bf60, bytes 49bf60..49c078; pins-gaps §2.2): v = the counter,
 // n = v/2, big = n/5, small = n%5; but v > 20 (49bfb1 cmp edi, 0x14; jle) gives 4 big and no small,
 // so 20 draws 2 big pips and 21..40 draw 4.

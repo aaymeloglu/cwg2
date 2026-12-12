@@ -609,10 +609,11 @@ deltas come only from the difficulty != 0 echelon blends (`0044b220` lines
 Port the olive branch for fidelity anyway; a unit test can drive it
 directly.
 
-**Out of scope, but seen:** the name strip's leader slot (`0049aa30`) also
-reads this gated `0044b7a0` record. For an own-side unit with an attached
-org, the original shows the commander's name; the port draws `bu.leaderIdx`
-in all cases. This is an issue draft if any shipped .UDT sets field 22.
+The compact name strip (0049aa30, +4) and portrait (0049c080 via
+0049d720, +0x7c) use the same 0044b7a0 record, including an attached
+commander. A replacement created by 00462f90 has both fields immediately
+(00463084..0046314d). For rows beyond the scenario roster, use the live
+leader table as the Armory does (#203).
 
 ### Leader-rating sabres (`FUN_0049d7e0`)
 
