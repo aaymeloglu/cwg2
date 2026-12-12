@@ -30,3 +30,24 @@ Use a local copy of the affected cells for the pre-check and commit.
 Route human and computer orders through the same check and update the
 capture tails. Save the net change and replay it on the loaded map before
 resuming. Test failed probes, repeated changes, adjacency and saves.
+
+## Campaign check
+
+The bundled 17 campaigns ran to completion from both sides. Compared
+with stage 57, 22 runs matched line for line. Twelve changed, including
+these three with a different length or final battle result.
+
+| Campaign and side | Stage 57 | With engineering |
+|---|---|---|
+| ALLWEST 0 | 17 battles, Major Defeat | 18 battles, Major Defeat |
+| BIGWAR 0 | Minor Defeat | Draw |
+| BIGWEST 0 | Major Defeat | Draw |
+
+The combined five-feature run matched the engineering-only log across
+all 241 battles. A control build disabled the two engineer branches
+in `checkDigIn` and `applyDigIn` and the fort branch in `captureWorks`. This leaves the old abatis removal and the new table reader
+in place. The 34 runs then matched all 240 stage 57 battles exactly.
+The control isolates the changed orders and fort handling. It does
+not establish the Windows outcome for an entire campaign.
+
+River work is tracked separately in #333.
