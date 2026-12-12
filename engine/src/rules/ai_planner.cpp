@@ -14,6 +14,27 @@
 
 namespace cwg2 {
 
+bool redirectsBeforeSelectable(int action, int unitClass) {
+    switch (action) {
+        case 6: case 7: case 9: case 0xa:
+            return true;
+        case 3:
+            switch (unitClass) {
+                case 2: case 3: case 4: case 5: case 6: case 0xb: case 0xc:
+                    return true;
+                default:
+                    return false;
+            }
+        default:
+            return false;
+    }
+}
+
+bool aiUnitSelectable(const BattleState& state, int unitIdx, const RuleTables& tables) {
+    if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return false;
+    return state.units[size_t(unitIdx)].side == state.currentSide && unitCanStillAct(state, unitIdx, tables);
+}
+
 namespace {
 
 // ai_DrlFormGroups' own 35-slot phase-list cap (ai.md: "a 0x8c-byte

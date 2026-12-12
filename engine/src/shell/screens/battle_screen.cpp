@@ -16,6 +16,7 @@
 #include "gamedata/tileinfo.h"
 #include "gamedata/turn_schedule.h"
 #include "platform/framebuffer.h"
+#include "rules/ai_planner.h"
 #include "rules/battle_state.h"
 #include "rules/campaign_run.h"
 #include "rules/campaign_writeback.h"
@@ -1978,11 +1979,7 @@ void BattleScreen::commitRally(AppContext& ctx, const BattleScreenInput::ManualR
 }
 
 bool BattleScreen::aiUnitSelectable(int unitIdx) const {
-    // ai_DrlIsUnitSelectable 00475930: the current player's unit, on the board (placementGate == 0: every
-    // state.units record is), that 0044a670 says can still act.
-    if (unitIdx < 0 || size_t(unitIdx) >= model_.state.units.size()) return false;
-    return model_.state.units[size_t(unitIdx)].side == model_.state.currentSide &&
-           unitCanStillAct(model_.state, unitIdx, input_.ruleTables());
+    return cwg2::aiUnitSelectable(model_.state, unitIdx, input_.ruleTables());
 }
 
 void BattleScreen::aiRally(AppContext& ctx, int unitIdx) {
