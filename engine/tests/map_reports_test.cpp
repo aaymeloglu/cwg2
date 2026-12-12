@@ -24,12 +24,16 @@ struct ReportFixture {
         fx, {{1000, 0, 101, 9001, 501, 100}, {1001, 0, 101, 9002, 501, 100}, {2001, 1, 303, 9001, 501, 100}});
     FontAtlas font = digits();
     MapReports reports;
-    bool visible = true;
+    void hideFirstUnit() {
+        model.state.fogOfWar = true;
+        model.state.currentSide = 1;
+        model.state.units[0].spotted = false;
+    }
 
     IndexedFramebuffer paint(int hex = 101, ScreenXY pos = {100, 100}) const {
         IndexedFramebuffer fb;
         MapReportPaint layer{reports, {fx.unitTypes, fx.weapons, model.set.map, fx.tileInfo, fx.terrFx, fx.transFx},
-                             font, 0, [this](int) { return visible; }};
+                             font, 0, [this](int i) { return model.state.unitVisible(i); }};
         layer.draw(fb, model, hex, pos, 0);
         return fb;
     }
@@ -117,7 +121,7 @@ TEST_CASE("Map reports use live slot zero without a selection, suppressing hidde
     fb = f.paint();
     CHECK(fb.pixel(134, 105) == '5');
     CHECK(fb.pixel(134, 127) == '2');
-    f.visible = false;
+    f.hideFirstUnit();
     fb = f.paint();
     CHECK(fb.pixel(134, 105) == 0);
     CHECK(fb.pixel(134, 127) == 0);
@@ -136,8 +140,11 @@ TEST_CASE("Terrain reports select the visible occupant or the selected unit on e
     CHECK(fb.pixel(137, 149) == '3');
     f.model.state.units[0].unitTypeIdx = -1;
     CHECK(f.paint().pixel(137, 105) == 0);
-    f.visible = false;
+    f.hideFirstUnit();
     CHECK(f.paint().pixel(137, 105) == '2');
+    f.model.state.aiControlled = {false, true};
+    f.model.state.units[2].spotted = false;
+    CHECK(f.paint(202).pixel(137, 105) == 0);
     f.model.selectedUnit.reset();
     f.model.set.map.hexes[7].elevGrid = 7;
     f.reports.toggle(MapReport::Height);
