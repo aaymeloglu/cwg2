@@ -55,6 +55,8 @@ void MapReportPaint::draw(IndexedFramebuffer& fb, const BattleModel& model, int 
             number(fb, font, x, y, top, 5, field == MapReport::Height ? hex->elevGrid : hex->hexId);
         } else if (field == MapReport::Natural || field == MapReport::Prepared || field == MapReport::TerrainMorale) {
             if (!model.selectedUnit || size_t(*model.selectedUnit) >= state.units.size()) continue;
+            // During the AI half the automatic selection can belong to a hidden enemy.
+            if (!unit && !unitVisible(*model.selectedUnit)) continue;
             const BattleUnit& subject = unit ? *unit : state.units[size_t(*model.selectedUnit)];
             const auto member = field == MapReport::Natural ? &TerrFxRow::coverNatural
                               : field == MapReport::Prepared ? &TerrFxRow::coverPrepared : &TerrFxRow::morale;
