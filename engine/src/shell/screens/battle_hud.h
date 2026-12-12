@@ -320,7 +320,8 @@ public:
     // caller still needs hoverX_/hoverY_-independent state like edge-scroll
     // tracking); MouseDown/MouseUp answer the same "was this point HUD
     // chrome" question.
-    bool handleEvent(const UiEvent&, Camera& cam);
+    // The mode-icon hint reads the live selection on entry (0042aef0).
+    bool handleEvent(const UiEvent&, Camera& cam, const BattleModel* model = nullptr);
 
     void render(AppContext&, IndexedFramebuffer&, const BattleModel&, const Camera& cam) const;
 
@@ -582,9 +583,7 @@ private:
     // + index into kPanelHoverAreas (battle_hud.cpp), or -1. The minimap
     // window above a panel is not the panel.
     int panelHoverAreaAt(int x, int y) const;
-    // input_HandleMsgBarCommand's (0042a150) text for that area, behind
-    // input_IsHoverCmdBlocked (0042ae30); "" when blocked or not ported.
-    std::string panelHoverHint(int area) const;
+    std::string panelHoverHint(int area, const BattleModel* model) const;
     int hoverButtonIndex() const;
     Rect clampedMinimapRect(int x, int y) const;
     // The "is this point HUD chrome" predicate handleEvent's return value is

@@ -205,30 +205,28 @@ struct PanelLayout {
 constexpr PanelLayout kLeftLayout{{6, 4, 69, 58}, {77, 3, 145, 60}, {226, 4, 75, 34}, {228, 38, 74, 25}};
 constexpr PanelLayout kRightLayout{{19, 4, 69, 58}, {90, 3, 145, 60}, {239, 4, 75, 34}, {241, 38, 74, 25}};
 
-// #144: one panel's message-bar areas in state_BuildPhaseControls' (0043d060)
-// registration order; input_HitTestMsgBarAreas returns the first that holds
-// the point (unit-panel-strip.md "Toggle hints"). The seven inner stat areas
-// (ids 0x400-0x403 and 0x408-0x40a left, 0x404-0x407 and 0x40b-0x40d right)
-// come first, with inclusive
-// bounds relative to the stat element; their strings 96-102 are not ported,
-// so they only shadow the stat block's own area. The element-wide areas
-// reuse the click-zone rects (half-open, as the clicks).
-enum class PanelHoverKind { kStatInner, kStat, kLeader, kTerrain };
+// 0043d060 registration order. The inner rectangles are relative to the stat
+// element and the two names to the portrait. All bounds are inclusive.
+enum class PanelHoverKind { kStatInner, kStat, kLeader, kName, kTerrain, kMode };
 struct PanelHoverArea {
     PanelHoverKind kind;
-    int x0, y0, x1, y1;  // kStatInner only: inclusive, stat-element relative
+    const char* hint;
+    int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
 };
 constexpr PanelHoverArea kPanelHoverAreas[] = {
-    {PanelHoverKind::kStatInner, 0x21, 4, 0x3c, 0x38},  // 0x402
-    {PanelHoverKind::kStatInner, 0x3d, 4, 0x59, 0x38},  // 0x401
-    {PanelHoverKind::kStatInner, 0x5a, 4, 0x72, 0x38},  // 0x400
-    {PanelHoverKind::kStatInner, 0x73, 4, 0x90, 0x38},  // 0x403
-    {PanelHoverKind::kStatInner, 3, 4, 0x1f, 0x15},     // 0x408
-    {PanelHoverKind::kStatInner, 3, 0x16, 0x1f, 0x25},  // 0x40a
-    {PanelHoverKind::kStatInner, 3, 0x26, 0x1f, 0x38},  // 0x409
-    {PanelHoverKind::kStat, 0, 0, 0, 0},                // 1000 / 0x3fa
-    {PanelHoverKind::kLeader, 0, 0, 0, 0},              // 0x3e9 / 0x3fb
-    {PanelHoverKind::kTerrain, 0, 0, 0, 0},             // 0x3eb / 0x3fd
+    {PanelHoverKind::kStatInner, "Unit's Organization", 0x21, 4, 0x3c, 0x38},
+    {PanelHoverKind::kStatInner, "Unit's Health", 0x3d, 4, 0x59, 0x38},
+    {PanelHoverKind::kStatInner, "Unit's Morale", 0x5a, 4, 0x72, 0x38},
+    {PanelHoverKind::kStatInner, "Unit Type", 0x73, 4, 0x90, 0x38},
+    {PanelHoverKind::kStatInner, "Movement Points Remaining", 3, 4, 0x1f, 0x15},
+    {PanelHoverKind::kStatInner, "Unit's Supply Points", 3, 0x16, 0x1f, 0x25},
+    {PanelHoverKind::kStatInner, "Unit's Firepower", 3, 0x26, 0x1f, 0x38},
+    {PanelHoverKind::kStat, "Toggle Unit Data"},
+    {PanelHoverKind::kLeader, "Toggle Leader Data"},
+    {PanelHoverKind::kName, "Change Leader's Name", 0xe, 0x3b, 0x68, 0x45},
+    {PanelHoverKind::kName, "Change Unit's Name", 0x72, 0x3b, 0xcc, 0x45},
+    {PanelHoverKind::kTerrain, "Toggle Terrain Data"},
+    {PanelHoverKind::kMode, ""},  // 0042aef0 resolves the selected unit's mode
 };
 constexpr int kPanelHoverAreaCount = int(std::size(kPanelHoverAreas));
 
@@ -741,17 +739,24 @@ int BattleHud::panelHoverAreaAt(int x, int y) const {
         const Rect panel = panelRect(side);
         if (!panel.contains(x, y)) continue;
         const PanelLayout& layout = side == 0 ? kLeftLayout : kRightLayout;
-        const int sx = x - panel.x - layout.stat.x, sy = y - panel.y - layout.stat.y;
+        const int px = x - panel.x, py = y - panel.y;
+        const auto inside = [px, py](Rect r) {
+            return px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h;
+        };
         for (int i = 0; i < kPanelHoverAreaCount; ++i) {
             const PanelHoverArea& a = kPanelHoverAreas[i];
             bool hit = false;
             switch (a.kind) {
-                case PanelHoverKind::kStatInner: hit = sx >= a.x0 && sx <= a.x1 && sy >= a.y0 && sy <= a.y1; break;
-                case PanelHoverKind::kStat: hit = offsetBy(layout.stat, panel.x, panel.y).contains(x, y); break;
-                case PanelHoverKind::kLeader: hit = offsetBy(layout.portrait, panel.x, panel.y).contains(x, y); break;
-                case PanelHoverKind::kTerrain:
-                    hit = offsetBy(layout.terrainThumb, panel.x, panel.y).contains(x, y);
+                case PanelHoverKind::kStatInner:
+                case PanelHoverKind::kName: {
+                    const Rect origin = a.kind == PanelHoverKind::kName ? layout.portrait : layout.stat;
+                    hit = inside({origin.x + a.x0, origin.y + a.y0, a.x1 - a.x0, a.y1 - a.y0});
                     break;
+                }
+                case PanelHoverKind::kStat: hit = inside(layout.stat); break;
+                case PanelHoverKind::kLeader: hit = inside(layout.portrait); break;
+                case PanelHoverKind::kTerrain: hit = inside(layout.terrainThumb); break;
+                case PanelHoverKind::kMode: hit = inside(layout.modeIcon); break;
             }
             if (hit) return side * kPanelHoverAreaCount + i;
         }
@@ -760,25 +765,26 @@ int BattleHud::panelHoverAreaAt(int x, int y) const {
     return -1;
 }
 
-std::string BattleHud::panelHoverHint(int area) const {
+std::string BattleHud::panelHoverHint(int area, const BattleModel* model) const {
     if (area < 0) return "";
+    const PanelHoverArea& a = kPanelHoverAreas[area % kPanelHoverAreaCount];
+    // 0042a150 bypasses 0042ae30 for the names and for both mode icons.
+    if (a.kind == PanelHoverKind::kName) return a.hint;
+    if (a.kind == PanelHoverKind::kMode) {
+        if (!model || !unitTypes_ || !model->selectedUnit) return "";
+        switch (selectedUnitMode(model->state, *model->selectedUnit, *unitTypes_)) {
+            case UnitPanelMode::kCharge: return "LC - Order a Charge";        // 0xcb2, 654
+            case UnitPanelMode::kRally: return "LC - Rally this Routed Unit";  // 0xcb3, 655
+            case UnitPanelMode::kNone: return "";
+        }
+    }
     const int side = area / kPanelHoverAreaCount;
-    // 0042ae30: the panel showing the other side's unit has no hint when
-    // empty; neither panel has one while its own stat row is expanded
-    // (ui_IsUnitDataExpanded 0047bee0).
     if (side != currentSide_ && lastSelected_[size_t(side)].value_or(-1) < 0) return "";
     if (rowExpanded(side, PanelRow::kStat)) return "";
-    // string_7.txt 103 / 104 / 106, verbatim.
-    switch (kPanelHoverAreas[area % kPanelHoverAreaCount].kind) {
-        case PanelHoverKind::kStat: return "Toggle Unit Data";
-        case PanelHoverKind::kLeader: return "Toggle Leader Data";
-        case PanelHoverKind::kTerrain: return "Toggle Terrain Data";
-        case PanelHoverKind::kStatInner: return "";  // strings 96-102, not ported
-    }
-    return "";
+    return a.hint;
 }
 
-bool BattleHud::handleEvent(const UiEvent& e, Camera& cam) {
+bool BattleHud::handleEvent(const UiEvent& e, Camera& cam, const BattleModel* model) {
     if (e.type == UiEvent::MouseMove) {
         hoverX_ = e.x;
         hoverY_ = e.y;
@@ -786,7 +792,7 @@ bool BattleHud::handleEvent(const UiEvent& e, Camera& cam) {
         // (-1) resets the bar to blank, whatever it held.
         if (const int area = panelHoverAreaAt(e.x, e.y); area != panelHoverArea_) {
             panelHoverArea_ = area;
-            panelHint_ = panelHoverHint(area);
+            panelHint_ = panelHoverHint(area, model);
             if (area < 0) mapHint_.clear();
         }
         if (minimapDragging_) minimapRect_ = clampedMinimapRect(e.x - dragOffsetX_, e.y - dragOffsetY_);
