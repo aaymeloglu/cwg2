@@ -33,6 +33,7 @@
 #include "shell/screens/briefing_screen.h"
 #include "shell/screens/command_tent_screen.h"
 #include "shell/screens/hospital_report_screen.h"
+#include "shell/screens/reinforcements_report.h"
 #include "shell/screens/load_save_screen.h"
 
 namespace cwg2 {
@@ -585,11 +586,21 @@ void BattleScreen::openCommandTent(AppContext& ctx) {
     // tent's own handleEvent has returned) -- never reassign overlay_ from
     // inside a callback the running overlay dispatched.
     tent->setOnReturn([this](AppContext&) { pendingOverlay_ = OverlayTransition::kClose; });
+    tent->setOnReinforcements([this](AppContext&) { pendingOverlay_ = OverlayTransition::kOpenReinforcements; });
     tent->setOnCasualty([this](AppContext&) { pendingOverlay_ = OverlayTransition::kOpenCasualty; });
     tent->setOnObjectives([this](AppContext&) { pendingOverlay_ = OverlayTransition::kOpenObjectives; });
     tent->setOnArmory([this](AppContext&) { pendingOverlay_ = OverlayTransition::kOpenArmory; });
     tent->enter(ctx);
     overlay_ = std::move(tent);
+}
+
+void BattleScreen::openReinforcements(AppContext& ctx, OverlayTransition returnTo) {
+    auto report = std::make_unique<ReinforcementsReport>(
+        model_, unitTypes_, hud_, reinforcementOffset_,
+        [this] { input_.playRow(kSoundFxButpressRow); },
+        [this, returnTo] { pendingOverlay_ = returnTo; });
+    report->enter(ctx);
+    overlay_ = std::move(report);
 }
 
 void BattleScreen::openCasualtyReport(AppContext& ctx, OverlayTransition returnTo) {
@@ -990,6 +1001,10 @@ void BattleScreen::dispatchMenuCommand(AppContext& ctx, int command) {
             // refused, silently (004869b0's SFX 0x41b is a dead row). Done returns to the battle (AS §6.2).
             if (!campaignSideMenuRefused()) openArmory(ctx, OverlayTransition::kClose);
             break;
+        case menu_cmd::kReinforcementsReport:
+            // 004d1364 calls 004869b0(1) directly, including on the other hotseat half.
+            if (!panelClicksRefused()) openReinforcements(ctx, OverlayTransition::kClose);
+            break;
         case menu_cmd::kHospitalReport:
             // 0x9cd9 (004d03b0, 4d234b..4d23b1): the handler's own g_IsCampaignGame test (4d234b), then
             // 00486980(1) (4d2358) as 0x9cd8.
@@ -1120,6 +1135,9 @@ void BattleScreen::applyOverlayTransition(AppContext& ctx) {
             return;
         case OverlayTransition::kOpenTent:
             openCommandTent(ctx);
+            return;
+        case OverlayTransition::kOpenReinforcements:
+            openReinforcements(ctx, OverlayTransition::kOpenTent);
             return;
         case OverlayTransition::kOpenCasualty:
             openCasualtyReport(ctx);
@@ -2286,6 +2304,7 @@ void BattleScreen::enter(AppContext& ctx) {
     // pendingResupply_/overlay_ above (the modal itself is already cleared by
     // closeModal() at the top of this function).
     pendingManualRally_.reset();
+    reinforcementOffset_ = 0;
     reports_ = {};
     for (int cmd : kMapReportCommands) menuBar_.setEnabled(cmd, true);
     syncMapReports();
@@ -2298,7 +2317,7 @@ void BattleScreen::enter(AppContext& ctx) {
     if (ctx.menuFont) menuBar_.layout(*ctx.menuFont);
     for (int cmd : {menu_cmd::kNew, menu_cmd::kExit, menu_cmd::kEndTurn,
                     menu_cmd::kGrid, menu_cmd::kOverview, menu_cmd::kTimesDefended, menu_cmd::kRangeGrayout,
-                    menu_cmd::kCommandTent,
+                    menu_cmd::kCommandTent, menu_cmd::kReinforcementsReport,
                     menu_cmd::kCasualtyReport, menu_cmd::kObjectivesReport, menu_cmd::kWeaponPurchase,
                     // Stage 9 Task 4: Save Game / Save As / Load Saved Game.
                     menu_cmd::kSaveGame, menu_cmd::kSaveAs, menu_cmd::kLoadGame,
@@ -2670,6 +2689,9 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
                 // Ctrl+W, 0x9cd8 Weapon Purchase Screen (#219): the menu item's own
                 // command, AI-half refusal included.
                 dispatchMenuCommand(ctx, menu_cmd::kWeaponPurchase);
+                break;
+            case 'R':
+                dispatchMenuCommand(ctx, menu_cmd::kReinforcementsReport);
                 break;
             case 'H':
                 // Ctrl+H, 0x9cd9 Hospital Report (#193; accel_107): the menu item's own gates.

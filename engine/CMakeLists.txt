@@ -86,6 +86,7 @@ target_compile_options(cwg2_sdl PRIVATE -Wall -Wextra)
 target_link_libraries(cwg2_sdl PUBLIC SDL2::SDL2)
 
 add_library(cwg2_shell src/shell/screen_manager.cpp src/shell/music_player.cpp src/shell/sfx_player.cpp src/shell/notice.cpp src/shell/confirm_modal.cpp src/shell/resupply_modal.cpp src/shell/prefs.cpp src/shell/save_file.cpp src/shell/battle_restore.cpp src/shell/smk_player.cpp src/shell/input_util.cpp src/shell/combat_log.cpp src/shell/attack_grind.cpp src/shell/screens/intro_screen.cpp src/shell/screens/credits_screen.cpp src/shell/screens/main_menu_screen.cpp src/shell/screens/select_common.cpp src/shell/screens/list_skins.cpp src/shell/screens/scenario_select_screen.cpp src/shell/screens/campaign_select_screen.cpp src/shell/screens/options_screen.cpp src/shell/screens/load_save_screen.cpp src/shell/screens/battle_screen.cpp src/shell/screens/battle_screen_input.cpp src/shell/screens/battle_screen_attack.cpp src/shell/screens/unit_cycle.cpp src/shell/screens/battle_hud.cpp src/shell/screens/briefing_screen.cpp src/shell/screens/battle_handoff.cpp src/shell/screens/report_screen.cpp src/shell/screens/command_tent_screen.cpp src/shell/screens/ai_turn_driver.cpp src/shell/campaign_flow.cpp src/shell/headless_battle.cpp src/shell/screens/campaign_end_screen.cpp src/shell/screens/hospital_report_screen.cpp src/shell/screens/armory_screen.cpp src/shell/screens/armory_paint.cpp src/shell/ui_widget_list.cpp)
+target_sources(cwg2_shell PRIVATE src/shell/screens/reinforcements_report.cpp)
 target_include_directories(cwg2_shell PUBLIC src)
 target_compile_options(cwg2_shell PRIVATE -Wall -Wextra)
 target_link_libraries(cwg2_shell PUBLIC cwg2_ui cwg2_gamedata cwg2_sdl cwg2_video cwg2_battle cwg2_rules)
@@ -149,6 +150,7 @@ target_sources(cwg2_tests PRIVATE tests/occupant_order_test.cpp)
 target_sources(cwg2_tests PRIVATE tests/map_reports_test.cpp)
 target_sources(cwg2_tests PRIVATE tests/battle_display_test.cpp)
 target_sources(cwg2_tests PRIVATE tests/map_zoom_test.cpp)
+target_sources(cwg2_tests PRIVATE tests/reinforcements_report_test.cpp)
 # Stage 45: the campaign soak through the real shell (hidden, [.soak]; see the file head).
 target_sources(cwg2_tests PRIVATE tests/campaign_soak_test.cpp)
 # The HD replacement videos: the reader against a committed fixture, and the 141 videos against their SMKs.

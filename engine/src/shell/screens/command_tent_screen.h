@@ -9,15 +9,15 @@
 
 namespace cwg2 {
 
-// The four hover-captioned Command Tent hotspots (gameplay.md §4's live
-// capture 43), left to right across the painted scene, plus kNone.
-enum class TentHotspot { kNone, kReturn, kObjectives, kCasualty, kArmory };
+// The four measured Command Tent hotspots (gameplay.md §4's live
+// capture 43), left to right across the painted scene, plus the report mask from 004fe490.
+enum class TentHotspot { kNone, kReturn, kObjectives, kCasualty, kArmory, kReinforcements };
 
 // GamePhase::Battle overlay (owned by BattleScreen, NOT a ScreenManager phase):
 // the mid-battle Command Tent (gameplay.md §4, phase 0x3d2, ui_CommandTentWndProc).
-// A full-screen painted backdrop with four hover-captioned hotspots that route
+// A full-screen painted backdrop with five hover-captioned hotspots that route
 // to the objectives report (the reused pre-battle BriefingScreen), the
-// mid-battle casualty report, the view-only Armory (Stage 42), and back to the
+// casualty and reinforcement reports, the view-only Armory (Stage 42), and back to the
 // battle. Leaves the live BattleState intact underneath -- every route returns
 // to the tent or the battle.
 //
@@ -35,6 +35,7 @@ public:
     void setOnReturn(std::function<void(AppContext&)> cb) { onReturn_ = std::move(cb); }
     void setOnObjectives(std::function<void(AppContext&)> cb) { onObjectives_ = std::move(cb); }
     void setOnCasualty(std::function<void(AppContext&)> cb) { onCasualty_ = std::move(cb); }
+    void setOnReinforcements(std::function<void(AppContext&)> cb) { onReinforcements_ = std::move(cb); }
     // Stage 42: ui_CommandTentIdleHandler 004caeb0 case 0x69 sets [0x4fe46c] = [0x4fe538] = 1 and enters
     // 0x3da with no gate (pins-armory-screen.md §6.2).
     void setOnArmory(std::function<void(AppContext&)> cb) { onArmory_ = std::move(cb); }
@@ -65,6 +66,7 @@ public:
     TentHotspot hovered() const { return hovered_; }
 
 private:
+    TentHotspot paintedHit(int x, int y) const;
     void route(AppContext& ctx, TentHotspot h);
 
     int side_;
@@ -74,8 +76,9 @@ private:
     std::function<void(AppContext&)> onCasualty_;
     std::function<void(AppContext&)> onArmory_;
 
+    std::function<void(AppContext&)> onReinforcements_;
     bool artLoaded_ = false;
-    IndexedImage backdrop_;
+    IndexedImage backdrop_, mask_;
 };
 
 }  // namespace cwg2

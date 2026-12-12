@@ -1407,7 +1407,13 @@ void BattleHud::drawMinimap(AppContext& ctx, IndexedFramebuffer& fb, const Battl
         ctx.menuFont->drawText(fb, titleBar.x + 4, titleBar.y + 2, title, ctx.style.selectedTextColor());
     }
 
-    const Rect content = minimapContentRect();
+    drawOverviewContent(fb, model, minimapContentRect());
+    const Rect vp = minimapViewportRect(cam);
+    drawFrame(fb, vp.x, vp.y, vp.w, vp.h, kViewportInk);
+}
+
+void BattleHud::drawOverviewContent(IndexedFramebuffer& fb, const BattleModel& model, Rect content,
+                                    std::optional<int> arrivalTurn) const {
     // Flat fallback FIRST (kTerrainFillIndex's own citation) -- real per-hex
     // terrain, where attachTileSet() gave us a TileSet and a given hex's tile
     // resolves, draws on top of it below, the same "background fill, real
@@ -1445,16 +1451,26 @@ void BattleHud::drawMinimap(AppContext& ctx, IndexedFramebuffer& fb, const Battl
     }
 
     // 004321d0 shifts odd columns up one pixel. The Overview clips at its own top.
-    const auto dot = [&](int col, int row, uint8_t ink) {
+    const auto dot = [&](int col, int row, uint8_t ink, bool outline = false) {
         if (col < 0 || col >= mapCols_ || row < 0 || row >= mapRows_) return;
         const int dx = content.x + col * kMinimapHexPx;
         const int dy = content.y + std::max(0, row * kMinimapHexPx - (col & 1));
-        fillRect(fb, dx, dy, kMinimapHexPx, kMinimapHexPx, ink);
+        const auto mark = outline ? drawFrame : fillRect;
+        mark(fb, dx, dy, kMinimapHexPx, kMinimapHexPx, ink);
     };
     const auto& state = model.state;
-    for (const BattleUnit& u : state.units) {
-        if (state.removedFromRoster(u) || !state.unitVisible(u)) continue;
-        dot(HexGeometry::colOf(u.hexId), HexGeometry::rowOf(u.hexId), u.side == 0 ? kRedDotIndex : kBlueDotIndex);
+    if (arrivalTurn) {
+        // 00432390 uses colors 004f1128/2c and outlines ranged arrivals.
+        for (const BattleUnit& u : state.pendingReinforcements) {
+            if (u.side != state.currentSide || u.arrivalTurn != *arrivalTurn) continue;
+            const bool ranged = weapons_ && weaponIntCol(u, *weapons_, "Range", 0) >= 2;
+            dot(HexGeometry::colOf(u.hexId), HexGeometry::rowOf(u.hexId), u.side == 0 ? 249 : 252, ranged);
+        }
+    } else {
+        for (const BattleUnit& u : state.units) {
+            if (state.removedFromRoster(u) || !state.unitVisible(u)) continue;
+            dot(HexGeometry::colOf(u.hexId), HexGeometry::rowOf(u.hexId), u.side == 0 ? kRedDotIndex : kBlueDotIndex);
+        }
     }
 
     // 00431da0: 00432570 highlights OVER normal dots and UNDER the viewport.
@@ -1476,9 +1492,6 @@ void BattleHud::drawMinimap(AppContext& ctx, IndexedFramebuffer& fb, const Battl
                 dot(HexGeometry::colOf(u.hexId), HexGeometry::rowOf(u.hexId), kHighlightInk);
         }
     }
-
-    const Rect vp = minimapViewportRect(cam);
-    drawFrame(fb, vp.x, vp.y, vp.w, vp.h, kViewportInk);
 }
 
 }  // namespace cwg2
