@@ -34,10 +34,11 @@ file, with LF line endings). `--exec-dir <dir>` (or `CWG2_EXEC_DIR`) overrides i
 gives the no-file defaults (attack threshold 0, change chances 0). The other dev flags are documented
 beside their resolvers in `engine/src/main.cpp`.
 
-The intro and combat movies show HD pictures: `engine/data/video_hd/<STEM>.mp4` holds a Topaz
-Starlight upscale of every `VIDEO/<STEM>.SMK` (same frame count), which the build links beside the
-executable. The SMK still supplies the sound, timing and on-screen size. A video that is still a
-Git LFS pointer is skipped with a message on stderr; `git lfs pull` fetches them.
+The intro and combat movies play directly from `engine/data/video_hd/<STEM>.mp4` (Topaz Starlight
+upscales of every `VIDEO/<STEM>.SMK` with matching frame count, 12 fps timing, and AAC audio),
+which the build links beside the executable. The original CD's `VIDEO/*.SMK` files are not needed
+to run the game. A video that is still a Git LFS pointer is skipped with a message on stderr;
+`git lfs pull` fetches them.
 
 ## Asset toolkit
 

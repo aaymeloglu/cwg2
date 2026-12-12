@@ -1,3 +1,4 @@
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #define SDL_MAIN_HANDLED  // a test TU: keep SDL's main() shim out
@@ -7,6 +8,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
@@ -60,6 +62,9 @@ TEST_CASE("HdVideoReader decodes every frame of an MP4 as BGRA, rows read throug
     HdVideoReader r(kRepo / "engine/tests/fixtures/hd-video-bands-3frames.mp4");
     CHECK(r.width() == 130);
     CHECK(r.height() == 130);
+    CHECK(r.fps() == Catch::Approx(12.0));
+    CHECK_FALSE(r.audioTrack().has_value());
+    CHECK(r.readAudioUntil(-1.0).empty());
     using Rgb = std::array<int, 3>;
     const Rgb red{255, 0, 0}, green{0, 255, 0}, blue{0, 0, 255};
     const std::array<std::array<Rgb, 2>, 3> bands{{{red, blue}, {green, red}, {blue, green}}};
@@ -73,6 +78,42 @@ TEST_CASE("HdVideoReader decodes every frame of an MP4 as BGRA, rows read throug
         CHECK(near(rgbAt(r, 129, 129), right));  // the last pixel of the last row
     }
     CHECK_FALSE(r.nextFrame());
+}
+
+TEST_CASE("HdVideoReader decodes MP4 audio as 16-bit PCM alongside video frames") {
+    // fixtures/hd-video-tone-3frames.mp4: 64x64, 3 frames at 12 fps (0.25 s) + 22050 Hz mono AAC
+    // 440 Hz sine wave.
+    HdVideoReader r(kRepo / "engine/tests/fixtures/hd-video-tone-3frames.mp4");
+    CHECK(r.width() == 64);
+    CHECK(r.height() == 64);
+    CHECK(r.fps() == Catch::Approx(12.0));
+    const auto track = r.audioTrack();
+    REQUIRE(track.has_value());
+    CHECK(track->sampleRate == 22050);
+    CHECK(track->channels == 1);
+    CHECK(track->bitsPerSample == 16);
+
+    const std::vector<uint8_t> first = r.readAudioUntil(0.10);
+    CHECK(first.size() >= size_t(22050 * 2 * 0.10));
+    int frames = 0;
+    while (r.nextFrame()) ++frames;
+    CHECK(frames == 3);
+    const std::vector<uint8_t> rest = r.readAudioUntil(-1.0);
+    CHECK(r.readAudioUntil(-1.0).empty());
+
+    std::vector<uint8_t> all = first;
+    all.insert(all.end(), rest.begin(), rest.end());
+    REQUIRE(all.size() % 2 == 0);
+    const double audioSec = double(all.size()) / double(track->sampleRate * track->channels * 2);
+    CHECK(std::abs(audioSec - 0.25) < 0.05);
+
+    int peak = 0;
+    for (size_t i = 0; i + 1 < all.size(); i += 2) {
+        int16_t s = 0;
+        std::memcpy(&s, all.data() + i, 2);
+        peak = std::max(peak, std::abs(int(s)));
+    }
+    CHECK(peak > 2000);  // ffmpeg sine defaults to 0.125 amplitude (~4096)
 }
 
 TEST_CASE("HdVideoReader throws on a missing file and on a Git LFS pointer") {
@@ -171,6 +212,29 @@ TEST_CASE("corpus: every SMK's HD video has its frame count and matching picture
         const int vw = video.width(), vh = video.height();
         const long frames = video.frameCount(), mid = frames / 2;
 
+        // Display geometry and timing invariants that let playback drop the SMK files.
+        const std::string stem = smk.stem().string();
+        if (stem == "INTRO1" || stem == "INTRO2") {
+            const Rect hdR = letterboxRect(640, 480, hd.width(), hd.height());
+            const Rect smkR = letterboxRect(640, 480, video.width(), video.displayHeight());
+            CHECK(hdR.x == smkR.x);
+            CHECK(hdR.y == smkR.y);
+            CHECK(hdR.w == smkR.w);
+            CHECK(hdR.h == smkR.h);
+        } else {
+            CHECK(video.width() == kCombatClipWidth);
+            CHECK(video.displayHeight() == kCombatClipHeight);
+        }
+        CHECK(hd.fps() == Catch::Approx(video.fps()).margin(0.05));
+        const auto smkAudio = video.audioTrack();
+        const auto hdAudio = hd.audioTrack();
+        REQUIRE(smkAudio.has_value() == hdAudio.has_value());
+        if (hdAudio) {
+            CHECK(hdAudio->channels == smkAudio->channels);
+            CHECK(hdAudio->bitsPerSample == 16);
+            CHECK(hdAudio->sampleRate == smkAudio->sampleRate);
+        }
+
         std::vector<float> smkAt[5], hdAt[3];  // SMK: 0, mid-1, mid, mid+1, last; HD: 0, mid, last
         long n = 0;
         while (video.nextFrame()) {
@@ -185,6 +249,13 @@ TEST_CASE("corpus: every SMK's HD video has its frame count and matching picture
         }
         CHECK(n == frames);
         CHECK_FALSE(hd.nextFrame());
+        if (hdAudio) {
+            const std::vector<uint8_t> pcm = hd.readAudioUntil(-1.0);
+            const double audioSec =
+                double(pcm.size()) / double(hdAudio->sampleRate * hdAudio->channels * 2);
+            const double videoSec = double(frames) / hd.fps();
+            CHECK(std::abs(audioSec - videoSec) < 0.05);
+        }
 
         const std::vector<float>* same[3] = {&smkAt[0], &smkAt[2], &smkAt[4]};
         for (int i = 0; i < 3; ++i) {
@@ -207,33 +278,32 @@ TEST_CASE("corpus: every SMK's HD video has its frame count and matching picture
     CHECK(midBest >= kMinMidBest);
 }
 
-// The player draws the HD frame, not the SMK one, through a BGRA texture into the SMK-sized rect:
-// on a 640x480 software renderer a combat clip lands in the centred 408x306 rect (272x204 times the
-// owner-ruled 3/2), black outside it, and inside it matches the HD frame 0 far better than with red
-// and blue swapped. A missing HD file with a renderer is a skip ({.fileMissing}).
-TEST_CASE("corpus: playSmk draws the HD frame into the SMK's rect", "[corpus][hdvideo]") {
-    const fs::path root = test::corpusDataRoot();
-    const GameDataPaths paths{root / "CWG2DATA"};
-    const fs::path smk = paths.videoDir() / "CI_FG_5R.SMK";  // opens on a bright, warm frame (CI_FG_7R opens on black)
-    if (!fs::exists(smk)) SKIP("game data not present at " + smk.string());
+// The player draws the HD frame directly from the MP4 without touching any SMK file:
+// - combat clip (nativeSize=true): lands in the centred 408x306 rect (272x204 times the
+//   owner-ruled 3/2), black outside it, matching HD frame 0.
+// - intro clip (nativeSize=false): INTRO2.mp4 (1458x1078) letterboxes to 640x473 at y=3,
+//   matching its original Y-doubled 400x296 display shape, with black bars top and bottom.
+// A missing HD file is a skip ({.fileMissing}).
+TEST_CASE("playSmk draws HD combat and intro MP4s into the right rects without SMK files", "[hdvideo]") {
     const fs::path hdDir = kRepo / "engine/data/video_hd";
     if (!hdVideosPulled(hdDir)) SKIP("HD videos not pulled (git lfs pull)");
-    const fs::path hdFile = hdDir / "CI_FG_5R.mp4";
+    const fs::path hdFile = hdDir / "CI_FG_5R.mp4";  // opens on a bright, warm frame
 
     SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormat(0, 640, 480, 32, SDL_PIXELFORMAT_RGBA32);
     REQUIRE(surface);
     SDL_Renderer* renderer = SDL_CreateSoftwareRenderer(surface);
     REQUIRE(renderer);
 
-    CHECK(playSmk(smk, "/no/such/CI_FG_5R.mp4", renderer, [] { return false; }, true).fileMissing);
+    CHECK(playSmk("/no/such/CI_FG_5R.mp4", renderer, [] { return false; }, true).fileMissing);
 
     int polls = 0;  // the first poll comes before frame 0 is drawn, the second after: skip there
-    const SmkPlayResult r = playSmk(smk, hdFile, renderer, [&] { return polls++ >= 1; }, true);
+    const SmkPlayResult r = playSmk(hdFile, renderer, [&] { return polls++ >= 1; }, true);
     CHECK(r.skipped);
     CHECK_FALSE(r.fileMissing);
 
-    const Rect dst = centeredNativeRect(640, 480, 272, 204, 1);
+    const Rect dst = centeredNativeRect(640, 480, kCombatClipWidth, kCombatClipHeight, 1);
     REQUIRE(dst.w == 408);
+    REQUIRE(dst.h == 306);
     auto at = [&](int x, int y) {
         const uint8_t* p = static_cast<const uint8_t*>(surface->pixels) + y * surface->pitch + x * 4;
         return std::array<int, 3>{p[0], p[1], p[2]};  // RGBA32: bytes r, g, b, a
@@ -254,6 +324,15 @@ TEST_CASE("corpus: playSmk draws the HD frame into the SMK's rect", "[corpus][hd
     INFO("drawn vs HD frame 0: " << d << ", with red/blue swapped " << swapped);
     CHECK(d < 12);
     CHECK(d * 2 < swapped);
+
+    // Intro letterbox check: INTRO2.mp4 (1458x1078) letterboxes to 640x473 at y=3 (bars at y<3, y>=476).
+    int introPolls = 0;
+    const SmkPlayResult rIntro =
+        playSmk(hdDir / "INTRO2.mp4", renderer, [&] { return introPolls++ >= 1; }, false);
+    CHECK(rIntro.skipped);
+    CHECK_FALSE(rIntro.fileMissing);
+    CHECK(at(320, 0) == std::array<int, 3>{0, 0, 0});
+    CHECK(at(320, 479) == std::array<int, 3>{0, 0, 0});
 
     SDL_DestroyRenderer(renderer);
     SDL_FreeSurface(surface);

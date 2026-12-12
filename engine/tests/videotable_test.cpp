@@ -256,3 +256,31 @@ TEST_CASE("corpus: every referenced VIDEO.TXT filename resolves case-insensitive
     unresolved.erase(std::unique(unresolved.begin(), unresolved.end()), unresolved.end());
     CHECK(unresolved == std::vector<std::string>{"Us_eg_2o.smk"});
 }
+
+TEST_CASE("corpus: every referenced VIDEO.TXT filename resolves case-insensitively in video_hd/, "
+          "except the pinned Us_eg_2o.smk exception",
+          "[corpus]") {
+    const fs::path root = corpusDataRoot();
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
+    const GameDataPaths paths{root / "CWG2DATA"};
+    const fs::path file = paths.spreadDir() / "VIDEO.TXT";
+    if (!fs::exists(file)) SKIP("no VIDEO.TXT at " + file.string());
+    const fs::path hdDir = fs::path(CWG2_REPO_ROOT) / "engine/data/video_hd";
+    if (!fs::is_directory(hdDir)) SKIP("no video_hd dir at " + hdDir.string());
+
+    const VideoTable t = loadVideoTable(file);
+    std::vector<std::string> unresolved;
+    for (const VideoClipRow& row : t.rows) {
+        for (const std::string& clip : row.clips) {
+            try {
+                const std::string mp4Name = fs::path(clip).stem().string() + ".mp4";
+                resolveSiblingCaseInsensitive(hdDir, mp4Name);
+            } catch (const std::exception&) {
+                unresolved.push_back(clip);
+            }
+        }
+    }
+    std::sort(unresolved.begin(), unresolved.end());
+    unresolved.erase(std::unique(unresolved.begin(), unresolved.end()), unresolved.end());
+    CHECK(unresolved == std::vector<std::string>{"Us_eg_2o.smk"});
+}

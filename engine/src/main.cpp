@@ -1100,7 +1100,9 @@ int main(int argc, char** argv) {
         ctx.playClip = [&ctx](const std::string& clipFilename) {
             std::filesystem::path resolved;
             try {
-                resolved = cwg2::resolveSiblingCaseInsensitive(ctx.paths.videoDir(), clipFilename);
+                const std::string mp4Name =
+                    std::filesystem::path(clipFilename).stem().string() + ".mp4";
+                resolved = cwg2::resolveSiblingCaseInsensitive(ctx.paths.hdVideoDir(), mp4Name);
             } catch (const std::exception& e) {
                 std::fprintf(stderr, "playClip: %s -- skipping\n", e.what());
                 return;
@@ -1113,8 +1115,7 @@ int main(int argc, char** argv) {
             // duplicate that one byte-for-byte).
             auto pollSkip = [&ctx]() -> bool { return cwg2::pollSkipEvents(ctx.quitRequested); };
 
-            cwg2::playSmk(resolved, ctx.paths.hdVideoFor(resolved), ctx.renderer, pollSkip,
-                          /*nativeSize=*/true, /*scale=*/1);
+            cwg2::playSmk(resolved, ctx.renderer, pollSkip, /*nativeSize=*/true, /*scale=*/1);
 
             if (ctx.music) ctx.music->resume();
         };
