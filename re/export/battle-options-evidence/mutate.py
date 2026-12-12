@@ -25,6 +25,8 @@ def check(case):
         assert result.returncode > 0 and 'failed' in result.stdout.lower(),(name,result.stdout[-400:])
         return name+' rejected'
 cases = [
+    ('scroll-clears-move', 'options_screen.cpp', 'work_.moveSpeed = moveSpeed_->value();', 'work_.moveSpeed = work_.scrollSpeed ? 0 : moveSpeed_->value();', '[battle-options]'),
+    ('move-overwrites-scroll', 'options_screen.cpp', 'work_.scrollSpeed = scrollSpeed_->value();', 'work_.scrollSpeed = moveSpeed_->value();', '[battle-options]'),
     ('accelerator', 'battle_screen.cpp', "dispatchMenuCommand(ctx, menu_cmd::kOptions);", "return;", '[battle-options]'),
     ('setup-lock', 'options_screen.cpp', 'static_cast<int>(work_.difficulty), !battle_', 'static_cast<int>(work_.difficulty), true', '[battle-options]'),
     ('disable-sfx', 'options_screen.cpp', 'ctx.sfx->setEnabled(enabled);', 'ctx.sfx->setEnabled(true);', '[battle-options]'),

@@ -20,7 +20,19 @@
   each drawn point in 004c4d00, 004c5220. Stage 53 move pin V6 gives
   the point counts. WIN95/flags.cfg byte 0x16 is zero (every point).
   004d35b8..004d35bd snaps a user change at 100 or above to 150.
-  The adjacent dword stores at 004d354d..004d35bd are tracked in #340.
+
+## Deviation #340
+
+004d354d selects Scroll at 005f3df2 and 004d3560 selects Move at
+005f3df3. The handler at 004d3578..004d35bd operates on four bytes
+starting at either address. With Scroll 0, Move 4 and the next two
+bytes zero, one click to increase Scroll reads 1024, adds one and
+clamps to 150. Storing 150 clears Move. A thumb drag at 004d3590
+also overwrites the adjacent bytes.
+
+Keep each slider bound to its own preference. Preserve the endpoint
+snap for the edited slider alone. Check both directions through the
+battle dialog and reload the saved preferences after each edit.
 
 ## Plan
 

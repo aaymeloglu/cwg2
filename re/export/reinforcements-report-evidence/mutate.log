@@ -1,6 +1,11 @@
 Filters: [reinforcements-report]
-RNG seed: 2424784077
-All tests passed (64 assertions in 6 test cases)
+RNG seed: 3485836850
+All tests passed (83 assertions in 7 test cases)
+line-gap killed
+overflow killed
+arrows killed
+next-page killed
+time-reset killed
 accelerator killed
 ai-guard killed
 tent-mask killed

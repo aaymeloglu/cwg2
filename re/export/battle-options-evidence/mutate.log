@@ -1,3 +1,5 @@
+scroll-clears-move rejected
+move-overwrites-scroll rejected
 accelerator rejected
 setup-lock rejected
 disable-sfx rejected

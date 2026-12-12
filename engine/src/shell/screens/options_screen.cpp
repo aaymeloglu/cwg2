@@ -235,6 +235,8 @@ void OptionsScreen::commit(AppContext& ctx) {
     work_.turnSeparators = turnSeparators_->checked();
     work_.autoSelectNextUnit = autoSelect_->checked();
     work_.autoResolutionSwitching = autoResolution_->checked();
+    // DEVIATION (#340): 004d354d..004d35bd writes four bytes at adjacent
+    // addresses. Keep the two delays independent when applying the sliders.
     work_.scrollSpeed = scrollSpeed_->value();
     work_.moveSpeed = moveSpeed_->value();
 
