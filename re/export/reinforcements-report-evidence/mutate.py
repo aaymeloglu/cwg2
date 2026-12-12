@@ -19,6 +19,11 @@ screen = "shell/screens/battle_screen.cpp"
 tent = "shell/screens/command_tent_screen.cpp"
 hud = "shell/screens/battle_hud.cpp"
 cases = [
+    ("line-gap", source, "80 + (i + 1)", "80 + (2 * i + 1)"),
+    ("overflow", source, "std::min(pageSize, available)", "available"),
+    ("arrows", source, "rows > pageSize", "rows >= pageSize"),
+    ("next-page", source, "first_ += pageSize", "first_ += pageSize - 1"),
+    ("time-reset", source, "first_ = 0;", ""),
     ("accelerator", screen, "dispatchMenuCommand(ctx, menu_cmd::kReinforcementsReport);", ""),
     ("ai-guard", screen, "if (!panelClicksRefused()) openReinforcements", "if (true) openReinforcements"),
     ("tent-mask", tent, "mask_.width + x)] == 3", "mask_.width + x)] == 1"),

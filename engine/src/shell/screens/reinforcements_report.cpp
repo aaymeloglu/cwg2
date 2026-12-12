@@ -26,12 +26,10 @@ constexpr struct {
     {{538, 150, 36, 23}, 461, "Select Later Time"},
     {{590, 439, 35, 18}, 0, "Exit this screen and continue"},
 };
-// 004479d2..00447a29 (#339). The counter starts at 1 and advances
-// by two. The exact equality that enables paging can never fire.
+// DEVIATION (#339): 004479f3 advances by two from line 1, so the
+// counter never reaches 18. Fill all 18 lines counted by 00447999.
 constexpr int pageSize = 18;
-constexpr int firstLine = 1;
-constexpr int lineStep = 2;
-constexpr bool reachesPageEnd = (pageSize - firstLine) % lineStep == 0;
+constexpr Button firstButton(size_t rows) { return rows > pageSize ? Up : Earlier; }
 constexpr FontAtlas::CarveSpec heading{0, 277, 220, 307, 16, 15, 15, "reinforcements heading (005f44d0)"};
 constexpr FontAtlas::CarveSpec line{0, 212, 300, 221, 10, 9, 9, "reinforcements row (005f4144)"};
 
@@ -138,7 +136,7 @@ void ReinforcementsReport::turnPage(int button, AppContext& ctx) {
 
 int ReinforcementsReport::hit(int x, int y) const {
     if (overview_.contains(x, y)) return -1;
-    for (int i = reachesPageEnd && rows_.size() >= pageSize ? Up : Earlier; i <= Done; ++i)
+    for (int i = firstButton(rows_.size()); i <= Done; ++i)
         if (buttons[i].rect.contains(x, y)) return i;
     return -1;
 }
@@ -201,10 +199,10 @@ void ReinforcementsReport::render(AppContext& ctx, IndexedFramebuffer& fb) {
     }
     if (body_) {
         const int available = int(rows_.size()) - first_;
-        const int count = reachesPageEnd ? std::min(pageSize, available) : available;
+        const int count = std::min(pageSize, available);
         for (int i = 0; i < count; ++i) {
             const auto& row = rows_[size_t(first_ + i)];
-            const int y = 80 + (firstLine + i * lineStep) * (body_->lineAdvance() + 5);
+            const int y = 80 + (i + 1) * (body_->lineAdvance() + 5);
             body_->drawTextPreserve(fb, 69, y, row.type);
             body_->drawTextPreserveClipped(fb, 192, y, row.name, 327);
             body_->drawTextPreserve(fb, 358, y, std::to_string(row.men));
@@ -212,7 +210,7 @@ void ReinforcementsReport::render(AppContext& ctx, IndexedFramebuffer& fb) {
     }
     // 0042c8b0 paints the first sprite at rest. 00485090 shows that
     // same sprite for the first 60 ms and the second for the next 60.
-    for (int i = reachesPageEnd && rows_.size() >= pageSize ? Up : Earlier; i < Done; ++i) {
+    for (int i = firstButton(rows_.size()); i < Done; ++i) {
         const Rect r = buttons[i].rect;
         const bool second = flash_.button() == i && !flash_.pressedShowing();
         blitImageRect(fb, arrows_, buttons[i].spriteX + (second ? r.w : 0), 352, r.w, r.h, r.x, r.y, true);

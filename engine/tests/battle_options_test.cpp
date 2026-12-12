@@ -145,6 +145,25 @@ TEST_CASE("Movement and scrolling use the options delays during play", "[battle-
     CHECK_FALSE(s.moveAnimating());
 }
 
+TEST_CASE("Changing either speed preserves the other speed in battle and on disk", "[battle-options]") {
+    BattleOptionsFixture f;
+    f.prefs.moveSpeed = 4;
+    f.begin();
+    auto change = [&](int x, int scroll, int move) {
+        f.screen.handleEvent(f.ctx, UiEvent::ctrl('O'));
+        REQUIRE(f.screen.overlayOpen());
+        f.click(x, 227);
+        f.screen.handleEvent(f.ctx, UiEvent::key(UiKey::Enter));
+        CHECK(f.prefs.scrollSpeed == scroll);
+        CHECK(f.prefs.moveSpeed == move);
+        const auto saved = Prefs::load(f.ctx.prefsPath);
+        CHECK(saved.scrollSpeed == scroll);
+        CHECK(saved.moveSpeed == move);
+    };
+    change(96, 1, 4);  // #340 would produce 150 and 0
+    change(159, 1, 14);
+}
+
 TEST_CASE("The speed control jumps to its endpoint at 100 and throttles repeated keys", "[battle-options]") {
     BattleOptionsFixture f;
     f.prefs.scrollSpeed = 99;

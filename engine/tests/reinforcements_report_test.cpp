@@ -43,6 +43,21 @@ bool sameRect(const IndexedFramebuffer& a, const IndexedFramebuffer& b, Rect r) 
             if (a.pixel(x, y) != b.pixel(x, y)) return false;
     return true;
 }
+
+void checkPage(Fixture& f, int start, int count) {
+    REQUIRE(f.report.firstRow() == start);
+    const auto& rows = f.report.rows();
+    REQUIRE(start + count <= int(rows.size()));
+    IndexedFramebuffer fb, expected;
+    f.report.render(f.ctx, fb);
+    blitImage(expected, loadLbm(data / "PICS/REINFRPT.LBM"), 0, 0);
+    const auto font = FontAtlas::carve(loadLbm(data / "PICS/FONTS.LBM"),
+                                       {0, 212, 300, 221, 10, 9, 9, "body"});
+    for (int i = 0; i < count; ++i)
+        font.drawTextPreserveClipped(expected, 192, 94 + 14 * i, rows[start + i].name, 327);
+    // Include the next line so an extra row leaking onto this page fails too.
+    CHECK(sameRect(fb, expected, {192, 94, 135, 19 * 14}));
+}
 }  // namespace
 
 TEST_CASE("Reinforcements Report has a battle-preserving accelerator and menu route", "[reinforcements-report]") {
@@ -143,10 +158,7 @@ TEST_CASE("CHAT5 Union turn 29 lists only that arrival group and marks its entry
     header.drawTextPreserve(expected, 67, 34, " November 24, 1863  8:00");
     CHECK(sameRect(fb, expected, {67, 34, 340, 16}));
     CHECK(sameRect(fb, expected, {590, 439, 35, 18}));
-    CHECK_FALSE(sameRect(fb, expected, {69, 94, 90, 9}));
-    // #339, 004479f3 increments by two, skipping the next line.
-    CHECK(sameRect(fb, expected, {69, 108, 90, 9}));
-    CHECK_FALSE(sameRect(fb, expected, {69, 122, 90, 9}));
+    checkPage(f, 0, 18);
     f.click(40, 363);
     CHECK(f.presses == 0);
     f.click(489, 151);
@@ -160,6 +172,39 @@ TEST_CASE("CHAT5 Union turn 29 lists only that arrival group and marks its entry
     f.report.handleEvent(f.ctx, UiEvent::mouseUp(252, 184));
     f.report.render(f.ctx, fb);
     CHECK(sameRect(fb, expected, {440, 180, 180, 12}));
+}
+
+TEST_CASE("Reinforcements Report pages consecutive arrivals and resets on a time change", "[reinforcements-report]") {
+    Fixture f;
+    auto& pending = f.model.state.pendingReinforcements;
+    REQUIRE(pending.size() >= 19);
+    pending.resize(19);
+    for (auto& unit : pending) {
+        unit.side = 1;
+        unit.arrivalTurn = 29;
+    }
+    f.offset = 28;
+    f.report.enter(f.ctx);
+    REQUIRE(f.report.rows().size() == 19);
+    checkPage(f, 0, 18);
+    f.click(40, 363);
+    f.finish();
+    checkPage(f, 18, 1);
+    f.click(40, 363);
+    f.finish();
+    checkPage(f, 18, 1);
+    f.click(40, 52);
+    f.finish();
+    checkPage(f, 0, 18);
+    f.click(40, 363);
+    f.finish();
+    f.click(489, 151);
+    f.finish();
+    CHECK(f.report.rows().empty());
+    CHECK(f.report.firstRow() == 0);
+    f.click(540, 151);
+    f.finish();
+    checkPage(f, 0, 18);
 }
 
 TEST_CASE("Display highlights overlay scheduled dots without changing the report", "[reinforcements-report]") {

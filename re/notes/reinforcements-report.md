@@ -53,6 +53,20 @@ uses the pending roster independently. Pins below are for WIN95/Cwg2.exe.
   18 back, 0044792d advances past the last shown, and the page flag
   remains set until a new time resets it (004478e2).
 
+### Deviation #339
+
+004479e7 pushes the line number before 004479f3 adds two. The roster
+index advances by one at 00447a12. The result is extra vertical space
+between entries, with no units skipped in roster order. The original
+draws at y 94, 122, 150 and so on. In CHAT5 the last of 18 Union arrivals
+on turn 29 would start at y 570, below the 480-pixel screen.
+
+Keep the first entry at y 94 and use one 14-pixel line per unit. Line
+18 starts at y 332. Show both arrows when the selected turn needs more
+than one page. Use the existing 18-record page step and reset to the
+first page on a time change. Check the rendered names for CHAT5 and a
+19-record fixture, including the return trip from the second page.
+
 ## RR3. Report overview
 
 00440270 registers a DRL overview, 3 pixels per cell plus 2 by 12 chrome.
