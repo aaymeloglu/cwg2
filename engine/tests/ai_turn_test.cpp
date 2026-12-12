@@ -1458,6 +1458,27 @@ struct DigInChainRun {
 
 }  // namespace
 
+TEST_CASE("#326: only a visible successful computer Dig In pauses", "[ai]") {
+    for (const bool allowed : {false, true}) {
+        for (const bool spotted : {false, true}) {
+            CAPTURE(allowed, spotted);
+            DigInChainRun r(digInTerrFx(allowed, 1));
+            BattleState& state = BattleScreenTestApi::modelForTest(r.s).state;
+            state.fogOfWar = true;
+            state.units[0].spotted = spotted;
+            REQUIRE(state.unitVisible(0) == spotted);
+            std::vector<double> holds;
+            r.h.ctx.holdAudio = [&](double seconds) {
+                CHECK(r.unit().dugIn);
+                holds.push_back(seconds);
+            };
+            r.runDigIn();
+            CHECK(r.unit().dugIn == allowed);
+            CHECK(holds == (allowed && spotted ? std::vector<double>{0.300} : std::vector<double>{}));
+        }
+    }
+}
+
 TEST_CASE("an AI Dig In order the terrain refuses changes formation when the other formation may dig in "
           "[RE 00476e60 case 4, 476fe8..4770f1]", "[stage54][ai]") {
     DigInChainRun r(digInTerrFx(/*formation 0*/ 0, /*formation 1*/ 1));

@@ -2040,7 +2040,7 @@ void BattleScreen::orderWithResupply(AppContext& ctx, PendingResupply order) {
 
 void BattleScreen::applyResupplyOrder(AppContext& ctx, PendingResupply order, SupplyTier tier) {
     if (order == PendingResupply::kDigIn) {
-        input_.issueDigIn(tier);
+        input_.issueDigIn(tier, ctx.holdAudio);
         return;
     }
     if (!model_.selectedUnit) return;

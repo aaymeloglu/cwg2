@@ -233,7 +233,9 @@ public:
     // Stage 6 Task 8.5 dev/test seams, same class of flag as devIssueMove.
     OrderResult devIssueFormationToggle() { return input_.issueFormationToggle(); }
     // The AI's Dig In: 00476e60 case 4 submits tier 0x411 (Full) with no ladder (476f22).
-    OrderResult devIssueDigIn() { return input_.issueDigIn(SupplyTier::kFull); }
+    OrderResult devIssueDigIn(const std::function<void(double)>& holdAudio = {}) {
+        return input_.issueDigIn(SupplyTier::kFull, holdAudio);
+    }
     void devOpenRestModal() { openUnitResupplyModal(PendingResupply::kRest); }
     // Selects `hexId`'s first occupant directly (bypassing pixelToHex) --
     // main.cpp's --select dev flag has hex coordinates, not screen pixels,

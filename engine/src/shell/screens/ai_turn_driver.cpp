@@ -293,7 +293,7 @@ void AiTurnDriver::issueDigInOrder(AppContext& ctx, int unitIdx) {
         screen_.devIssueRest(ctx, SupplyTier::kFull);
         return;
     }
-    if (screen_.devIssueDigIn().ok) return;
+    if (screen_.devIssueDigIn(ctx.holdAudio).ok) return;
     // devIssueDigIn includes 004bbf30's class-2 works probe. A refusal tries the other formation.
     const bool otherFormationDigs =
         mapCtx_.map && mapCtx_.tileInfo && mapCtx_.terrFx && mapCtx_.transFx &&

@@ -435,9 +435,9 @@ public:
     std::optional<int> pendingAutoSkip() const { return pendingAutoSkip_; }
     void clearPendingAutoSkip() { pendingAutoSkip_.reset(); }
     // Dig In at `tier` (the 'D' command, 0044cda0): rules::applyDigIn, which CLEARS undo_ on success,
-    // then the voice and the order's tail. The Dig In button picks the tier (BattleScreen::orderWithResupply);
-    // the AI passes kFull.
-    OrderResult issueDigIn(SupplyTier tier);
+    // then the voice and 300 ms pause for a visible unit on either seat, then the order's tail.
+    // The button picks the tier (BattleScreen::orderWithResupply). The AI passes kFull.
+    OrderResult issueDigIn(SupplyTier tier, const std::function<void(double)>& holdAudio);
     // Rest at `tier` (the 'R' command `input_ApplyRestCommand`, 0044cbf0), for the button and the computer
     // alike: rules::applyRest (004bb760; CLEARS undo_ on success), then the order's tail (closeOrder, 44ccc4:
     // every seat). The voice (audio_PlayUnitSfx(unit, 6), 44cc41..44cc51) and the select-and-sync that
