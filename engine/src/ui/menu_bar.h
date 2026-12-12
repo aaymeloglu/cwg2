@@ -40,6 +40,7 @@ constexpr int kNew = 0x9c47;                  // File > New (40007)
 constexpr int kSaveGame = 0x9c45;             // File > Save Game (40005) -- Stage 9 T4
 constexpr int kSaveAs = 0x9ccf;               // File > Save As (40143) -- Stage 9 T4
 constexpr int kLoadGame = 0x9c46;             // File > Load Saved Game (40006) -- Stage 9 T4
+constexpr int kOptions = 0x9cd5;              // File > Options (40149)
 constexpr int kExit = 0x9c41;                 // File > Exit (40001)
 constexpr int kEndTurn = 0x9c96;              // Game Controls > End Turn (40086)
 constexpr int kSelectNextUnit = 0x9c77;       // Game Controls > Select Next Unit (40055) -- Stage 45

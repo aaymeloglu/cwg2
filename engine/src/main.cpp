@@ -694,7 +694,7 @@ struct BlankScreen : Screen {
 UiKey mapKey(SDL_Keycode k, Uint16 mod) {
     // Accelerator 107's Display bindings require Ctrl/Cmd without Shift or Alt.
     const bool displayCtrl = (mod & (KMOD_CTRL | KMOD_GUI)) && !(mod & (KMOD_SHIFT | KMOD_ALT));
-    if (k == SDLK_m) return displayCtrl ? UiKey::Ctrl : UiKey::None;
+    if (k == SDLK_m || k == SDLK_o) return displayCtrl ? UiKey::Ctrl : UiKey::None;
     if (k >= SDLK_F2 && k <= SDLK_F7 && displayCtrl)
         return static_cast<UiKey>(int(UiKey::CtrlF2) + (k - SDLK_F2));
     if (k >= SDLK_F2 && k <= SDLK_F12 && !(mod & (KMOD_SHIFT | KMOD_CTRL | KMOD_GUI | KMOD_ALT)))
@@ -1140,6 +1140,7 @@ int main(int argc, char** argv) {
         // Options screen edits a copy and writes back here on Confirm.
         cwg2::Prefs prefs = cwg2::Prefs::load(cwg2::Prefs::defaultPath());
         ctx.prefs = &prefs;
+        sfx.setEnabled(prefs.soundFx);
         ctx.prefsPath = cwg2::Prefs::defaultPath();
         // Stage 9 Task 4: same idiom as prefsPath above -- resolved once here,
         // never called by a screen directly (screen.h's AppContext::

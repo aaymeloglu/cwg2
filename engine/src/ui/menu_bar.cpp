@@ -36,7 +36,7 @@ std::vector<MenuColumn> buildBattleMenu102() {
                  {E::item("New", "Ctrl-N", 0x9c47), E::sep(),
                   E::item("Save Game", "Ctrl-S", 0x9c45), E::item("Save As", "Ctrl-A", 0x9ccf),
                   E::item("Load Saved Game", "Ctrl-L", 0x9c46), E::sep(),
-                  E::item("Options", "Ctrl-O", 0x9cd5), E::sep(),
+                  E::item("Options", "Ctrl-O", menu_cmd::kOptions), E::sep(),
                   E::item("Exit", "Ctrl-X", 0x9c41)}});
 
     m.push_back({"Game Controls",
