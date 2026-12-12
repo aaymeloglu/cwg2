@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstring>
 #include <filesystem>
 
 namespace cwg2 {
@@ -11,6 +12,15 @@ inline std::filesystem::path gameDataRoot(const std::filesystem::path& path) {
     if (!path.empty() && std::filesystem::is_directory(path / "CWG2DATA", ec))
         return path / "CWG2DATA";
     return path;
+}
+
+// Explicit roots replace the entire bundled tree. Never fall back on a bad override.
+inline std::filesystem::path resolveDataDir(int argc, char** argv, const char* envValue,
+                                           const std::filesystem::path& binDir) {
+    for (int i = 1; i + 1 < argc; ++i)
+        if (std::strcmp(argv[i], "--data") == 0) return argv[i + 1];
+    if (envValue && *envValue) return gameDataRoot(envValue);
+    return binDir / "CWG2DATA";
 }
 
 inline std::filesystem::path discRoot(std::filesystem::path path) {

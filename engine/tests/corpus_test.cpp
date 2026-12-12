@@ -1,5 +1,5 @@
-// Exhaustive tests over the real game data (gitignored, so optional):
-// located via CWG2_DATA env var, defaulting to <repo>/iso. SKIPs when absent.
+// The bundled sound effects are always available. Full CD scans use CWG2_DATA
+// or <repo>/iso and skip when absent.
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -47,6 +47,19 @@ TEST_CASE("corpus: every shipped LBM decodes", "[corpus]") {
                                (img.width == 320 && img.height == 240);
         CHECK(knownDims);
         CHECK(img.pixels.size() == size_t(img.width) * img.height);
+    }
+}
+
+TEST_CASE("all bundled sound effects decode in the mixer's 8-bit mono format") {
+    const auto files = collect(cwg2::test::bundledGamePaths().soundDir(), ".wav");
+    REQUIRE(files.size() == 63);
+    for (const auto& f : files) {
+        INFO(f.string());
+        const WavSound s = loadWav(f);
+        CHECK(s.channels == 1);
+        CHECK(s.bitsPerSample == 8);
+        CHECK(s.sampleRate == (f.filename() == "PLACE.WAV" ? 22050 : 11025));
+        CHECK_FALSE(s.samples.empty());
     }
 }
 

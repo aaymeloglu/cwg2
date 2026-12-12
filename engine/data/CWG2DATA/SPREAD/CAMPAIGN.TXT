@@ -1,0 +1,17 @@
+Current Battle	Confed Major	CM text	Confed Minor	Cm text	Draw	Draw text	Union Minor	Um text	Union Major	UM text
+#Battle1										
+Battle1	Battle2a	99999	Battle2b	99999	Battle2c	99999	Battle2d	99999	Battle2e	99999
+#Battle2										
+Battle2a	Battle3a	99999	Battle3b	99999	"Batt3c1,Batt3c2,Batt3c3"	1001	Battle3d	99999	Battle3e	99999
+Battle2b	Battle3a	99999	Battle3b	99999	"Batt3c1,Batt3c2,Batt3c3"	1001	Battle3d	99999	Battle3e	99999
+Battle2c	Battle3a	99999	Battle3b	99999	"Batt3c1,Batt3c2,Batt3c3"	1001	Battle3d	99999	Battle3e	99999
+Battle2d	Battle3a	99999	Battle3b	99999	"Batt3c1,Batt3c2,Batt3c3"	1001	Battle3d	99999	Battle3e	99999
+Battle2e	Battle3a	99999	Battle3b	99999	"Batt3c1,Batt3c2"	1002	Battle3d	99999	Battle3e	99999
+#Battle3										
+Battle3a	WC	2001	WC	2001	LC	3001	LC	3001	LC	3001
+Battle3b	WC	2001	WC	2001	LC	3001	LC	3001	LC	3001
+Batt3c1	WC	2001	WC	2001	LC	3001	LC	3001	LC	3001
+Batt3c2	WC	2001	WC	2001	LC	3001	LC	3001	LC	3001
+Batt3c3	WC	2001	WC	2001	LC	3001	LC	3001	LC	3001
+Battle3d	WC	2001	WC	2001	LC	3001	LC	3001	LC	3001
+Battle3e	WC	2001	WC	2001	LC	3001	LC	3001	LC	3001

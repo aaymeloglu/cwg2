@@ -1,0 +1,17 @@
+campaign=Vicks.cmp
+r_leader_name=John Pemberton
+u_leader_name=Ulysses S Grant
+r_leader_gfx_id=33
+u_leader_gfx_id=42
+fullname=The Vicksburg Campaign
+description=After the success of Shiloh, Gen. Grant was in position to s
+description=tart his assault into the heart of the South.  His main obje
+description=ctive was the city of Vicksburg.  The effort would entail a 
+description=naval action, followed by the battles of Grand Gulf, Raymond
+description=, Jackson, Champion's Hill, and three attacks on the city.  
+description=Ultimately Grant had to starve the Rebels out after a long s
+description=iege.
+portrait=Vicks.mrt
+text=Vicks.ftd
+database=Vicks.btl
+End_battle_text=Vicks.txt

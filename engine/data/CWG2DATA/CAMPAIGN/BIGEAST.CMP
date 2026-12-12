@@ -1,0 +1,15 @@
+campaign=BigEast.cmp
+r_leader_name=Robert E. Lee
+u_leader_name=George McClellan
+r_leader_gfx_id=38
+u_leader_gfx_id=37
+fullname=Big East Campaign
+description=This campaign strings together the largest or most important
+description= engagements of the east.  Scenarios included are:  Blackbur
+description=n's Ford, First Manassas, Cross Keys, Mechanicsville, Second
+description= Manassas, Harper's Ferry, Antietam, Fredericksburg, Chancel
+description=lorsville, Gettysburg, Wilderness and Washington.  
+portrait=BigEast.mrt
+text=BigEast.ftd
+database=BigEast.btl
+End_battle_text=BigEast.txt

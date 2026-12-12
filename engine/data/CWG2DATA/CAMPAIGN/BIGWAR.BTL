@@ -1,0 +1,356 @@
+Current Battle	Confed Major	CM text	Confed Minor	Cm text	Draw	Draw text	Union Minor	Um text	Union Major	UM text
+#Battle1										
+Bull2H	Shiloh1 Cross1	99999	Shiloh2 Cross2H	99999	Shiloh3 Cross3	99999	Shiloh4H Cross4	99999	Shiloh5 Cross5	99999
+#Battle2										
+Shiloh1	Champ1 Stones1 Mech2h  	99999	Champ2 Stones2 Mech3	99999	Champ2 Stones2	99999	Champ3 Stones3h	99999	Champ4h Stones3h	99999
+Shiloh2	Champ1 Stones1 Mech2h	99999	Champ2 Stones2 Mech3	99999	Champ3 Stones3h	99999	Champ4h Stones3h	99999	Champ4h Stones4 Mech3	99999
+Shiloh3	Champ1 Stones1 Mech2h	99999	Champ2 Stones2	99999	Champ3 Stones3h	99999	Champ4h Stones4	99999	Champ5 Stones5 Mech4	99999
+Shiloh4H	Champ2 Stones2 Mech3	99999	Champ3 Stones3h	99999	Champ4h Stones3h	99999	Champ4h Stones4 Mech3	99999	Champ5 Stones5 Mech4	99999
+Shiloh5	Champ3 Stones3h	99999	Champ4h Stones3h	99999	Champ4h Stones4	99999	Champ4h Stones4 Mech3	99999	Champ5 Stones5 Mech4	99999
+Cross1	EC Mech1	99999	Mech2h	99999	Mech2h	99999	Mech2h	99999	Mech3	99999
+Cross2H	Mech1	99999	Mech2h	99999	Mech2h	99999	Mech3	99999	Mech4	99999
+Cross3	Mech1	99999	Mech2h	99999	Mech3	99999	Mech4	99999	Mech4	99999
+Cross4	Mech2h	99999	Mech2h	99999	Mech3	99999	Mech4	99999	Mech4	99999
+Cross5	Mech2h	99999	Mech3	99999	Mech4	99999	Mech4	99999	EC Mech5	99999
+#Battle3										
+Champ1	EC 2Vicks1	99999	2Vicks2	99999	2Vicks2	99999	2Vicks3	99999	2Vicks4h	99999
+Champ2	2Vicks1	99999	2Vicks2	99999	2Vicks3	99999	2Vicks4h	99999	2Vicks4h	99999
+Champ3	2Vicks1	99999	2Vicks2	99999	2Vicks3	99999	2Vicks4h	99999	2Vicks5	99999
+Champ4h	2Vicks2	99999	2Vicks3	99999	2Vicks4h	99999	2Vicks4h	99999	2Vicks5	99999
+Champ5	2Vicks3	99999	2Vicks4h	99999	2Vicks4h	99999	2Vicks4h	99999	EC 2Vicks5	99999
+Stones1	Chick1 Chance1	99999	Chick2 Chance2h	99999	Chick2 Chance2h	99999	Chick3h Chance2h	99999	Chick3h Chance3	99999
+Stones2	Chick1 Chance1	99999	Chick2 Chance2h	99999	Chick3h Chance2h	99999	Chick3h Chance3	99999	Chick4 Chance4	99999
+Stones3h	Chick1 Chance1	99999	Chick2 Chance2h	99999	Chick3h Chance3	99999	Chick4 Chance4	99999	Chick5 Chance5	99999
+Stones4	Chick2 Chance2h	99999	Chick3h Chance2h	99999	Chick3h Chance3	99999	Chick4 Chance4	99999	Chick5 Chance5	99999
+Stones5	Chick3h Chance2h	99999	Chick3h Chance3	99999	Chick4 Chance4	99999	Chick4 Chance4	99999	Chick5 Chance5	99999
+Mech1	Malver1 2man4	99999	Malver1 2man5h	99999	Malver2	99999	Malver3H	99999	Malver3H	99999
+Mech2h	Malver1 2man5h	99999	Malver2	99999	Malver3H	99999	Malver3H	99999	Malver4	99999
+Mech3	Malver1	99999	Malver2	99999	Malver3H	99999	Malver4	99999	Malver5	99999
+Mech4	Malver2	99999	Malver3H	99999	Malver3H	99999	Malver4	99999	EC Malver5	99999
+Mech5	Malver3H	99999	Malver3H	99999	Malver4	99999	EC Malver4	99999	EC Malver5	99999
+#Battle4										
+2Vicks1	EC Chat1	99999	Chat2h	99999	Chat2h	99999	Chat2h	99999	Chat3	99999
+2Vicks2	Chat1	99999	Chat2h	99999	Chat2h	99999	Chat3	99999	Chat4	99999
+2Vicks3	Chat1	99999	Chat2h	99999	Chat3	99999	Chat4	99999	Chat5	99999
+2Vicks4h	Chat2h	99999	Chat2h	99999	Chat3	99999	Chat4	99999	Chat5 Chick3h	99999
+2Vicks5	Chat2h	99999	Chat3	99999	Chat4	99999	Chat4 Chick3h	99999	Chat5 Chick4	99999
+Chick1	Chat1 Wilder1	99999	Chat2h Wilder2H	99999	Chat2h Wilder2H	99999	Chat2h Wilder2H	99999	Chat3 Wilder3	99999
+Chick2	Chat1 Wilder1	99999	Chat2h Wilder2H	99999	Chat2h Wilder2H	99999	Chat3 Wilder3	99999	Chat4 Wilder4	99999
+Chick3h	Chat1 Wilder1	99999	Chat2h Wilder2H	99999	Chat3 Wilder3	99999	Chat4 Wilder4	99999	Chat5 Wilder5	99999
+Chick4	Chat2h Wilder2H	99999	Chat2h Wilder2H	99999	Chat3 Wilder3	99999	Chat4 Wilder4	99999	Chat5 Wilder5	99999
+Chick5	Chat2h Wilder2H	99999	Chat3 Wilder3	99999	Chat4 Wilder4	99999	Chat4 Wilder4	99999	Chat5 Wilder5	99999
+Chance1	EC Getty1	99999	Getty2H	99999	Getty2H	99999	Getty3	99999	Getty3	99999
+Chance2h	Getty1	99999	Getty2H	99999	Getty3	99999	Getty3	99999	Getty4	99999
+Chance3	Getty1	99999	Getty2H	99999	Getty3	99999	Getty4	99999	Getty5	99999
+Chance4	Getty2H	99999	Getty3	99999	Getty3	99999	Getty4	99999	Getty5	99999
+Chance5	Getty3	99999	Getty3	99999	Getty4	99999	Getty4	99999	EC Getty5	99999
+Malver1	EC 2man3	99999	EC 2man3	99999	2man4	99999	2man4	99999	2man5h	99999
+Malver2	EC 2man3	99999	2man3	99999	2man4	99999	2man5h	99999	2man5h	99999
+Malver3H	2man3	99999	2man4	99999	2man4	99999	2man5h	99999	2man5h	99999
+Malver4	2man3	99999	2man4	99999	2man5h	99999	2man5h	99999	2man5h	99999
+Malver5	2man4	99999	2man5h	99999	2man5h	99999	2man5h	99999	2man5h	99999
+2man4	Harp1	99999	Harp2H	99999	Harp2H	99999	Harp3	99999	Harp4	99999
+2man5h	Harp2H	99999	Harp2H	99999	Harp3	99999	Harp4	99999	EC Harp5	99999
+#Battle5										
+Chat1	Resaca1 Wilder2H	99999	Resaca2 Wilder3	99999	Resaca2 Wilder3	99999	Resaca3	99999	Resaca4h	99999
+Chat2h	Resaca1 Wilder2H	99999	Resaca2 Wilder3	99999	Resaca3	99999	Resaca4h	99999	Resaca4h Wilder3	99999
+Chat3	Resaca1 Wilder2H	99999	Resaca2 Wilder3	99999	Resaca3	99999	Resaca4h Wilder3	99999	Resaca5 Wilder4	99999
+Chat4	Resaca2 Wilder3	99999	Resaca3	99999	Resaca4h	99999	Resaca4h Wilder3	99999	Resaca5 Wilder4	99999
+Chat5	Resaca3	99999	Resaca3	99999	Resaca4h Wilder3	99999	Resaca4h Wilder3	99999	Resaca5 Wilder4	99999
+Chick3h	Chat1 Wilder1	99999	Chat2h Wilder2H	99999	Chat3 Wilder3	99999	Chat4 Wilder4	99999	Chat5 Wilder5	99999
+Chick4	Chat2h Wilder2H	99999	Chat2h Wilder2H	99999	Chat3 Wilder3	99999	Chat4 Wilder4	99999	Chat5 Wilder5	99999
+Wilder1	EC LWash1	99999	EC LWash2	99999	EC	99999	EC	99999	EC	99999
+Wilder2H	EC LWash2	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Wilder3	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Wilder4	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Wilder5	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Getty1	Wilder1 Wash1 Chick1	99999	Wilder2H Wash2 Chick2	99999	Wilder2H Chick3h	99999	Wilder2H Chat2h	99999	Wilder3 Chat3	99999
+Getty2H	Wilder1 Wash2 Chick2	99999	Wilder2H Chick3h	99999	Wilder2H Chat2h	99999	Wilder3 Chat3	99999	Wilder4 Chat4	99999
+Getty3	Wilder1 Chick3h	99999	Wilder2H Chat2h	99999	Wilder3 Chat3	99999	Wilder4 Chat4	99999	Wilder5 Chick3h	99999
+Getty4	Wilder2H Chat2h	99999	Wilder2H Chat3	99999	Wilder3 Chat4	99999	Wilder4 Chick3h	99999	Wilder5 Chick4	99999
+Getty5	Wilder2H Chat3	99999	Wilder3 Chat4 	99999	Wilder4 Chick3h	99999	Wilder4 Chick4	99999	Wilder5 Chick5  	99999
+2man3	EC Anti1	99999	Anti2h	99999	Anti2h	99999	Anti3	99999	Anti3	99999
+2man4	Anti1	99999	Anti2h	99999	Anti3	99999	Anti3	99999	Anti4	99999
+2man5h	Anti1	99999	Anti2h	99999	Anti3	99999	Anti4	99999	EC Anti5	99999
+Harp1	Anti1	99999	Anti2h	99999	Anti2h	99999	Anti3	99999	Anti3	99999
+Harp2H	Anti1	99999	Anti2h	99999	Anti3	99999	Anti3	99999	Anti4	99999
+Harp3	Anti1	99999	Anti2h	99999	Anti3	99999	Anti4	99999	Anti5	99999
+Harp4	Anti2h	99999	Anti3	99999	Anti3	99999	Anti4	99999	Anti5	99999
+Harp5	Anti3	99999	Anti3	99999	Anti4	99999	Anti4	99999	EC Anti5	99999
+#Battle6										
+Resaca1	EC Kennes1	99999	Kennes2	99999	Kennes2	99999	Kennes3	99999	Kennes3	99999
+Resaca2	Kennes1	99999	Kennes2	99999	Kennes3	99999	Kennes3	99999	Kennes4h	99999
+Resaca3	Kennes1	99999	Kennes2	99999	Kennes3	99999	Kennes4h	99999	Kennes5	99999
+Resaca4h	Kennes2	99999	Kennes3	99999	Kennes3	99999	Kennes4h	99999	Kennes5	99999
+Resaca5	Kennes3	99999	Kennes3	99999	Kennes4h	99999	Kennes4h	99999	EC Kennes5	99999
+Wilder1	EC LWash1	99999	EC LWash2	99999	EC	99999	EC	99999	EC	99999
+Wilder2H	EC LWash2	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Wilder3	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Wilder4	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Wilder5	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Chat1	Resaca1 Wilder2H	99999	Resaca2 Wilder3	99999	Resaca2 Wilder3	99999	Resaca3	99999	Resaca4h	99999
+Chat2h	Resaca1 Wilder2H	99999	Resaca2 Wilder3	99999	Resaca3	99999	Resaca4h	99999	Resaca4h Wilder3	99999
+Chat3	Resaca1 Wilder2H	99999	Resaca2 Wilder3	99999	Resaca3	99999	Resaca4h Wilder3	99999	Resaca5 Wilder4	99999
+Chat4	Resaca2 Wilder3	99999	Resaca3	99999	Resaca4h	99999	Resaca4h Wilder3	99999	Resaca5 Wilder4	99999
+Chat5	Resaca3	99999	Resaca3	99999	Resaca4h Wilder3	99999	Resaca4h Wilder3	99999	Resaca5 Wilder4	99999
+LWash1	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+LWash2	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Wash1	EC	99999	Wilder1	99999	Wilder2H	99999	Wilder4	99999	Wilder5	99999
+Wash2	EC	99999	Wilder1	99999	Wilder3	99999	Wilder5	99999	Wilder5	99999
+Chick1	Chat1 Wilder1	99999	Chat2h Wilder2H	99999	Chat2h Wilder2H	99999	Chat2h Wilder2H	99999	Chat3 Wilder3	99999
+Chick2	Chat1 Wilder1	99999	Chat2h Wilder2H	99999	Chat2h Wilder2H	99999	Chat3 Wilder3	99999	Chat4 Wilder4	99999
+Chick3h	Chat1 Wilder1	99999	Chat2h Wilder2H	99999	Chat3 Wilder3	99999	Chat4 Wilder4	99999	Chat5 Wilder5	99999
+Chick4	Chat2h Wilder2H	99999	Chat2h Wilder2H	99999	Chat3 Wilder3	99999	Chat4 Wilder4	99999	Chat5 Wilder5	99999
+Chick5	Chat2h Wilder2H	99999	Chat3 Wilder3	99999	Chat4 Wilder4	99999	Chat4 Wilder4	99999	Chat5 Wilder5	99999
+Anti1	Fred1 EWash1 Champ1 Stones1	99999	Fred2 EWash2 Champ2 Stones2	99999	Fred2 Champ2 Stones2	99999	Fred3H Champ3 Stones3h	99999	Fred3H Champ3 Stones3h	99999
+Anti2h	Fred1 EWash2 Champ1 Stones1	99999	Fred2 Champ2 Stones2	99999	Fred3H Champ3 Stones3h	99999	Fred3H Champ3 Stones3h	99999	Fred4 Champ4h Stones4 	99999
+Anti3	Fred1 Champ1 Stones1	99999	Fred2 Champ2 Stones2	99999	Fred3H Champ3 Stones3h	99999	Fred4 Champ4h Stones4 	99999	Fred5 Champ5 Stones5	99999
+Anti4	Fred2 Champ2 Stones2	99999	Fred3H Champ3 Stones3h	99999	Fred3H Champ3 Stones3h	99999	Fred4 Champ4h Stones4 	99999	Fred5 Champ5 Stones5	99999
+Anti5	Fred3H Champ3 Stones3h	99999	Fred3H Champ3 Stones3h	99999	Fred4 Champ4h Stones4 	99999	Fred4 Champ4h Stones4 	99999	Fred5 Champ5 Stones5	99999
+#Battle7										
+Kennes1	EC Cheat1	99999	Cheat2	99999	Cheat2	99999	Cheat3	99999	Cheat3	99999
+Kennes2	Cheat1	99999	Cheat2	99999	Cheat3	99999	Cheat3	99999	Cheat4H	99999
+Kennes3	Cheat1	99999	Cheat2	99999	Cheat3	99999	Cheat4H	99999	Cheat5	99999
+Kennes4h	Cheat2	99999	Cheat3	99999	Cheat3	99999	Cheat4H	99999	Cheat5	99999
+Kennes5	Cheat3	99999	Cheat3	99999	Cheat4H	99999	Cheat4H	99999	EC Cheat5	99999
+LWash1	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+LWash2	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Resaca1	EC Kennes1	99999	Kennes2	99999	Kennes2	99999	Kennes3	99999	Kennes3	99999
+Resaca2	Kennes1	99999	Kennes2	99999	Kennes3	99999	Kennes3	99999	Kennes4h	99999
+Resaca3	Kennes1	99999	Kennes2	99999	Kennes3	99999	Kennes4h	99999	Kennes5	99999
+Resaca4h	Kennes2	99999	Kennes3	99999	Kennes3	99999	Kennes4h	99999	Kennes5	99999
+Resaca5	Kennes3	99999	Kennes3	99999	Kennes4h	99999	Kennes4h	99999	EC Kennes5	99999
+Wilder1	EC LWash1	99999	EC LWash2	99999	EC	99999	EC	99999	EC	99999
+Wilder2H	EC LWash2	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Wilder3	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Wilder4	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Wilder5	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Chat1	Resaca1 Wilder2H	99999	Resaca2 Wilder3	99999	Resaca2 Wilder3	99999	Resaca3	99999	Resaca4h	99999
+Chat2h	Resaca1 Wilder2H	99999	Resaca2 Wilder3	99999	Resaca3	99999	Resaca4h	99999	Resaca4h Wilder3	99999
+Chat3	Resaca1 Wilder2H	99999	Resaca2 Wilder3	99999	Resaca3	99999	Resaca4h Wilder3	99999	Resaca5 Wilder4	99999
+Chat4	Resaca2 Wilder3	99999	Resaca3	99999	Resaca4h	99999	Resaca4h Wilder3	99999	Resaca5 Wilder4	99999
+Chat5	Resaca3	99999	Resaca3	99999	Resaca4h Wilder3	99999	Resaca4h Wilder3	99999	Resaca5 Wilder4	99999
+Fred1	EC Chance1	99999	Chance2h	99999	Chance2h	99999	Chance2h	99999	Chance3	99999
+Fred2	Chance1	99999	Chance2h	99999	Chance2h	99999	Chance3	99999	Chance4	99999
+Fred3H	Chance1	99999	Chance2h	99999	Chance3	99999	Chance4	99999	Chance5	99999
+Fred4	Chance2h	99999	Chance2h	99999	Chance3	99999	Chance4	99999	Chance5	99999
+Fred5	Chance2h	99999	Chance3	99999	Chance4	99999	Chance4	99999	EC Chance5	99999
+EWash1	EC	99999	Fred1	99999	Fred2	99999	Fred3H	99999	Fred4	99999
+EWash2	EC	99999	Fred1	99999	Fred3H	99999	Fred4	99999	Fred5	99999
+Champ1	EC 2Vicks1	99999	2Vicks2	99999	2Vicks2	99999	2Vicks3	99999	2Vicks4h	99999
+Champ2	2Vicks1	99999	2Vicks2	99999	2Vicks3	99999	2Vicks4h	99999	2Vicks4h	99999
+Champ3	2Vicks1	99999	2Vicks2	99999	2Vicks3	99999	2Vicks4h	99999	2Vicks5	99999
+Champ4h	2Vicks2	99999	2Vicks3	99999	2Vicks4h	99999	2Vicks4h	99999	2Vicks5	99999
+Champ5	2Vicks3	99999	2Vicks4h	99999	2Vicks4h	99999	2Vicks4h	99999	EC 2Vicks5	99999
+Stones1	Chick1 Chance1	99999	Chick2 Chance2h	99999	Chick2 Chance2h	99999	Chick3h Chance2h	99999	Chick3h Chance3	99999
+Stones2	Chick1 Chance1	99999	Chick2 Chance2h	99999	Chick3h Chance2h	99999	Chick3h Chance3	99999	Chick4 Chance4	99999
+Stones3h	Chick1 Chance1	99999	Chick2 Chance2h	99999	Chick3h Chance3	99999	Chick4 Chance4	99999	Chick5 Chance5	99999
+Stones4	Chick2 Chance2h	99999	Chick3h Chance2h	99999	Chick3h Chance3	99999	Chick4 Chance4	99999	Chick5 Chance5	99999
+Stones5	Chick3h Chance2h	99999	Chick3h Chance3	99999	Chick4 Chance4	99999	Chick4 Chance4	99999	Chick5 Chance5	99999
+#Battle8										
+Cheat1	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Cheat2	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Cheat3	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Cheat4H	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Cheat5	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Kennes1	EC Cheat1	99999	Cheat2	99999	Cheat2	99999	Cheat3	99999	Cheat3	99999
+Kennes2	Cheat1	99999	Cheat2	99999	Cheat3	99999	Cheat3	99999	Cheat4H	99999
+Kennes3	Cheat1	99999	Cheat2	99999	Cheat3	99999	Cheat4H	99999	Cheat5	99999
+Kennes4h	Cheat2	99999	Cheat3	99999	Cheat3	99999	Cheat4H	99999	Cheat5	99999
+Kennes5	Cheat3	99999	Cheat3	99999	Cheat4H	99999	Cheat4H	99999	EC Cheat5	99999
+LWash1	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+LWash2	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Resaca1	EC Kennes1	99999	Kennes2	99999	Kennes2	99999	Kennes3	99999	Kennes3	99999
+Resaca2	Kennes1	99999	Kennes2	99999	Kennes3	99999	Kennes3	99999	Kennes4h	99999
+Resaca3	Kennes1	99999	Kennes2	99999	Kennes3	99999	Kennes4h	99999	Kennes5	99999
+Resaca4h	Kennes2	99999	Kennes3	99999	Kennes3	99999	Kennes4h	99999	Kennes5	99999
+Resaca5	Kennes3	99999	Kennes3	99999	Kennes4h	99999	Kennes4h	99999	EC Kennes5	99999
+Wilder2H	EC LWash2	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Wilder3	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Wilder4	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Chance1	EC Getty1	99999	Getty2H	99999	Getty2H	99999	Getty3	99999	Getty3	99999
+Chance2h	Getty1	99999	Getty2H	99999	Getty3	99999	Getty3	99999	Getty4	99999
+Chance3	Getty1	99999	Getty2H	99999	Getty3	99999	Getty4	99999	Getty5	99999
+Chance4	Getty2H	99999	Getty3	99999	Getty3	99999	Getty4	99999	Getty5	99999
+Chance5	Getty3	99999	Getty3	99999	Getty4	99999	Getty4	99999	Getty5	99999
+Fred1	EC Chance1	99999	Chance2h	99999	Chance2h	99999	Chance2h	99999	Chance3	99999
+Fred2	Chance1	99999	Chance2h	99999	Chance2h	99999	Chance3	99999	Chance4	99999
+Fred3H	Chance1	99999	Chance2h	99999	Chance3	99999	Chance4	99999	Chance5	99999
+Fred4	Chance2h	99999	Chance2h	99999	Chance3	99999	Chance4	99999	Chance5	99999
+Fred5	Chance2h	99999	Chance3	99999	Chance4	99999	Chance4	99999	EC Chance5	99999
+2Vicks1	EC Chat1	99999	Chat2h	99999	Chat2h	99999	Chat2h	99999	Chat3	99999
+2Vicks2	Chat1	99999	Chat2h	99999	Chat2h	99999	Chat3	99999	Chat4	99999
+2Vicks3	Chat1	99999	Chat2h	99999	Chat3	99999	Chat4	99999	Chat5	99999
+2Vicks4h	Chat2h	99999	Chat2h	99999	Chat3	99999	Chat4	99999	Chat5 Chick3h	99999
+2Vicks5	Chat2h	99999	Chat3	99999	Chat4	99999	Chat4 Chick3h	99999	Chat5 Chick4	99999
+Chick1	Chat1 Wilder1	99999	Chat2h Wilder2H	99999	Chat2h Wilder2H	99999	Chat2h Wilder2H	99999	Chat3 Wilder3	99999
+Chick2	Chat1 Wilder1	99999	Chat2h Wilder2H	99999	Chat2h Wilder2H	99999	Chat3 Wilder3	99999	Chat4 Wilder4	99999
+Chick3h	Chat1 Wilder1	99999	Chat2h Wilder2H	99999	Chat3 Wilder3	99999	Chat4 Wilder4	99999	Chat5 Wilder5	99999
+Chick4	Chat2h Wilder2H	99999	Chat2h Wilder2H	99999	Chat3 Wilder3	99999	Chat4 Wilder4	99999	Chat5 Wilder5	99999
+Chick5	Chat2h Wilder2H	99999	Chat3 Wilder3	99999	Chat4 Wilder4	99999	Chat4 Wilder4	99999	Chat5 Wilder5	99999
+#Battle9										
+Cheat1	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Cheat2	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Cheat3	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Cheat4H	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Cheat5	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Kennes1	EC Cheat1	99999	Cheat2	99999	Cheat2	99999	Cheat3	99999	Cheat3	99999
+Kennes2	Cheat1	99999	Cheat2	99999	Cheat3	99999	Cheat3	99999	Cheat4H	99999
+Kennes3	Cheat1	99999	Cheat2	99999	Cheat3	99999	Cheat4H	99999	Cheat5	99999
+Kennes4h	Cheat2	99999	Cheat3	99999	Cheat3	99999	Cheat4H	99999	Cheat5	99999
+Kennes5	Cheat3	99999	Cheat3	99999	Cheat4H	99999	Cheat4H	99999	EC Cheat5	99999
+LWash2	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Getty1	Wilder1 Wash1 Chick1	99999	Wilder2H Wash2 Chick2	99999	Wilder2H Chick3h	99999	Wilder2H Chat2h	99999	Wilder3 Chat3	99999
+Getty2H	Wilder1 Wash2 Chick2	99999	Wilder2H Chick3h	99999	Wilder2H Chat2h	99999	Wilder3 Chat3	99999	Wilder4 Chat4	99999
+Getty3	Wilder1 Chick3h	99999	Wilder2H Chat2h	99999	Wilder3 Chat3	99999	Wilder4 Chat4	99999	Wilder5 Chick3h	99999
+Getty4	Wilder2H Chat2h	99999	Wilder2H Chat3	99999	Wilder3 Chat4	99999	Wilder4 Chick3h	99999	Wilder5 Chick4	99999
+Getty5	Wilder2H Chat3	99999	Wilder3 Chat4 	99999	Wilder4 Chick3h	99999	Wilder4 Chick4	99999	Wilder5 Chick5  	99999
+Chance1	EC Getty1	99999	Getty2H	99999	Getty2H	99999	Getty3	99999	Getty3	99999
+Chance2h	Getty1	99999	Getty2H	99999	Getty3	99999	Getty3	99999	Getty4	99999
+Chance3	Getty1	99999	Getty2H	99999	Getty3	99999	Getty4	99999	Getty5	99999
+Chance4	Getty2H	99999	Getty3	99999	Getty3	99999	Getty4	99999	Getty5	99999
+Chance5	Getty3	99999	Getty3	99999	Getty4	99999	Getty4	99999	Getty5	99999
+Chat1	Resaca1 Wilder2H	99999	Resaca2 Wilder3	99999	Resaca2 Wilder3	99999	Resaca3	99999	Resaca4h	99999
+Chat2h	Resaca1 Wilder2H	99999	Resaca2 Wilder3	99999	Resaca3	99999	Resaca4h	99999	Resaca4h Wilder3	99999
+Chat3	Resaca1 Wilder2H	99999	Resaca2 Wilder3	99999	Resaca3	99999	Resaca4h Wilder3	99999	Resaca5 Wilder4	99999
+Chat4	Resaca2 Wilder3	99999	Resaca3	99999	Resaca4h	99999	Resaca4h Wilder3	99999	Resaca5 Wilder4	99999
+Chat5	Resaca3	99999	Resaca3	99999	Resaca4h Wilder3	99999	Resaca4h Wilder3	99999	Resaca5 Wilder4	99999
+Chick3h	Chat1 Wilder1	99999	Chat2h Wilder2H	99999	Chat3 Wilder3	99999	Chat4 Wilder4	99999	Chat5 Wilder5	99999
+Chick4	Chat2h Wilder2H	99999	Chat2h Wilder2H	99999	Chat3 Wilder3	99999	Chat4 Wilder4	99999	Chat5 Wilder5	99999
+Wilder1	EC LWash1	99999	EC LWash2	99999	EC	99999	EC	99999	EC	99999
+Wilder2H	EC LWash2	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Wilder3	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Wilder4	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Wilder5	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+#Battle10										
+Cheat1	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Cheat2	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Cheat3	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Cheat4H	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Cheat5	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Wilder1	EC LWash1	99999	EC LWash2	99999	EC	99999	EC	99999	EC	99999
+Wilder2H	EC LWash2	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Wilder3	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Wilder4	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Wilder5	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Wash1	EC	99999	Wilder1	99999	Wilder2H	99999	Wilder4	99999	Wilder5	99999
+Wash2	EC	99999	Wilder1	99999	Wilder3	99999	Wilder5	99999	Wilder5	99999
+Chick1	Chat1 Wilder1	99999	Chat2h Wilder2H	99999	Chat2h Wilder2H	99999	Chat2h Wilder2H	99999	Chat3 Wilder3	99999
+Chick2	Chat1 Wilder1	99999	Chat2h Wilder2H	99999	Chat2h Wilder2H	99999	Chat3 Wilder3	99999	Chat4 Wilder4	99999
+Chick3h	Chat1 Wilder1	99999	Chat2h Wilder2H	99999	Chat3 Wilder3	99999	Chat4 Wilder4	99999	Chat5 Wilder5	99999
+Chick4	Chat2h Wilder2H	99999	Chat2h Wilder2H	99999	Chat3 Wilder3	99999	Chat4 Wilder4	99999	Chat5 Wilder5	99999
+Chick5	Chat2h Wilder2H	99999	Chat3 Wilder3	99999	Chat4 Wilder4	99999	Chat4 Wilder4	99999	Chat5 Wilder5	99999
+Chat1	Resaca1 Wilder2H	99999	Resaca2 Wilder3	99999	Resaca2 Wilder3	99999	Resaca3	99999	Resaca4h	99999
+Chat2h	Resaca1 Wilder2H	99999	Resaca2 Wilder3	99999	Resaca3	99999	Resaca4h	99999	Resaca4h Wilder3	99999
+Chat3	Resaca1 Wilder2H	99999	Resaca2 Wilder3	99999	Resaca3	99999	Resaca4h Wilder3	99999	Resaca5 Wilder4	99999
+Chat4	Resaca2 Wilder3	99999	Resaca3	99999	Resaca4h	99999	Resaca4h Wilder3	99999	Resaca5 Wilder4	99999
+Chat5	Resaca3	99999	Resaca3	99999	Resaca4h Wilder3	99999	Resaca4h Wilder3	99999	Resaca5 Wilder4	99999
+Getty1	Wilder1 Wash1 Chick1	99999	Wilder2H Wash2 Chick2	99999	Wilder2H Chick3h	99999	Wilder2H Chat2h	99999	Wilder3 Chat3	99999
+Getty2H	Wilder1 Wash2 Chick2	99999	Wilder2H Chick3h	99999	Wilder2H Chat2h	99999	Wilder3 Chat3	99999	Wilder4 Chat4	99999
+Getty3	Wilder1 Chick3h	99999	Wilder2H Chat2h	99999	Wilder3 Chat3	99999	Wilder4 Chat4	99999	Wilder5 Chick3h	99999
+Getty4	Wilder2H Chat2h	99999	Wilder2H Chat3	99999	Wilder3 Chat4	99999	Wilder4 Chick3h	99999	Wilder5 Chick4	99999
+Getty5	Wilder2H Chat3	99999	Wilder3 Chat4 	99999	Wilder4 Chick3h	99999	Wilder4 Chick4	99999	Wilder5 Chick5  	99999
+Resaca1	EC Kennes1	99999	Kennes2	99999	Kennes2	99999	Kennes3	99999	Kennes3	99999
+Resaca2	Kennes1	99999	Kennes2	99999	Kennes3	99999	Kennes3	99999	Kennes4h	99999
+Resaca3	Kennes1	99999	Kennes2	99999	Kennes3	99999	Kennes4h	99999	Kennes5	99999
+Resaca4h	Kennes2	99999	Kennes3	99999	Kennes3	99999	Kennes4h	99999	Kennes5	99999
+Resaca5	Kennes3	99999	Kennes3	99999	Kennes4h	99999	Kennes4h	99999	EC Kennes5	99999
+LWash1	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+LWash2	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+#Battle11										
+LWash1	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+LWash2	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Wilder1	EC LWash1	99999	EC LWash2	99999	EC	99999	EC	99999	EC	99999
+Wilder2H	EC LWash2	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Wilder3	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Wilder4	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Wilder5	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Chat1	Resaca1 Wilder2H	99999	Resaca2 Wilder3	99999	Resaca2 Wilder3	99999	Resaca3	99999	Resaca4h	99999
+Chat2h	Resaca1 Wilder2H	99999	Resaca2 Wilder3	99999	Resaca3	99999	Resaca4h	99999	Resaca4h Wilder3	99999
+Chat3	Resaca1 Wilder2H	99999	Resaca2 Wilder3	99999	Resaca3	99999	Resaca4h Wilder3	99999	Resaca5 Wilder4	99999
+Chat4	Resaca2 Wilder3	99999	Resaca3	99999	Resaca4h	99999	Resaca4h Wilder3	99999	Resaca5 Wilder4	99999
+Chat5	Resaca3	99999	Resaca3	99999	Resaca4h Wilder3	99999	Resaca4h Wilder3	99999	Resaca5 Wilder4	99999
+Resaca1	EC Kennes1	99999	Kennes2	99999	Kennes2	99999	Kennes3	99999	Kennes3	99999
+Resaca2	Kennes1	99999	Kennes2	99999	Kennes3	99999	Kennes3	99999	Kennes4h	99999
+Resaca3	Kennes1	99999	Kennes2	99999	Kennes3	99999	Kennes4h	99999	Kennes5	99999
+Resaca4h	Kennes2	99999	Kennes3	99999	Kennes3	99999	Kennes4h	99999	Kennes5	99999
+Resaca5	Kennes3	99999	Kennes3	99999	Kennes4h	99999	Kennes4h	99999	EC Kennes5	99999
+Wash1	EC	99999	Wilder1	99999	Wilder2H	99999	Wilder4	99999	Wilder5	99999
+Wash2	EC	99999	Wilder1	99999	Wilder3	99999	Wilder5	99999	Wilder5	99999
+Chick1	Chat1 Wilder1	99999	Chat2h Wilder2H	99999	Chat2h Wilder2H	99999	Chat2h Wilder2H	99999	Chat3 Wilder3	99999
+Chick2	Chat1 Wilder1	99999	Chat2h Wilder2H	99999	Chat2h Wilder2H	99999	Chat3 Wilder3	99999	Chat4 Wilder4	99999
+Chick3h	Chat1 Wilder1	99999	Chat2h Wilder2H	99999	Chat3 Wilder3	99999	Chat4 Wilder4	99999	Chat5 Wilder5	99999
+Chick4	Chat2h Wilder2H	99999	Chat2h Wilder2H	99999	Chat3 Wilder3	99999	Chat4 Wilder4	99999	Chat5 Wilder5	99999
+Chick5	Chat2h Wilder2H	99999	Chat3 Wilder3	99999	Chat4 Wilder4	99999	Chat4 Wilder4	99999	Chat5 Wilder5	99999
+Kennes1	EC Cheat1	99999	Cheat2	99999	Cheat2	99999	Cheat3	99999	Cheat3	99999
+Kennes2	Cheat1	99999	Cheat2	99999	Cheat3	99999	Cheat3	99999	Cheat4H	99999
+Kennes3	Cheat1	99999	Cheat2	99999	Cheat3	99999	Cheat4H	99999	Cheat5	99999
+Kennes4h	Cheat2	99999	Cheat3	99999	Cheat3	99999	Cheat4H	99999	Cheat5	99999
+Kennes5	Cheat3	99999	Cheat3	99999	Cheat4H	99999	Cheat4H	99999	EC Cheat5	99999
+#Battle12										
+LWash1	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+LWash2	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Resaca1	EC Kennes1	99999	Kennes2	99999	Kennes2	99999	Kennes3	99999	Kennes3	99999
+Resaca2	Kennes1	99999	Kennes2	99999	Kennes3	99999	Kennes3	99999	Kennes4h	99999
+Resaca3	Kennes1	99999	Kennes2	99999	Kennes3	99999	Kennes4h	99999	Kennes5	99999
+Resaca4h	Kennes2	99999	Kennes3	99999	Kennes3	99999	Kennes4h	99999	Kennes5	99999
+Resaca5	Kennes3	99999	Kennes3	99999	Kennes4h	99999	Kennes4h	99999	EC Kennes5	99999
+Wilder1	EC LWash1	99999	EC LWash2	99999	EC	99999	EC	99999	EC	99999
+Wilder2H	EC LWash2	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Wilder3	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Wilder4	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Wilder5	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Kennes1	EC Cheat1	99999	Cheat2	99999	Cheat2	99999	Cheat3	99999	Cheat3	99999
+Kennes2	Cheat1	99999	Cheat2	99999	Cheat3	99999	Cheat3	99999	Cheat4H	99999
+Kennes3	Cheat1	99999	Cheat2	99999	Cheat3	99999	Cheat4H	99999	Cheat5	99999
+Kennes4h	Cheat2	99999	Cheat3	99999	Cheat3	99999	Cheat4H	99999	Cheat5	99999
+Kennes5	Cheat3	99999	Cheat3	99999	Cheat4H	99999	Cheat4H	99999	EC Cheat5	99999
+Chat1	Resaca1 Wilder2H	99999	Resaca2 Wilder3	99999	Resaca2 Wilder3	99999	Resaca3	99999	Resaca4h	99999
+Chat2h	Resaca1 Wilder2H	99999	Resaca2 Wilder3	99999	Resaca3	99999	Resaca4h	99999	Resaca4h Wilder3	99999
+Chat3	Resaca1 Wilder2H	99999	Resaca2 Wilder3	99999	Resaca3	99999	Resaca4h Wilder3	99999	Resaca5 Wilder4	99999
+Chat4	Resaca2 Wilder3	99999	Resaca3	99999	Resaca4h	99999	Resaca4h Wilder3	99999	Resaca5 Wilder4	99999
+Chat5	Resaca3	99999	Resaca3	99999	Resaca4h Wilder3	99999	Resaca4h Wilder3	99999	Resaca5 Wilder4	99999
+Cheat1	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Cheat2	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Cheat3	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Cheat4H	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Cheat5	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+#Battle13										
+Kennes1	EC Cheat1	99999	Cheat2	99999	Cheat2	99999	Cheat3	99999	Cheat3	99999
+Kennes2	Cheat1	99999	Cheat2	99999	Cheat3	99999	Cheat3	99999	Cheat4H	99999
+Kennes3	Cheat1	99999	Cheat2	99999	Cheat3	99999	Cheat4H	99999	Cheat5	99999
+Kennes4h	Cheat2	99999	Cheat3	99999	Cheat3	99999	Cheat4H	99999	Cheat5	99999
+Kennes5	Cheat3	99999	Cheat3	99999	Cheat4H	99999	Cheat4H	99999	EC Cheat5	99999
+LWash1	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+LWash2	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Cheat1	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Cheat2	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Cheat3	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Cheat4H	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Cheat5	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Resaca1	EC Kennes1	99999	Kennes2	99999	Kennes2	99999	Kennes3	99999	Kennes3	99999
+Resaca2	Kennes1	99999	Kennes2	99999	Kennes3	99999	Kennes3	99999	Kennes4h	99999
+Resaca3	Kennes1	99999	Kennes2	99999	Kennes3	99999	Kennes4h	99999	Kennes5	99999
+Resaca4h	Kennes2	99999	Kennes3	99999	Kennes3	99999	Kennes4h	99999	Kennes5	99999
+Resaca5	Kennes3	99999	Kennes3	99999	Kennes4h	99999	Kennes4h	99999	EC Kennes5	99999
+Wilder2H	EC LWash2	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Wilder3	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Wilder4	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+#Battle14										
+Cheat1	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Cheat2	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Cheat3	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Cheat4H	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Cheat5	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Kennes1	EC Cheat1	99999	Cheat2	99999	Cheat2	99999	Cheat3	99999	Cheat3	99999
+Kennes2	Cheat1	99999	Cheat2	99999	Cheat3	99999	Cheat3	99999	Cheat4H	99999
+Kennes3	Cheat1	99999	Cheat2	99999	Cheat3	99999	Cheat4H	99999	Cheat5	99999
+Kennes4h	Cheat2	99999	Cheat3	99999	Cheat3	99999	Cheat4H	99999	Cheat5	99999
+Kennes5	Cheat3	99999	Cheat3	99999	Cheat4H	99999	Cheat4H	99999	EC Cheat5	99999
+LWash2	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+#Battle15										
+Cheat1	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Cheat2	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Cheat3	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Cheat4H	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999
+Cheat5	EC	99999	EC	99999	EC	99999	EC	99999	EC	99999

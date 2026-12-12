@@ -1,0 +1,16 @@
+campaign=Shiloh.cmp
+r_leader_name=A.S. Johnston
+u_leader_name=Ulysses S Grant
+r_leader_gfx_id=36
+u_leader_gfx_id=42
+fullname=Shiloh Campaign
+description=The North realized that to beat the South, they had to occup
+description=y it.  One of the best ways to do this was to split the Sout
+description=h in half by controlling the Mississippi.  In March of 1862 
+description=General Grant's Army of the Mississippi established itself o
+description=n the western bank of the Tennessee River in order to prepar
+description=e for a major push into the South.
+portrait=Shiloh.mrt
+text=Shiloh.ftd
+database=Shiloh.btl
+End_battle_text=Shiloh.txt

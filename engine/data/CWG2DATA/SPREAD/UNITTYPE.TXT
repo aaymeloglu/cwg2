@@ -1,0 +1,17 @@
+ID	Description	class	MP	Stack	Gfx id#	Weapon	Side	Branch	Form Change	ZOC	Spot Range	Charge?	3Sizes?	4th dude
+1001	Infantry	1	13	1	0	0	2	1001	1	1	4	1	1	0
+1002	Engineer	2	9	1	6	0	2	1001	1	0	4	0	0	8
+1003	Specialist	3	15	1	5	0	2	1001	0	1	5	0	0	3
+2001	Infantry HQ	4	18	1	7	0	2	1001	1	0	6	0	0	9
+2002	Cavalry HQ	4	20	1	7	0	2	1002	1	0	6	0	0	9
+2003	Artillery HQ	4	18	1	7	0	2	1003	1	0	6	0	0	9
+2004	Naval HQ	4	18	1	7	0	2	1004	1	0	6	0	0	9
+1004	Cavalry	5	18	1	1	0	2	1002	1	1	6	1	1	1
+1005	Scout	6	21	1	12	0	2	1002	0	0	8	0	0	11
+1006	Artillery	7	12	2	2	1	2	1003	1	1	4	0	1	2
+1007	Horse Artillery	8	13	2	3	1	2	1003	1	1	4	0	1	6
+1008	Heavy Artillery	9	6	0	11	1	2	1003	0	1	4	0	1	12
+1009	Heavy Mortar	10	6	2	4	1	2	1003	1	0	4	0	1	7
+1010	Frigate	11	14	0	10	1	1	1004	0	0	4	0	0	10
+1011	Gunboat	12	12	0	8	1	2	1004	0	0	4	0	0	4
+1012	Mortar Gunboat	12	8	0	9	1	2	1004	0	0	4	0	0	5

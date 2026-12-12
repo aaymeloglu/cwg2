@@ -96,6 +96,16 @@ configure_file(${CMAKE_CURRENT_SOURCE_DIR}/data/aiprefs.txt ${CMAKE_CURRENT_BINA
 # Civilwar.ini beside it too: 0045ab90 reads the [main] VP constants from the cwd's civilwar.ini
 # (gamedata/vp_rules.h). engine/data/Civilwar.ini is gamefiles/WIN95/Civilwar.ini with LF line endings.
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/data/Civilwar.ini ${CMAKE_CURRENT_BINARY_DIR}/Civilwar.ini COPYONLY)
+# Expose one CWG2DATA root beside the binary, with the remaining CD assets linked separately.
+file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/CWG2DATA")
+foreach(dir SCENARIO CAMPAIGN SPREAD SOUND)
+  file(CREATE_LINK "${CMAKE_CURRENT_SOURCE_DIR}/data/CWG2DATA/${dir}"
+                   "${CMAKE_CURRENT_BINARY_DIR}/CWG2DATA/${dir}" SYMBOLIC)
+endforeach()
+foreach(dir PICS MUSIC VIDEO SAVEGAME)
+  file(CREATE_LINK "${CMAKE_CURRENT_SOURCE_DIR}/../iso/CWG2DATA/${dir}"
+                   "${CMAKE_CURRENT_BINARY_DIR}/CWG2DATA/${dir}" SYMBOLIC)
+endforeach()
 # The HD videos beside the binary too (GameDataPaths::hdVideoDir), linked rather than copied: they are 1.1 GB.
 file(CREATE_LINK ${CMAKE_CURRENT_SOURCE_DIR}/data/video_hd ${CMAKE_CURRENT_BINARY_DIR}/video_hd SYMBOLIC)
 target_compile_options(cwg2 PRIVATE -Wall -Wextra)
@@ -146,7 +156,8 @@ target_sources(cwg2_tests PRIVATE tests/hd_video_test.cpp)
 # duplicate archives. music_player.h forward-declares AudioOutput so no test TU
 # pulls <SDL.h> — SDL2 is linked but its main() shim is never triggered.
 target_link_libraries(cwg2_tests PRIVATE cwg2_shell cwg2_battle Catch2::Catch2WithMain)
-target_compile_definitions(cwg2_tests PRIVATE CWG2_REPO_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/..")
+target_compile_definitions(cwg2_tests PRIVATE CWG2_REPO_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/.."
+                                              CWG2_BIN_DIR="${CMAKE_CURRENT_BINARY_DIR}")
 
 list(APPEND CMAKE_MODULE_PATH ${catch2_SOURCE_DIR}/extras)
 include(CTest)

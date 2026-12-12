@@ -1,0 +1,16 @@
+campaign=Peninsu.cmp
+r_leader_name=Robert E Lee
+u_leader_name=George McClellan
+r_leader_gfx_id=38
+u_leader_gfx_id=37
+fullname=The Peninsula Campaign
+description=On Feb. 22, 1862, President Lincoln issued General War Order
+description= No. 1.  It ordered the North's Army of the Potomac, under i
+description=ts creator Gen. McClellan, to march on Confederate forces lo
+description=cated less than 30 miles from Washington.  This led to the b
+description=attles of Seven Pines, Mechanicsville, Gaines' Mill, Savage'
+description=s Station, Glendale and Malvern Hill.
+portrait=Peninsu.mrt
+text=Peninsu.ftd
+database=Peninsu.btl
+End_battle_text=Peninsu.txt

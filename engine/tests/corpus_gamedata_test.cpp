@@ -510,17 +510,7 @@ TEST_CASE("corpus: campaigns — CMP, BTL, MRT-as-PBM, empty TXT", "[corpus]") {
     }
 }
 
-TEST_CASE("corpus: all 13 SPREAD tables parse with their measured shapes", "[corpus]") {
-    const fs::path root = corpusDataRoot();
-    // The exists() guard checks the CWG2DATA level, not just iso/ -- this
-    // file's own GameDataPaths construction (where present) always reads at
-    // that level, so a partial iso/ (present but no CWG2DATA/ subfolder)
-    // SKIPs cleanly here instead of sailing past the guard and failing
-    // messily.
-    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
-    const GameDataPaths paths{root / "CWG2DATA"};
-    const fs::path dir = paths.spreadDir();
-    if (!fs::exists(dir)) SKIP("no SPREAD dir at " + dir.string());
+static void checkSpreadTables(const fs::path& dir) {
     // Counts are post-parseTable widths (row[0].size() after the generic
     // "strip one trailing empty field" convention — see table.h). Four files'
     // first row ends with a genuine double trailing tab in the shipped bytes
@@ -541,6 +531,16 @@ TEST_CASE("corpus: all 13 SPREAD tables parse with their measured shapes", "[cor
         CHECK(t.header.size() == cols);
         CHECK(!t.rows.empty());
     }
+}
+
+TEST_CASE("all 13 bundled SPREAD tables parse with their measured shapes") {
+    checkSpreadTables(cwg2::test::bundledGamePaths().spreadDir());
+}
+
+TEST_CASE("corpus: all 13 SPREAD tables parse with their measured shapes", "[corpus]") {
+    const GameDataPaths paths{corpusDataRoot() / "CWG2DATA"};
+    if (!fs::exists(paths.spreadDir())) SKIP("no SPREAD dir at " + paths.spreadDir().string());
+    checkSpreadTables(paths.spreadDir());
 }
 
 TEST_CASE("corpus: saves and Data.dat parse", "[corpus]") {

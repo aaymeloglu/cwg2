@@ -1,0 +1,8 @@
+scenario=fred2.scf
+maplabel=fred2.mlb
+terrmod=fred2.tmd
+maphex=fred2.mhx
+mapdesc=fred2.mpf
+leader=fred2.ldr
+unitdata=fred2.udt
+org=fred2.org

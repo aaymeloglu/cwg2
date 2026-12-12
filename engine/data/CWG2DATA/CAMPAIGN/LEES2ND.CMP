@@ -1,0 +1,17 @@
+campaign=Lees2nd.cmp
+r_leader_name=Robert E Lee
+u_leader_name=Joseph Hooker
+r_leader_gfx_id=38
+u_leader_gfx_id=40
+fullname=Lee's 2nd Invasion
+description=With "Fighting Joe" Hooker now in command of the Army of the
+description= Potomac, the Union left a holding force at Fredericksburg, 
+description=while swinging the main body of its army around to take Lee'
+description=s rear.  Lee reacted to the move at the last minute, swung h
+description=is army around, and met Hooker at Chancellorsville.  After t
+description=he Union's defeat, Lee launched an invasion that would take 
+description=him again to Fredericksburg, and culminate at Gettysburg.
+portrait=Lees2nd.mrt
+text=Lees2nd.ftd
+database=Lees2nd.btl
+End_battle_text=Lees2nd.txt

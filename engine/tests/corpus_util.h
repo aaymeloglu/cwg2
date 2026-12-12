@@ -12,6 +12,12 @@
 
 namespace cwg2::test {
 
+// Exercise the same links as a default launch, even when CWG2_DATA points at a full CD.
+inline GameDataPaths bundledGamePaths() {
+    const std::filesystem::path bin = CWG2_BIN_DIR;
+    return {bin / "CWG2DATA", bin, bin};
+}
+
 inline std::filesystem::path corpusDataRoot() {
     if (const char* env = std::getenv("CWG2_DATA"); env && *env) return discRoot(env);
     return std::filesystem::path(CWG2_REPO_ROOT) / "iso";

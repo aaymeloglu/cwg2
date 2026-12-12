@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build the port (incrementally) and launch it. Usage: ./run.sh [cwg2 arguments...]
 #
-# Game data: --data <CWG2DATA dir> among the arguments, else $CWG2_DATA (iso/ or iso/CWG2DATA), else iso/CWG2DATA beside this script. A fresh build/ is configured with Ninja.
+# The executable resolves --data, CWG2_DATA and the bundled default.
 #
 # The MacOSX27.0 SDK's .tbd stubs list an arm64e.x1 architecture the current linker rejects, so when SDKROOT
 # is unset and the 26.5 SDK is installed, build against that (AGENTS.md "Environment").
@@ -14,8 +14,4 @@ build="$repo/build"
 [[ -f "$build/build.ninja" ]] || cmake -S "$repo/engine" -B "$build" -G Ninja
 cmake --build "$build" --target cwg2
 
-args=("$@")
-has_data=0
-for a in "${args[@]+"${args[@]}"}"; do [[ $a == --data ]] && has_data=1; done
-if [[ $has_data == 0 && -z "${CWG2_DATA:-}" ]]; then args=(--data "$repo/iso/CWG2DATA" "${args[@]+"${args[@]}"}"); fi
-exec "$build/cwg2" "${args[@]+"${args[@]}"}"
+exec "$build/cwg2" "$@"

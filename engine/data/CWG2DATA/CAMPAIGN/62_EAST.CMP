@@ -1,0 +1,17 @@
+campaign=62_East.cmp
+r_leader_name=Robert E Lee
+u_leader_name=George McClellan
+r_leader_gfx_id=38
+u_leader_gfx_id=37	
+fullname=1862 Eastern Campaign
+description=This campaign combines all the battles of Jackson's Valley C
+description=ampaign, McClellan's Peninsula Campaign, and Lee's first inv
+description=asion of the North, specifically:  Kernstown, McDowell, Fron
+description=t Royal, Winchester, Cross Keys, Port Republic, Seven Pines,
+description= Mechanicsville, Gaines' Mill, Savage's Station, Glendale, M
+description=alvern Hill, Second Manassas, Harper's Ferry, Antietam and F
+description=redericksburg. 
+portrait=62_East.mrt
+text=62_East.ftd
+database=62_East.btl
+End_battle_text=62_East.txt

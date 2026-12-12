@@ -1,0 +1,15 @@
+campaign=BigWar.cmp
+r_leader_name=Robert E Lee
+u_leader_name=Ulysses S Grant
+r_leader_gfx_id=38
+u_leader_gfx_id=42
+fullname=Great Battles of the Civil War
+description=This multifaceted campaign follows the same general structur
+description=e as our entire war epic, but includes only the major battle
+description=s.  The comprehensive nature of this collection of battles w
+description=ill require you  to make many strategic decisions regarding 
+description=where to commit your forces. 
+portrait=BigWar.mrt
+text=BigWar.ftd
+database=BigWar.btl
+End_battle_text=BigWar.txt

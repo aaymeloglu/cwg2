@@ -1,0 +1,15 @@
+campaign=63_Tenn.cmp
+r_leader_name=Braxton Bragg
+u_leader_name=William Rosecrans
+r_leader_gfx_id=41
+u_leader_gfx_id=31
+fullname=1863 Tennessee Campaign
+description=In 1863, the Union decided that it was time to take Tennesse
+description=e from the Confederates.  To do this they dispatched Gen. Ro
+description=secrans' Army of the Cumberland to push Confederate Gen. Bra
+description=gg's Army of Tennessee out of the state.  The campaign inclu
+description=des Stone's River, Chickamauga and Chattanooga.	
+portrait=63_Tenn.mrt
+text=63_Tenn.ftd
+database=63_Tenn.btl
+End_battle_text=63_Tenn.txt

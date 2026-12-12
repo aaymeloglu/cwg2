@@ -1,0 +1,15 @@
+campaign=Wildern.cmp
+r_leader_name=Robert E Lee
+u_leader_name=Ulysses S Grant
+r_leader_gfx_id=38
+u_leader_gfx_id=42
+fullname=The Wilderness Campaign
+description=On May 4, 1864 Gen. Grant, now in command of all Union armed
+description= forces, set out to take Richmond.  His plan was to march hi
+description=s 115,000 well-equipped men through the Virginia Wilderness 
+description=and do battle with Confederate Gen. Lee on open ground on th
+description=e other side of the large wooded area.
+portrait=Wildern.mrt
+text=Wildern.ftd
+database=Wildern.btl
+End_battle_text=Wildern.txt
