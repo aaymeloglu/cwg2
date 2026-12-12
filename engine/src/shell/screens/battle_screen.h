@@ -1133,15 +1133,7 @@ private:
     MenuBar menuBar_;
     MapReports reports_;
     void syncMapReports();
-    // Display > "Show Victory Point Locations" (menu_cmd::kShowVpLocations).
-    // Gates renderUnits' captured-hex VP flag. Default true = the always-on
-    // Stage 6 Task 12 rendering; the menu item toggles it. NOTE (honest
-    // deferral): this gates the existing OWNED-hex flag, the closest VP
-    // rendering the port has -- NOT an all-objective-locations overlay (the
-    // original item's fuller intent, unrendered here). Default-checked
-    // diverges from menu.md's default-unchecked so toggling never hides the
-    // gameplay-important ownership flags by surprise; flagged for Task 15.
-    bool showVpLocations_ = true;
+    void syncDisplayMenu();
     // S10-5 fold: ONE ConfirmModal slot shared by three purposes that used to
     // be three separate members (confirmModal_/stackChoiceModal_/rallyModal_)
     // -- openModal_ (below) says which is current. Safe because the three

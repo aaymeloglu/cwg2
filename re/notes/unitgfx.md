@@ -198,7 +198,7 @@ render_RedrawDispatch (004c4d00, top redraw; g_ScenarioLoaded!=0)
    path was simply never exercised.
 2. leader/org attachment marker (`unit.unk_0xc0`): mapbits cells
    `DAT_005acdf0`/`DAT_005aca60` (+half twins), indexed `side*3 + pos`.
-3. stack-size pips (`unit.unk_0xc0+0xc`, capped 3): mapbits `DAT_005a86f0`
+3. Times Defended markers (`unit+0xcc`, capped 3): mapbits `DAT_005a86f0`
    (`DAT_005ac640` half), index `(side*3+occ)*3 + n-1`.
 4. dug-in / entrenched marker (`unit.dugInFlags`): mapbits `DAT_005a89c0`
    (`DAT_005ac940` half), index `side*3 + occ`.
@@ -239,7 +239,7 @@ All figure draws route through `sprite_DrawUnit` → `DAT_00507430`.
 - **mapbits.lbm / halfbits.lbm** (+ night `nmapbits`/`nhalfbit`), cutter
   `render_LoadMapBits` (00443dd0): these feed the **unit status overlays**
   listed in Q2 steps 1-4 (`DAT_005ac*` / `DAT_005a8*` cell banks) — box/counter
-  fallback, org/leader marker, stack pips, dug-in marker. So mapbits IS
+  fallback, org/leader marker, Times Defended markers, dug-in marker. So mapbits IS
   unit-adjacent (markers), while mask/hmask are terrain. MAPBITS.LBM = 640×480
   (verified).
 - **c5color.lbm / u5color.lbm** (loader 004caeb0, pc_weap region) — Confederate /
@@ -427,7 +427,7 @@ All PBM 8-bit indexed, 256-color:
    single-hex-plus-units refresh), gated on `g_CurrentPhase` in
    {0x3a2,0x3a3} and hex == `DAT_005f2910` (the selected/target hex). Art
    source: an unnamed small UI-overlay sheet (loaded by `FUN_00454970` into
-   `DAT_005f4e90`) shared with the hex-zone-grid overlay (frame `0x76`) and
+   `DAT_005f4e90`) shared with the hex grid (ink `0x76`, see battle-display.md) and
    the VP-flag icon (gap 5) — the exact `.lbm` filename for this sheet was
    not chased down (recorded as a follow-up for the fidelity pass, Task 13).
 7. **Stacking re-read — resolved, corrects a real error.** See the Q2 draw-

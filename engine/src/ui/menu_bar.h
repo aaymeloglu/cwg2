@@ -50,7 +50,13 @@ constexpr int kSkipUnit = 0x9c9e;             // Game Controls > Skip Unit (4009
 constexpr int kDigIn = 0x9c97;                // Game Controls > Dig In (40087) -- Stage 54, #273
 constexpr int kRestAndResupply = 0x9c98;      // Game Controls > Rest and Resupply Current Unit (40088)
 constexpr int kChangeFormation = 0x9c99;      // Game Controls > Change Formation (40089)
+constexpr int kGrid = 0x9c48;
+constexpr int kOverview = 0x9c55;
+constexpr int kTimesDefended = 0x9cd7;
+constexpr int kRangeGrayout = 0x9c76;
 constexpr int kShowVpLocations = 0x9cda;      // Display > Show Victory Point Locations (40154)
+// 00455ff0, in BattleModel::Highlight / accelerator order.
+inline constexpr std::array kHighlights = {kShowVpLocations, 0x9cee, 0x9cef, 0x9cf0, 0x9cf1, 0x9cf2};
 constexpr int kCommandTent = 0x9c74;          // Officer's Reports > Command Tent (40052)
 constexpr int kCasualtyReport = 0x9c95;       // Officer's Reports > Casualty Report (40085)
 constexpr int kReinforcementsReport = 0x9ca0; // Officer's Reports > Reinforcements Report (40096)

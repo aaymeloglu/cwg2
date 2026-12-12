@@ -245,7 +245,7 @@ UnitChromeSet UnitChromeSet::generate(const std::array<Color, 256>& palette) {
 
     UnitChromeSet c;
     IndexedImage img;
-    img.width = kOutlineCellW * 3;
+    img.width = kOutlineCellW * 4;
     img.height = kOutlineCellH;
     img.pixels.assign(size_t(img.width) * size_t(img.height), 0);
     img.palette = palette;
@@ -254,15 +254,15 @@ UnitChromeSet UnitChromeSet::generate(const std::array<Color, 256>& palette) {
     drawHexRingCell(img, 1 * kOutlineCellW, nearestIndex(palette, kWhite));
     drawHexRingCell(img, 2 * kOutlineCellW, nearestIndex(palette, kRed));
 
+    drawHexRingCell(img, 3 * kOutlineCellW, 0x76);  // 004b7a40
     c.outlineSheet_ = std::make_unique<IndexedImage>(std::move(img));
     return c;
 }
 
 std::optional<CellRef> UnitChromeSet::outline(Outline kind) const {
     if (!outlineSheet_) return std::nullopt;
-    const int cellX = kind == Outline::kBlueAtRest      ? 0
-                     : kind == Outline::kWhiteSelected   ? 1
-                                                          : 2;
+    const int cellX = int(kind);
+    if ((cellX + 1) * kOutlineCellW > outlineSheet_->width) return std::nullopt;
     return CellRef{outlineSheet_.get(), cellX * kOutlineCellW, 0, kOutlineCellW, kOutlineCellH};
 }
 
@@ -387,7 +387,7 @@ void MapRenderer::renderTerrain(IndexedFramebuffer& fb, const Camera& cam, const
 
 void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const BattleModel& model,
                               const std::unordered_map<int, int>* reachableHexes,
-                              const std::unordered_set<int>* attackableHexes, bool showVpFlags,
+                              const std::unordered_set<int>* attackableHexes,
                               const MoveAnimSprite* animSprite,
                               const std::unordered_set<int>* indirectBlindHexes,
                               const MapReportPaint* reports) const {
@@ -419,6 +419,9 @@ void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const B
             const ScreenXY pos = hexToScreen(cam, col, row);
             const int hexId = col * 100 + row;
 
+            if (model.display.grid) {  // 004b7a40, before movement shading
+                if (auto cell = chrome_->outline(UnitChromeSet::Outline::kGrid)) blit(fb, *cell, pos.x, pos.y - 1);
+            }
             // 0045ae60 draws F11 backgrounds independently of Display's VP toggle.
             if (values) {
                 const auto vp = model.state.vpPairAt(map, hexId);
@@ -489,7 +492,7 @@ void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const B
             // 0045c1e0) is Stage 6 Task 12's. vpFlag has no production sheet,
             // and neither the unowned sprite (005a8bb0) nor the supply icon has
             // art here: those draw nothing. re/export/stage29-evidence/pins-77.md R1.
-            if (showVpFlags && !values) {
+            if (!values) {
                 const MapHex* hex = hexAt(map, hexId);
                 const bool supply = hex && (isSupplyHex(*hex, 0) || isSupplyHex(*hex, 1));
                 // The cell's live list8 (melee and drift change it; a melee-created hex gains its flag).
@@ -646,28 +649,11 @@ void MapRenderer::drawOccupant(IndexedFramebuffer& fb, const BattleModel& model,
         if (marker) blit(fb, *marker, pos.x, pos.y);
     }
 
-    // Stack-size pips (004d9180:111-128): a TOP-LEVEL check, sibling to —
-    // NOT nested inside — the attachedOrgId!=99999 block above (confirmed
-    // re-reading the shard for spec review: `local_18->unk_0xc0+0xc` is
-    // read and tested unconditionally at line 112-113, after the org-marker
-    // `if` already closed at line 110).
-    //
-    // NOT DRAWN (Stage 6 playtest bug 6, oracle-grounded reversal of the
-    // Stage 5 "always draw when stacked" simplification): the original's draw
-    // gates on `DAT_004f2e24 != 0`, a "show stack pips" DISPLAY TOGGLE, AND on
-    // the unit's org-unit-count field (`unk_0xc0+0xc != 0`). The prior port
-    // dropped BOTH gates and drew a pip per occupant on every stacked hex —
-    // but MAPBITS' pip cell (g_UnitStackPipsFull) is a grey smoke/burst puff,
-    // so a stacked hex spuriously grew one such "fired-upon"-looking puff per
-    // unit (owner playtest report; reproduced via `--select 61,36 --move
-    // 61,35` on BULL1). The stacked-hex ORACLE (re/oracle/18-battle-stacked-
-    // hex.png) is the ground truth: a real 3-unit stack renders as the units'
-    // own figures ONLY (two infantry + a cannon) with NO pip overlay — i.e.
-    // `DAT_004f2e24` is OFF in normal play. The port models no display-option
-    // state, so the faithful default is the observed one: don't draw pips.
-    // MapBitsSet::stackPip stays (unit-tested, ready for a future Display
-    // menu toggle) — this just stops calling it unconditionally. (`stackPos`
-    // is still read by the dug-in marker below and the org marker above.)
+    // 004d9180: +0xcc is the defense count, independent of stack size.
+    if (model.display.defended && bu.defensesThisTurn > 0) {
+        if (const auto pip = mapBits_->stackPip(bu.side, stackPos, std::min(3, bu.defensesThisTurn)))
+            blit(fb, *pip, pos.x, pos.y);
+    }
 
     if (bu.dugIn) {
         if (const auto dug = mapBits_->dugInMarker(bu.side, stackPos)) blit(fb, *dug, pos.x, pos.y);

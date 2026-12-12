@@ -1143,7 +1143,7 @@ TEST_CASE("minimap: drag by the title bar moves the window; click inside recente
 
     // Click inside the content area recenters the camera.
     const Rect content = hud.minimapContentRect();
-    hud.handleEvent(UiEvent::mouseDown(content.x + 6, content.y + 9), cam);  // -> col2,row3
+    hud.handleEvent(UiEvent::mouseDown(content.x + 17, content.y + 14), cam);  // (17 - 11, 14 - 5) / 3
     CHECK(cam.scrollCol() == 2);
     CHECK(cam.scrollRow() == 3);
 

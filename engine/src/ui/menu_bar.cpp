@@ -53,17 +53,17 @@ std::vector<MenuColumn> buildBattleMenu102() {
                   E::item("Talk (Multiplayer Chat Mode)", "T", 0x9ca3)}});
 
     m.push_back({"Display",
-                 {E::item("Grid", "G", 0x9c48),
-                  E::item("Overview Map", "O", 0x9c55, /*checkable=*/true),
+                 {E::item("Grid", "G", menu_cmd::kGrid, true),
+                  E::item("Overview Map", "O", menu_cmd::kOverview, /*checkable=*/true),
                   E::item("Zoom In/Out", "Z", 0x9cc4),
-                  E::item("Times Defended Markers", "I", 0x9cd7, /*checkable=*/true),
-                  E::item("Movement/LOF Range Grayout", "Ctrl-M", 0x9c76, /*checkable=*/true), E::sep(),
-                  E::item("Show Victory Point Locations", "Ctrl-F2", 0x9cda, /*checkable=*/true),
-                  E::item("Show Ready Units", "Ctrl-F3", 0x9cee, /*checkable=*/true),
-                  E::item("Show Fleeing Units", "Ctrl-F4", 0x9cef, /*checkable=*/true),
-                  E::item("Show Low Supplied Units", "Ctrl-F5", 0x9cf0, /*checkable=*/true),
-                  E::item("Show Corps/Division Commanders", "Ctrl-F6", 0x9cf1, /*checkable=*/true),
-                  E::item("Show Reinforcement Areas", "Ctrl-F7", 0x9cf2, /*checkable=*/true)}});
+                  E::item("Times Defended Markers", "I", menu_cmd::kTimesDefended, /*checkable=*/true),
+                  E::item("Movement/LOF Range Grayout", "Ctrl-M", menu_cmd::kRangeGrayout, /*checkable=*/true), E::sep(),
+                  E::item("Show Victory Point Locations", "Ctrl-F2", menu_cmd::kHighlights[0], /*checkable=*/true),
+                  E::item("Show Ready Units", "Ctrl-F3", menu_cmd::kHighlights[1], /*checkable=*/true),
+                  E::item("Show Fleeing Units", "Ctrl-F4", menu_cmd::kHighlights[2], /*checkable=*/true),
+                  E::item("Show Low Supplied Units", "Ctrl-F5", menu_cmd::kHighlights[3], /*checkable=*/true),
+                  E::item("Show Corps/Division Commanders", "Ctrl-F6", menu_cmd::kHighlights[4], /*checkable=*/true),
+                  E::item("Show Reinforcement Areas", "Ctrl-F7", menu_cmd::kHighlights[5], /*checkable=*/true)}});
 
     m.push_back({"Officer's Reports",
                  {E::item("Command Tent", "Ctrl-C", 0x9c74),

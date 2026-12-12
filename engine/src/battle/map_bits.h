@@ -38,7 +38,7 @@ public:
     // side must be in [0,2), pos in [0,3).
     std::optional<CellRef> orgMarker(int side, int pos) const;
 
-    // Stack-size pip (n capped at 3, unit.unk_0xc0+0xc). g_UnitStackPipsFull
+    // Times Defended pip (n capped at 3, unit +0xcc). g_UnitStackPipsFull
     // (005a86f0): 00443dd0's side/occ/n nested loop derives pixel x from
     // `side*3+(n-1)` (not occ) and pixel y from `3+occ` -> cellX =
     // side*3+(n-1), cellY = 3+occ. side in [0,2), occ in [0,3), n in [1,3].

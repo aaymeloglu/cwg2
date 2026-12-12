@@ -5261,8 +5261,7 @@ TEST_CASE("Task 14: the VP-locations menu item toggles the display flag and its 
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
     REQUIRE(pressHudButton(s, h.ctx, BattleHud::kMenuButtonIndex));
 
-    // Default: shown/checked (battle_screen.h's showVpLocations_ citation).
-    REQUIRE(s.menuBar().checked(menu_cmd::kShowVpLocations));
+    REQUIRE_FALSE(s.menuBar().checked(menu_cmd::kShowVpLocations));
 
     // Display (column 2): find the "Show Victory Point Locations" row.
     const std::vector<MenuEntry>& disp = s.menuBar().columns()[2].entries;
@@ -5273,7 +5272,7 @@ TEST_CASE("Task 14: the VP-locations menu item toggles the display flag and its 
 
     s.handleEvent(h.ctx, clickHeaderOf(s.menuBar(), 2));
     s.handleEvent(h.ctx, clickEntryOf(s.menuBar(), 2, vpRow));
-    CHECK_FALSE(s.menuBar().checked(menu_cmd::kShowVpLocations));  // toggled off
+    CHECK(s.menuBar().checked(menu_cmd::kShowVpLocations));  // highlight VP locations on the Overview
 }
 
 // --- Stage 7 Task 15 fix round wave 2: review-caught census gap -------------

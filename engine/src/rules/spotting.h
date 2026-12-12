@@ -5,6 +5,9 @@
 
 namespace cwg2 {
 
+// 00434300 before observer scans. Unplaced reinforcements never enter the scan.
+bool initiallySpotted(const BattleState& state, const BattleUnit& unit);
+
 // 004342e0: full two-side scan at a half boundary. Discoveries during a half persist until this scan.
 void refreshSpotting(BattleState& state, const RuleTables& tables);
 

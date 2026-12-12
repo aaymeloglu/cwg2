@@ -30,12 +30,15 @@ bool reveal(BattleState& state, int side, int from, int range, const RuleTables&
 
 }  // namespace
 
+bool initiallySpotted(const BattleState& state, const BattleUnit& unit) {
+    return !state.fogOfWar || (state.aiControlled[size_t(state.currentSide)] && unit.side == state.viewerSide());
+}
+
 void refreshSpotting(BattleState& state, const RuleTables& t) {
     // 00434300: in autoplay the computer sees every human unit. During a human half both
     // sides get ordinary spot checks, even though the viewer always sees their own troops.
     const bool automatic = state.aiControlled[size_t(state.currentSide)];
-    for (BattleUnit& u : state.units)
-        u.spotted = !state.fogOfWar || (automatic && u.side == state.viewerSide());
+    for (BattleUnit& u : state.rosterRecords()) u.spotted = initiallySpotted(state, u);
     if (!state.fogOfWar) return;
     const int column = findColumn(t.unitTypes, "Spot Range");
     for (const BattleUnit& u : state.units) {

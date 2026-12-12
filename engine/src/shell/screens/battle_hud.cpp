@@ -16,7 +16,8 @@
 #include "rules/combat.h"
 #include "rules/fire_estimate.h"
 #include "rules/movement.h"  // terrainEffectSum
-#include "rules/orders.h"  // restDigInCap
+#include "rules/orders.h"  // restDigInCap, weaponSupplyInfo
+#include "rules/org_chart.h"
 #include "gamedata/turn_schedule.h"
 #include "shell/prefs.h"  // rulesDifficulty
 #include "shell/screens/select_common.h"
@@ -678,11 +679,13 @@ const char* BattleHud::buttonHint(int index) {
 }
 
 Rect BattleHud::minimapContentRect() const {
+    if (!overviewVisible_) return {};
     return {minimapRect_.x + 1, minimapRect_.y + kMinimapTitleH, mapCols_ * kMinimapHexPx,
             mapRows_ * kMinimapHexPx};
 }
 
 Rect BattleHud::minimapViewportRect(const Camera& cam) const {
+    if (!overviewVisible_) return {};
     const Rect content = minimapContentRect();
     const VisibleHexRange vis = cam.visibleHexRange();
     if (vis.colHi < vis.colLo || vis.rowHi < vis.rowLo) return content;
@@ -785,24 +788,21 @@ bool BattleHud::handleEvent(const UiEvent& e, Camera& cam) {
         // drag would never end anyway, since only the left release ends a drag (#271).
         // Any press inside the window focuses it, as Windows activates a window on any click (not pinned
         // against the binary).
-        const Rect titleBar{minimapRect_.x, minimapRect_.y, minimapRect_.w, kMinimapTitleH};
-        if (minimapRect_.contains(e.x, e.y)) minimapFocused_ = true;
-        if (e.rightButton && minimapRect_.contains(e.x, e.y)) return true;
-        if (titleBar.contains(e.x, e.y)) {
-            minimapDragging_ = true;
-            dragOffsetX_ = e.x - minimapRect_.x;
-            dragOffsetY_ = e.y - minimapRect_.y;
-            return true;
+        if (minimapRect().contains(e.x, e.y)) {
+            minimapFocused_ = true;
+            if (e.rightButton) return true;
+            const Rect content = minimapContentRect();
+            if (e.y < content.y) {
+                minimapDragging_ = true;
+                dragOffsetX_ = e.x - minimapRect_.x;
+                dragOffsetY_ = e.y - minimapRect_.y;
+            } else if (content.contains(e.x, e.y)) {
+                // 00432230 -> 00432350 offsets the client click before conversion.
+                // Camera also clamps negative coordinates at the north and west edges.
+                cam.scrollTo((e.x - content.x - 11) / kMinimapHexPx, (e.y - content.y - 5) / kMinimapHexPx);
+            }
+            return true;  // the frame consumes clicks too
         }
-        const Rect content = minimapContentRect();
-        if (content.contains(e.x, e.y)) {
-            const int col = std::clamp((e.x - content.x) / kMinimapHexPx, 0, std::max(0, mapCols_ - 1));
-            const int row = std::clamp((e.y - content.y) / kMinimapHexPx, 0, std::max(0, mapRows_ - 1));
-            cam.scrollTo(col, row);
-            return true;
-        }
-        // The rest of the minimap window (its frame) still takes the click.
-        if (minimapRect_.contains(e.x, e.y)) return true;
         // battlefield.md: "reverts on clicking the main map" -- any click
         // outside the whole minimap window (title bar or content) drops focus.
         minimapFocused_ = false;
@@ -862,7 +862,7 @@ void BattleHud::render(AppContext& ctx, IndexedFramebuffer& fb, const BattleMode
     drawBottomBar(ctx, fb, period);
     const bool night = period == 1;
     for (int side = 0; side < 2; ++side) drawUnitPanel(ctx, fb, model, side, night);
-    drawMinimap(ctx, fb, model, cam);
+    if (overviewVisible_) drawMinimap(ctx, fb, model, cam);
 }
 
 void BattleHud::drawBottomBar(AppContext& ctx, IndexedFramebuffer& fb, int period) const {
@@ -1346,6 +1346,37 @@ void BattleHud::drawExpandedStatBlock(IndexedFramebuffer& fb, const FontAtlas& f
                                   std::string(std::to_string(m.value).size(), '-'), /*kern=*/false);
 }
 
+namespace {
+
+// 00432570. Fleeing and low supply include visible opponents. Pending
+// reinforcements have a map location but no active index in state.units.
+bool highlightUnit(const BattleState& state, const BattleUnit& u, BattleModel::Highlight choice,
+                   const SpreadTable* weapons) {
+    using Highlight = BattleModel::Highlight;
+    if (choice == Highlight::Reinforcements) return u.arrivalTurn != 0;
+    if (u.arrivalTurn > 0) return false;
+    switch (choice) {
+        case Highlight::Ready:
+            return u.side == state.viewerSide() && u.mp > 0;
+        case Highlight::Fleeing:
+            return isRouted(u);
+        case Highlight::LowSupply: {
+            if (!weapons) return false;
+            const int full = weaponSupplyInfo(u, *weapons).fullSupply;
+            return full > 0 && u.supply <= full / 2;
+        }
+        case Highlight::Commanders:
+            return u.side == state.viewerSide() &&
+                   (validOrg(state, u.attachedOrgIdx) ||
+                    (validOrg(state, u.orgIdx) &&
+                     state.orgs[size_t(u.orgIdx)].level == (state.scenarioLevel == 2 ? 0 : 1)));
+        default:
+            return false;
+    }
+}
+
+}  // namespace
+
 void BattleHud::drawMinimap(AppContext& ctx, IndexedFramebuffer& fb, const BattleModel& model,
                             const Camera& cam) const {
     const Rect mm = minimapRect_;
@@ -1398,34 +1429,52 @@ void BattleHud::drawMinimap(AppContext& ctx, IndexedFramebuffer& fb, const Battl
             for (int row = 0; row < mapRows_; ++row) {
                 const MapHex& hex = model.set.map.hexes[size_t(col) * size_t(mapRows_) + size_t(row)];
                 const int dx = content.x + col * kMinimapHexPx;
-                const int dy = content.y + row * kMinimapHexPx;
-                if (const auto base = tiles_->minimapCellForTileId(hex.tileId))
-                    blitImageRect(fb, *base->sheet, base->srcX, base->srcY, base->w, base->h, dx, dy,
-                                 /*colorKey0=*/true);
-                for (const int overlayId : hex.list3) {
-                    if (overlayId == kNoOverlayId) continue;
-                    if (const auto overlay = tiles_->minimapCellForTileId(overlayId))
-                        blitImageRect(fb, *overlay->sheet, overlay->srcX, overlay->srcY, overlay->w,
-                                     overlay->h, dx, dy, /*colorKey0=*/true);
-                }
+                // 00431da0 offsets odd columns just like 004321d0's dots.
+                const int y = row * kMinimapHexPx - (col & 1);
+                const int clip = std::max(0, -y);
+                const auto tile = [&](int id) {
+                    if (const auto cell = tiles_->minimapCellForTileId(id))
+                        blitImageRect(fb, *cell->sheet, cell->srcX, cell->srcY + clip, cell->w, cell->h - clip,
+                                     dx, content.y + y + clip, /*colorKey0=*/true);
+                };
+                tile(hex.tileId);
+                for (const int overlay : hex.list3)
+                    if (overlay != kNoOverlayId) tile(overlay);
             }
         }
     }
 
-    // Task 6: model.state.units (buildBattleState's placed-only subset) --
-    // no more manual off-board/reinforcement filter here, since the state
-    // build already applied the identical gate (rules/battle_state.h's
-    // three-way split).
-    for (const BattleUnit& bu : model.state.units) {
-        // A trapped (kOutcomeRemoved) or exited (#76) unit keeps its last hex in the port's stable
-        // slot; the original has deleted its record (0046c670), so it draws no dot.
-        if (model.state.removedFromRoster(bu) || !model.state.unitVisible(bu)) continue;
-        const int col = HexGeometry::colOf(bu.hexId);
-        const int row = HexGeometry::rowOf(bu.hexId);
-        if (col < 0 || col >= mapCols_ || row < 0 || row >= mapRows_) continue;
+    // 004321d0 shifts odd columns up one pixel. The Overview clips at its own top.
+    const auto dot = [&](int col, int row, uint8_t ink) {
+        if (col < 0 || col >= mapCols_ || row < 0 || row >= mapRows_) return;
         const int dx = content.x + col * kMinimapHexPx;
-        const int dy = content.y + row * kMinimapHexPx;
-        fillRect(fb, dx, dy, kMinimapHexPx, kMinimapHexPx, bu.side == 0 ? kRedDotIndex : kBlueDotIndex);
+        const int dy = content.y + std::max(0, row * kMinimapHexPx - (col & 1));
+        fillRect(fb, dx, dy, kMinimapHexPx, kMinimapHexPx, ink);
+    };
+    const auto& state = model.state;
+    for (const BattleUnit& u : state.units) {
+        if (state.removedFromRoster(u) || !state.unitVisible(u)) continue;
+        dot(HexGeometry::colOf(u.hexId), HexGeometry::rowOf(u.hexId), u.side == 0 ? kRedDotIndex : kBlueDotIndex);
+    }
+
+    // 00431da0: 00432570 highlights OVER normal dots and UNDER the viewport.
+    constexpr uint8_t kHighlightInk = 250;  // 004f1134
+    if (model.display.highlight == BattleModel::Highlight::VictoryPoints) {
+        for (int col = 0; col < mapCols_; ++col) {
+            for (int row = 0; row < mapRows_; ++row) {
+                const int id = col * 100 + row;
+                const MapHex* hex = hexAt(model.set.map, id);
+                if (!hex || supplyFlagSum(*hex) > 0) continue;
+                const auto vp = state.vpPairAt(hex, id);
+                if (vp[0] + vp[1] > 0) dot(col, row, kHighlightInk);
+            }
+        }
+    } else if (model.display.highlight) {
+        for (const BattleUnit& u : state.rosterRecords()) {
+            if (state.removedFromRoster(u) || !state.unitVisible(u)) continue;
+            if (highlightUnit(state, u, *model.display.highlight, weapons_))
+                dot(HexGeometry::colOf(u.hexId), HexGeometry::rowOf(u.hexId), kHighlightInk);
+        }
     }
 
     const Rect vp = minimapViewportRect(cam);

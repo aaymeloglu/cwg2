@@ -861,12 +861,31 @@ void BattleScreen::commanderMapClick(const UiEvent& e) {
     commanderHoldMs_ = 500;
 }
 
+void BattleScreen::syncDisplayMenu() {
+    const auto& display = model_.display;
+    menuBar_.setChecked(menu_cmd::kGrid, display.grid);
+    menuBar_.setChecked(menu_cmd::kOverview, hud_.overviewVisible());
+    menuBar_.setChecked(menu_cmd::kTimesDefended, display.defended);
+    menuBar_.setChecked(menu_cmd::kRangeGrayout, display.grayout);
+    for (size_t i = 0; i < menu_cmd::kHighlights.size(); ++i)
+        menuBar_.setChecked(menu_cmd::kHighlights[i], display.highlight == static_cast<BattleModel::Highlight>(i));
+}
+
 void BattleScreen::syncMapReports() {
     for (size_t i = 0; i < kMapReportCommands.size(); ++i)
         menuBar_.setChecked(kMapReportCommands[i], reports_.active(static_cast<MapReport>(i)));
 }
 
 void BattleScreen::dispatchMenuCommand(AppContext& ctx, int command) {
+    auto& display = model_.display;
+    for (size_t i = 0; i < menu_cmd::kHighlights.size(); ++i) {
+        if (command != menu_cmd::kHighlights[i]) continue;
+        const auto choice = static_cast<BattleModel::Highlight>(i);
+        if (display.highlight == choice) display.highlight.reset();
+        else display.highlight = choice;
+        syncDisplayMenu();
+        return;
+    }
     for (size_t i = 0; i < kMapReportCommands.size(); ++i) {
         if (kMapReportCommands[i] != command) continue;
         if (!anyModalOpen()) {
@@ -916,11 +935,17 @@ void BattleScreen::dispatchMenuCommand(AppContext& ctx, int command) {
             // way (e.g. a future test seam bypassing the greyed hit-test).
             if (!aiControlsCurrentSide() && !model_.placingCommanderOrg) endTurn(ctx);
             break;
-        case menu_cmd::kShowVpLocations:
-            // Toggle the existing captured-hex VP-flag rendering (Task 12) and
-            // mirror the tick (battle_screen.h's showVpLocations_ citation).
-            showVpLocations_ = !showVpLocations_;
-            menuBar_.setChecked(menu_cmd::kShowVpLocations, showVpLocations_);
+        case menu_cmd::kGrid:
+        case menu_cmd::kOverview:
+        case menu_cmd::kRangeGrayout:
+        case menu_cmd::kTimesDefended:
+            // 004d03b0 gates G/O/Ctrl-M on 004869b0(1). I has no AI gate.
+            if (command != menu_cmd::kTimesDefended && panelClicksRefused()) break;
+            if (command == menu_cmd::kGrid) display.grid = !display.grid;
+            if (command == menu_cmd::kOverview) hud_.setOverviewVisible(!hud_.overviewVisible());
+            if (command == menu_cmd::kRangeGrayout) display.grayout = !display.grayout;
+            if (command == menu_cmd::kTimesDefended) display.defended = !display.defended;
+            syncDisplayMenu();
             break;
         case menu_cmd::kCommandTent:
             // Refused silently otherwise (004869b0's sfx 0x41b is a dead row). The tent
@@ -2240,10 +2265,14 @@ void BattleScreen::enter(AppContext& ctx) {
     reports_ = {};
     for (int cmd : kMapReportCommands) menuBar_.setEnabled(cmd, true);
     syncMapReports();
-    showVpLocations_ = true;
+    model_.display = {};
+    hud_.setOverviewVisible(true);
+    for (int cmd : menu_cmd::kHighlights) menuBar_.setEnabled(cmd, true);
+    syncDisplayMenu();
     if (ctx.menuFont) menuBar_.layout(*ctx.menuFont);
     for (int cmd : {menu_cmd::kNew, menu_cmd::kExit, menu_cmd::kEndTurn,
-                    menu_cmd::kShowVpLocations, menu_cmd::kCommandTent,
+                    menu_cmd::kGrid, menu_cmd::kOverview, menu_cmd::kTimesDefended, menu_cmd::kRangeGrayout,
+                    menu_cmd::kCommandTent,
                     menu_cmd::kCasualtyReport, menu_cmd::kObjectivesReport, menu_cmd::kWeaponPurchase,
                     // Stage 9 Task 4: Save Game / Save As / Load Saved Game.
                     menu_cmd::kSaveGame, menu_cmd::kSaveAs, menu_cmd::kLoadGame,
@@ -2255,7 +2284,6 @@ void BattleScreen::enter(AppContext& ctx) {
         menuBar_.setEnabled(cmd, true);
     // 0041f880: EnableMenuItem(0x9cd9, g_IsCampaignGame == 0) greys Hospital Report outside a campaign.
     menuBar_.setEnabled(menu_cmd::kHospitalReport, ctx.campaign.has_value());
-    menuBar_.setChecked(menu_cmd::kShowVpLocations, showVpLocations_);
 
     // Screens invariant: resolve against whatever palette the caller left
     // installed BEFORE the risky loads below, so a failure's showNotice()
@@ -2570,6 +2598,15 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
             case 'c': case 'C':
                 dispatchMenuCommand(ctx, menu_cmd::kCenterOnUnit);
                 return;
+            case 'g': case 'G':
+                dispatchMenuCommand(ctx, menu_cmd::kGrid);
+                return;
+            case 'o': case 'O':
+                dispatchMenuCommand(ctx, menu_cmd::kOverview);
+                return;
+            case 'i': case 'I':
+                dispatchMenuCommand(ctx, menu_cmd::kTimesDefended);
+                return;
             case 'd': case 'D':
                 dispatchMenuCommand(ctx, menu_cmd::kDigIn);
                 return;
@@ -2585,6 +2622,11 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
         return;
     }
 
+    if (e.type == UiEvent::KeyDown && e.keycode >= UiKey::CtrlF2 && e.keycode <= UiKey::CtrlF7) {
+        if (!e.isRepeat && !e.shift)
+            dispatchMenuCommand(ctx, menu_cmd::kHighlights[int(e.keycode) - int(UiKey::CtrlF2)]);
+        return;
+    }
     if (e.type == UiEvent::KeyDown && e.keycode >= UiKey::F2 && e.keycode <= UiKey::F12) {
         if (!e.isRepeat && !e.shift)
             dispatchMenuCommand(ctx, kMapReportCommands[int(e.keycode) - int(UiKey::F2)]);
@@ -2595,6 +2637,9 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
     // arrives with Ctrl/Cmd held -- main.cpp's mapKey):
     if (e.type == UiEvent::KeyDown && e.keycode == UiKey::Ctrl) {
         switch (e.ch) {
+            case 'M':
+                if (!e.isRepeat && !e.shift) dispatchMenuCommand(ctx, menu_cmd::kRangeGrayout);
+                return;
             case 'T':
                 // Ctrl+T, 0x9c96 End Turn (gameplay.md §11), AI-half guard included.
                 dispatchMenuCommand(ctx, menu_cmd::kEndTurn);
@@ -2973,9 +3018,10 @@ void BattleScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
             reportPaint.emplace(reports_, input_.ruleTables(), *ctx.menuFont, rulesDifficulty(ctx.prefs),
                                 [this](int i) { return model_.state.unitVisible(i); });
         // AI orders still need the planner's range caches. Their shading would give away a hidden unit.
-        const bool showRanges = !model_.selectedUnit || model_.state.unitVisible(*model_.selectedUnit);
+        const bool showRanges = model_.display.grayout && model_.state.currentSide == campaignSideFlag() &&
+                                (!model_.selectedUnit || model_.state.unitVisible(*model_.selectedUnit));
         renderer_->renderUnits(fb, *camera_, model_, showRanges ? input_.moveRangePtr() : nullptr,
-                               showRanges ? input_.attackRangePtr() : nullptr, showVpLocations_,
+                               showRanges ? input_.attackRangePtr() : nullptr,
                                animSprite ? &*animSprite : nullptr, showRanges ? input_.indirectBlindPtr() : nullptr,
                                reportPaint ? &*reportPaint : nullptr);
     }

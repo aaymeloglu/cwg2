@@ -14,6 +14,7 @@
 #include "rules/leader_replacement.h"
 #include "rules/movement.h"
 #include "rules/rng.h"
+#include "rules/spotting.h"
 #include "shell/campaign_flow.h"
 
 namespace cwg2 {
@@ -254,6 +255,9 @@ RestoredBattle restoreBattle(const SaveGame& save, ScenarioSet scenario, const T
     require(rng.deserializeState(save.rngState) && aiRng.deserializeState(save.aiRngState),
             "save has missing or invalid random-generator state");
 
+    // Pre-Display saves left pending +0xf4 set even under fog. No pending
+    // unit can be discovered by 00434300. Preserve all active discoveries.
+    for (BattleUnit& u : state.pendingReinforcements) u.spotted = initiallySpotted(state, u);
     BattleModel model(std::move(scenario), std::move(state));
     model.playerSide = save.playerSide;
     // save.night is not read back: BattleScreen::enter() takes the art from the turn (#146).

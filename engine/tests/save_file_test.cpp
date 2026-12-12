@@ -1529,6 +1529,7 @@ TEST_CASE("Native saves retain visibility settings and discoveries", "[spotting]
     sg.state.fogOfWar = true;
     sg.state.lineOfSight = true;
     sg.state.units[0].spotted = false;
+    sg.state.pendingReinforcements[0].spotted = true;  // pre-Display save
     std::string err;
     const auto parsed = parseSaveText(writeSaveText(sg), &err);
     INFO(err);
@@ -1538,6 +1539,7 @@ TEST_CASE("Native saves retain visibility settings and discoveries", "[spotting]
     CHECK(restored.model.state.lineOfSight);
     CHECK_FALSE(restored.model.state.units[0].spotted);
     CHECK(restored.model.state.units[1].spotted);
+    CHECK_FALSE(restored.model.state.pendingReinforcements[0].spotted);
 }
 
 TEST_CASE("Engineering edits survive a native save and reject conflicting changes", "[engineering]") {
