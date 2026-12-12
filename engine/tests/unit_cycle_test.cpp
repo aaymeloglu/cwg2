@@ -140,7 +140,7 @@ TEST_CASE("the queue is org, then class pass, then roster order, and the half st
     enterPastModal(s, h);
     CHECK(queueOf(s) == std::vector<int>{kA, kD, kC, kB});
     CHECK(selected(s) == kA);
-    CHECK(BattleScreenTestApi::findFirstPlayerUnit(s, 0) == kA);  // the front of the same walk
+    CHECK(BattleScreenTestApi::unitCycleForTest(s).front() == kA);  // the front of the same walk
 }
 
 TEST_CASE("Next walks the queue forward and wraps, Previous backward, each centring on the pick",

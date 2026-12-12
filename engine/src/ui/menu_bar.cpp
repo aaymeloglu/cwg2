@@ -1,4 +1,5 @@
 #include "ui/menu_bar.h"
+#include "ui/map_reports.h"
 
 #include <algorithm>
 
@@ -27,7 +28,7 @@ int entryHeight(const MenuEntry& e) { return e.kind == MenuEntry::kSeparator ? k
 std::vector<MenuColumn> buildBattleMenu102() {
     // VERBATIM from re/notes/menu.md "Menu 102 (0x66) -- normal play". Labels,
     // accelerators, separators and command ids are code-exact; [CHECKED]-marked
-    // items pass checkable=true.
+    // items plus all reports (00456500 updates their ticks) pass checkable=true.
     using E = MenuEntry;
     std::vector<MenuColumn> m;
 
@@ -73,17 +74,17 @@ std::vector<MenuColumn> buildBattleMenu102() {
                   E::item("Hospital Report", "Ctrl-H", 0x9cd9)}});
 
     m.push_back({"Reports",
-                 {E::item("Unit Firepower", "F2", 0x9cdc),
-                  E::item("Natural Cover", "F3", 0x9cdd),
-                  E::item("Movement Max", "F4", 0x9cde), E::sep(),
-                  E::item("Unit Morale Level", "F5", 0x9cdf),
-                  E::item("Prepared Cover", "F6", 0x9ce0),
-                  E::item("Movement Remaining", "F7", 0x9ceb), E::sep(),
-                  E::item("Terrain Morale Boost", "F8", 0x9cea),
-                  E::item("Terrain Height", "F9", 0x9ce3),
-                  E::item("Toggle Hexnumbers", "F10", 0x9ce4), E::sep(),
-                  E::item("Victory Points", "F11", 0x9ce5), E::sep(),
-                  E::item("Labels", "F12", 0x9ce6, /*checkable=*/true)}});
+                 {E::item("Unit Firepower", "F2", reportCommand(MapReport::Firepower), true),
+                  E::item("Natural Cover", "F3", reportCommand(MapReport::Natural), true),
+                  E::item("Movement Max", "F4", reportCommand(MapReport::MaxMp), true), E::sep(),
+                  E::item("Unit Morale Level", "F5", reportCommand(MapReport::Morale), true),
+                  E::item("Prepared Cover", "F6", reportCommand(MapReport::Prepared), true),
+                  E::item("Movement Remaining", "F7", reportCommand(MapReport::RemainingMp), true), E::sep(),
+                  E::item("Terrain Morale Boost", "F8", reportCommand(MapReport::TerrainMorale), true),
+                  E::item("Terrain Height", "F9", reportCommand(MapReport::Height), true),
+                  E::item("Toggle Hexnumbers", "F10", reportCommand(MapReport::HexNumber), true), E::sep(),
+                  E::item("Victory Points", "F11", reportCommand(MapReport::VictoryPoints), true), E::sep(),
+                  E::item("Labels", "F12", reportCommand(MapReport::Labels), true)}});
 
     m.push_back({"Help",
                  {E::item("Contents", "F1", 0x9c8d),

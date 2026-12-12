@@ -559,11 +559,8 @@ reworks the `orders.h` / `presentation.h` / `combat_eligibility.cpp` include gra
 
 ## Stage 45 deferred refactors (open; fold in at the next touch of the file)
 
-- S45-U1: `BattleScreen::findFirstPlayerUnit` (`shell/screens/battle_screen.cpp`) builds the whole queue
-  and returns a roster index, which `centerCameraOnFirstPlayerUnit` converts back. Use
-  `unitCycle_.front()`.
-- S45-U2: the Rest tail is written twice (`battle_screen.h` `devIssueRest` and the Rest success path in
-  `battle_screen.cpp`). Share one helper.
+- S45-U1 paid in battlefield reports. Opening camera centring reads the same UnitCycle head as selection.
+- S45-U2 paid by #327. Both human and computer Rest use BattleScreenInput::issueRest for the order tail.
 - S45-U3: `UnitCycle::sync` (`shell/screens/unit_cycle.cpp`) counts the removed units over the whole
   roster on every event and frame. A removal counter on `BattleState` would replace it.
 

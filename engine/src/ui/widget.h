@@ -36,6 +36,7 @@ Rect fitRectDownscale(int srcW, int srcH, const Rect& box);
 enum class UiKey {
     None, Tab, Enter, Escape, Space, Left, Right, Up, Down,
     Home, End, PageUp, PageDown, Backspace, Delete, Char, Ctrl,
+    F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12,
 };
 
 struct UiEvent {

@@ -68,6 +68,7 @@ target_compile_options(cwg2_ui PRIVATE -Wall -Wextra)
 target_link_libraries(cwg2_ui PUBLIC cwg2_render)
 
 add_library(cwg2_battle src/battle/hex_geometry.cpp src/battle/camera.cpp src/battle/tile_set.cpp src/battle/modifier_cells.cpp src/battle/map_renderer.cpp src/battle/unit_sprites.cpp src/battle/map_bits.cpp)
+target_sources(cwg2_battle PRIVATE src/battle/map_report_paint.cpp)
 target_include_directories(cwg2_battle PUBLIC src)
 target_compile_options(cwg2_battle PRIVATE -Wall -Wextra)
 target_link_libraries(cwg2_battle PUBLIC cwg2_render cwg2_gamedata cwg2_ui cwg2_rules)
@@ -144,6 +145,7 @@ target_sources(cwg2_tests PRIVATE tests/flee_movement_test.cpp)
 target_sources(cwg2_tests PRIVATE tests/spotting_test.cpp)
 # Stage 49: the occupant insert 0045d430 (#234).
 target_sources(cwg2_tests PRIVATE tests/occupant_order_test.cpp)
+target_sources(cwg2_tests PRIVATE tests/map_reports_test.cpp)
 # Stage 45: the campaign soak through the real shell (hidden, [.soak]; see the file head).
 target_sources(cwg2_tests PRIVATE tests/campaign_soak_test.cpp)
 # The HD replacement videos: the reader against a committed fixture, and the 141 videos against their SMKs.

@@ -1,0 +1,12 @@
+Filters: [map-reports]
+RNG seed: 1259072777
+All tests passed (100 assertions in 5 test cases)
+labels killed
+tick killed
+front killed
+visibility killed
+terrain-selection killed
+clip-bottom killed
+morale killed
+vp-pair killed
+fp-scale killed

@@ -1,4 +1,5 @@
 #include "battle/map_renderer.h"
+#include "battle/map_report_paint.h"
 
 #include <algorithm>
 #include <array>
@@ -10,6 +11,7 @@
 #include "render/blit.h"
 #include "render/palette.h"
 #include "rules/battle_state.h"
+#include "rules/movement.h"
 #include "rules/combat_basics.h"  // effectiveStrength
 
 namespace cwg2 {
@@ -399,7 +401,8 @@ void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const B
                               const std::unordered_map<int, int>* reachableHexes,
                               const std::unordered_set<int>* attackableHexes, bool showVpFlags,
                               const MoveAnimSprite* animSprite,
-                              const std::unordered_set<int>* indirectBlindHexes) const {
+                              const std::unordered_set<int>* indirectBlindHexes,
+                              const MapReportPaint* reports) const {
     const ScenarioMap& map = model.set.map;
     const int mapCols = map.info.xsize;
     const int mapRows = map.info.ysize;
@@ -416,6 +419,8 @@ void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const B
     const std::unordered_map<int, int> classThresholds =
         classStrengthThreshold(model.set.roster.units, model.set.roster, *unitTypes_, unitClassCol_);
 
+    const bool values = reports && reports->reports.active(MapReport::VictoryPoints);
+
     // Same column-major sweep as renderTerrain (render_ComposeMapWindow's
     // second, unit-drawing pass walks the identical col-outer/row-inner
     // loop as its first, terrain pass — 0045d100 lines 85-123).
@@ -425,6 +430,19 @@ void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const B
             if (row < 0 || row >= mapRows) continue;
             const ScreenXY pos = hexToScreen(cam, col, row);
             const int hexId = col * 100 + row;
+
+            // 0045ae60 draws F11 backgrounds independently of Display's VP toggle.
+            if (values) {
+                const auto vp = model.state.vpPairAt(map, hexId);
+                for (int side : {0, 1}) {
+                    if (vp[side] == 0) continue;
+                    if (auto cell = mapBits_->vpValueSide(side)) blit(fb, *cell, pos.x, pos.y);
+                }
+                const MapHex* hex = hexAt(map, hexId);
+                if ((vp[0] || vp[1]) && hex && !isSupplyHex(*hex, 0) && !isSupplyHex(*hex, 1))
+                    if (auto cell = mapBits_->vpValueOwner(model.state.ownerAt(hexId)))
+                        blit(fb, *cell, pos.x, pos.y);
+            }
 
             // Movement-range shading (Stage 6 Task 8, gameplay.md §1):
             // drawn BEFORE the VP flag/unit layers below (matching
@@ -483,9 +501,8 @@ void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const B
             // 0045c1e0) is Stage 6 Task 12's. vpFlag has no production sheet,
             // and neither the unowned sprite (005a8bb0) nor the supply icon has
             // art here: those draw nothing. re/export/stage29-evidence/pins-77.md R1.
-            if (showVpFlags) {
-                const size_t idx = size_t(col) * size_t(mapRows) + size_t(row);
-                const MapHex* hex = idx < map.hexes.size() ? &map.hexes[idx] : nullptr;
+            if (showVpFlags && !values) {
+                const MapHex* hex = hexAt(map, hexId);
                 const bool supply = hex && (isSupplyHex(*hex, 0) || isSupplyHex(*hex, 1));
                 // The cell's live list8 (melee and drift change it; a melee-created hex gains its flag).
                 const std::array<int, 2> vp = model.state.vpPairAt(hex, hexId);
@@ -525,6 +542,8 @@ void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const B
             // no stack pip), the brisk single-figure step the original shows.
             if (animSprite && animSprite->visible && hexId == animSprite->hexId)
                 drawOccupant(fb, model, animSprite->unitIdx, 1, 0, pos, classThresholds);
+
+            if (reports) reports->draw(fb, model, hexId, pos, cam.contentTopY());
         }
     }
 }

@@ -122,7 +122,8 @@ TEST_CASE("#76 Yes exits the unit: VP added, off the board, no undo, the next un
 
     // The next half-start auto-select (00449cb0's walk) skips it, though the reset refills its MP.
     BattleScreenTestApi::modelForTest(s).state.units[0].mp = 5;
-    CHECK(BattleScreenTestApi::findFirstPlayerUnit(s, 0) == 2);  // roster index 2, the unit at 808
+    BattleScreenTestApi::rebuildUnitCycle(s);
+    CHECK(BattleScreenTestApi::unitCycleForTest(s).front() == 2);  // the unit at 808
 
     // The minimap draws no dot where it left (BattleHud: removedFromRoster units are skipped).
     IndexedFramebuffer fb;
