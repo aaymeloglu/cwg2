@@ -152,8 +152,11 @@ const std::vector<int>& BattleState::unitsAt(int hexId) const {
 }
 
 std::array<int, 2> BattleState::vpPairAt(const ScenarioMap& map, int hexId) const {
+    return vpPairAt(hexAt(map, hexId), hexId);
+}
+
+std::array<int, 2> BattleState::vpPairAt(const MapHex* hex, int hexId) const {
     if (const auto it = vpPairs.find(hexId); it != vpPairs.end()) return it->second;
-    const MapHex* hex = hexAt(map, hexId);
     return hex ? std::array<int, 2>{vpValueOf(*hex, 0), vpValueOf(*hex, 1)} : std::array<int, 2>{};
 }
 

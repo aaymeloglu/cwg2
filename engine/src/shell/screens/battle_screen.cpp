@@ -16,6 +16,7 @@
 #include "rules/battle_state.h"
 #include "rules/campaign_run.h"
 #include "rules/campaign_writeback.h"
+#include "rules/spotting.h"
 #include "rules/vp_accrual.h"
 #include "shell/campaign_flow.h"
 #include "shell/combat_log.h"
@@ -90,6 +91,7 @@ BattleScreen::BattleScreen(BattleModel model, uint32_t rngSeed, uint32_t aiRngSe
       aiChanceRng_(aiRngSeed),
       input_(model_, undo_, hud_, unitTypes_, tileInfo_, terrFx_, transFx_, weapons_, soundFx_, camera_, moveAnim_,
              rng_, unitCycle_) {
+    if (model_.state.aiControlled[0] && model_.state.aiControlled[1]) model_.state.spectatorSide = model_.playerSide;
     if (restore) {
         if (!rng_.deserializeState(restore->rngState) ||
             !aiChanceRng_.deserializeState(restore->aiRngState))
@@ -173,7 +175,7 @@ void BattleScreen::centerCameraOnFirstPlayerUnit() {
     // candidate there is on the map), but this degrades to "don't recenter"
     // rather than reading a stale/garbage hex if it ever happens.
     const std::optional<int> stateIdx = model_.state.stateIndexForRoster(*rosterIdx);
-    if (!stateIdx) return;
+    if (!stateIdx || !model_.state.unitVisible(*stateIdx)) return;
     const BattleUnit& u = model_.state.units[size_t(*stateIdx)];
     // FUN_004b7660 (battlefield.md "CAMERA CENTRING -- PARTIAL", Task 13
     // pin): scrollTo(col - halfSpanX/2, row - halfSpanY/2). halfSpanX/Y are
@@ -1043,7 +1045,7 @@ std::string BattleScreen::buildArrivalMessage(const std::vector<ArrivalInfo>& ar
     const int descCol = findColumn(unitTypes_, "Description");
     std::string msg;
     for (const ArrivalInfo& a : arrivals) {
-        if (a.stateIndex < 0 || size_t(a.stateIndex) >= model_.state.units.size()) continue;
+        if (!model_.state.unitVisible(a.stateIndex)) continue;
         const BattleUnit& bu = model_.state.units[size_t(a.stateIndex)];
         const UnitRecord* rec = unitRecordOf(bu, model_.set.roster);
         if (!rec) continue;
@@ -1363,7 +1365,7 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
     // then-modal ordering, av.md's video-mode contract).
     // 00498be0's retreat moves and 00497760's flights run inside the wrappers, before 0048e740/the wrapper
     // tail plays the queued clips. A retreat move is 0045c1e0 with fleeing_unit 1 (44d785): the Rout voice
-    // (45c3e0..45c3f3) when the unit is visible (004b79b0: every unit, in the port's no-fog model) and its
+    // (45c3e0..45c3f3) when the unit is visible (004b79b0) and its
     // path has more than one entry (45c37f: a move to another hex). 0044d710 has no centre before the walk.
     // Port bound: across several defender slots the moves come before the flights, not interleaved per slot.
     double holdSeconds = 0;
@@ -1621,7 +1623,7 @@ double BattleScreen::presentRoutFlights(const std::vector<RoutFlight>& flights) 
     for (const RoutFlight& f : flights) {
         // The early delete and the no-path removal have no camera or voice of their own (pins-rout-body.md
         // §5); only the flight does.
-        if (f.exit != RoutExit::kFled || f.unitIdx < 0 || size_t(f.unitIdx) >= model_.state.units.size()) continue;
+        if (f.exit != RoutExit::kFled || !model_.state.unitVisible(f.unitIdx)) continue;
         // 004b7660(-1, unit) centres on the unit's hex before the walk (pins-rout-body.md §4 step 4).
         centerCameraOnHex(f.fromHexId);
         // 497d45..497d68: the executor runs only for a stop hex that is neither 99999 nor the unit's own.
@@ -1633,12 +1635,13 @@ double BattleScreen::presentRoutFlights(const std::vector<RoutFlight>& flights) 
 
 double BattleScreen::presentFleeWalk(int unitIdx, const std::vector<int>& hexes) {
     // 0045c1e0 45c3e0..45c3f3: action 2 (Rout) for fleeing_unit = 1, before the step loop, when the unit is
-    // visible (004b79b0; every unit is, in the port's no-fog model). It loops until 45cb64 ends it with the
+    // visible (004b79b0). It loops until 45cb64 ends it with the
     // walk, which the port bounds at the stepped hexes (startWalkVoice).
     // Port bound: every snapped walk of one batch starts in the same frame, and playLooped's stop-first
     // (004af510 → 004af5f0) ends an earlier walk's voice of the same file. The original's walks are
     // sequential, each ended at 45cb64 before the next starts. So a routed defender's retreat voice is cut
     // by its own flight's, and in a sweep only the last same-file flight's bound is heard (#296).
+    if (!model_.state.unitVisible(unitIdx)) return 0;
     input_.startWalkVoice(unitIdx, SoundFxAction::kRout, hexes.size());
     // Each step that leaves the viewport re-centres on its hex before the unit steps in (45c68b / 45c829:
     // 00451d30 and the 004b79b0 fog test; no fleeing or retreat-mode gate, #260). The port snaps the walk
@@ -2237,6 +2240,12 @@ void BattleScreen::enter(AppContext& ctx) {
         // tests, the SAME convention ctx.prefs->videoClips below follows).
         input_.setPaths(&ctx.paths);
         input_.setPrefs(ctx.prefs);
+        // The restore bundle includes the saved per-unit discoveries, even those outside current range.
+        if (!pendingRestorePlans_ && ctx.prefs) {
+            model_.state.fogOfWar = !ctx.prefs->fullVisibility;
+            model_.state.lineOfSight = model_.state.fogOfWar && ctx.prefs->lineOfSight;
+            refreshSpotting(model_.state, input_.ruleTables());
+        }
         // Stage 7 Task 9: the combat-clip table (gamedata/videotable.h),
         // loaded the same way/place as soundFx_ just above.
         videoTable_ = loadVideoTable(ctx.paths.spreadDir() / "VIDEO.TXT");
@@ -2761,7 +2770,8 @@ void BattleScreen::update(AppContext& ctx, double dtSeconds) {
         moveAnim_->elapsed += dtSeconds;
         while (moveAnim_->elapsed >= kMoveStepSeconds && moveAnim_->step < moveAnim_->path.size()) {
             moveAnim_->elapsed -= kMoveStepSeconds;
-            recenterCameraIfHexOutsideViewport(moveAnim_->path[moveAnim_->step]);
+            const int hex = moveAnim_->path[moveAnim_->step];
+            if (input_.visibleOnWalk(moveAnim_->unitIdx, hex)) recenterCameraIfHexOutsideViewport(hex);
             ++moveAnim_->step;
         }
         if (moveAnim_->step >= moveAnim_->path.size()) endMoveAnimation();
@@ -2868,11 +2878,14 @@ void BattleScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
         if (moveAnim_) {
             const MoveAnimation& ma = *moveAnim_;
             const int hex = (ma.step == 0) ? ma.originHex : ma.path[ma.step - 1];
-            animSprite = MoveAnimSprite{ma.unitIdx, hex};
+            animSprite = MoveAnimSprite{ma.unitIdx, hex, input_.visibleOnWalk(ma.unitIdx, hex)};
         }
         // Stage 14 T4 (P-13): input_.indirectBlindPtr() is the mark-2 subset.
-        renderer_->renderUnits(fb, *camera_, model_, input_.moveRangePtr(), input_.attackRangePtr(),
-                               showVpLocations_, animSprite ? &*animSprite : nullptr, input_.indirectBlindPtr());
+        // AI orders still need the planner's range caches. Their shading would give away a hidden unit.
+        const bool showRanges = !model_.selectedUnit || model_.state.unitVisible(*model_.selectedUnit);
+        renderer_->renderUnits(fb, *camera_, model_, showRanges ? input_.moveRangePtr() : nullptr,
+                               showRanges ? input_.attackRangePtr() : nullptr, showVpLocations_,
+                               animSprite ? &*animSprite : nullptr, showRanges ? input_.indirectBlindPtr() : nullptr);
     }
 
     // Task 11: the real HUD -- needs a live camera for the minimap's

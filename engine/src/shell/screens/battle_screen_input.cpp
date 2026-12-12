@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "rules/battle_state.h"
+#include "rules/spotting.h"
 #include "rules/los.h"  // attackRangeMark -- the mark-2 (indirect no-LOS) overlay set
 #include "shell/combat_log.h"
 #include "shell/sfx_player.h"
@@ -68,7 +69,7 @@ void BattleScreenInput::handleMapRightClick(int x, int y) {
     if (!hex || hex->col < 0 || hex->row < 0) return;
 
     const std::vector<int>& occupants = model_.state.unitsAt(hex->col * 100 + hex->row);
-    if (occupants.empty()) return;  // battlefield.md: empty hex does NOT clear selection
+    if (occupants.empty() || !model_.state.unitVisible(occupants.front())) return;  // 00417010
 
     // Repeat right-click on a stack cycles to the occupant AFTER the current
     // selection (wrapping); any other click (nothing selected yet, or the
@@ -80,6 +81,7 @@ void BattleScreenInput::handleMapRightClick(int x, int y) {
         if (it != occupants.end())
             nextIdx = (static_cast<size_t>(it - occupants.begin()) + 1) % occupants.size();
     }
+    if (!model_.state.unitVisible(occupants[nextIdx])) return;
     model_.selectedUnit = occupants[nextIdx];
     noteSelection(model_.state.units[size_t(*model_.selectedUnit)].side, *model_.selectedUnit);
     recomputeMoveRange();  // Stage 6 Task 8: new selection -> new shading
@@ -103,7 +105,8 @@ void BattleScreenInput::recomputeMoveRange() {
         std::unordered_set<int> atk;
         std::unordered_set<int> blind;
         for (const BattleUnit& u : model_.state.units) {
-            if (u.side == model_.state.currentSide || u.men <= 0 || atk.count(u.hexId)) continue;
+            if (u.side == model_.state.currentSide || u.men <= 0 || atk.count(u.hexId) ||
+                !model_.state.unitVisible(u)) continue;
             if (!planAttack(model_.state, selIdx, u.hexId, unitTypes_, weapons_, model_.set.map,
                             tileInfo_, terrFx_, transFx_, eligibility).result.ok)
                 continue;
@@ -144,9 +147,7 @@ OrderResult BattleScreenInput::issueMoveOrder(int toHexId, bool silentRejection)
     // destination (Task 10's own left-click path, orders.md/this task's own
     // brief: "enemy-occupied hexes NOT enterable as moves") -- left
     // completely inert here rather than attempted and rejected.
-    const std::vector<int>& occupants = model_.state.unitsAt(toHexId);
-    if (!occupants.empty() && model_.state.units[size_t(occupants[0])].side != model_.state.currentSide)
-        return {false, ""};
+    if (enemyOccupied(model_.state, sel.side, toHexId)) return {false, ""};
 
     // Captured BEFORE executeMove (which itself calls computeMovePath again
     // internally) so the animation has the exact path actually walked even
@@ -154,7 +155,7 @@ OrderResult BattleScreenInput::issueMoveOrder(int toHexId, bool silentRejection)
     // §1's "NO preview... commits immediately", the animation is a purely
     // cosmetic replay of an already-committed order, not a deferred/queued
     // one.
-    const std::vector<int> path = computeMovePath(model_.state, unitIdx, unitTypes_, model_.set.map,
+    std::vector<int> path = computeMovePath(model_.state, unitIdx, unitTypes_, model_.set.map,
                                                   tileInfo_, terrFx_, transFx_, toHexId);
     // Captured BEFORE executeMove moves the unit -- the animation's start hex
     // (path excludes the origin; the sprite sits here for the first dwell).
@@ -194,6 +195,8 @@ OrderResult BattleScreenInput::issueMoveOrder(int toHexId, bool silentRejection)
         return result;
     }
 
+    // 0045cdd0 can interrupt a move on first contact. Animate and check only the walked prefix.
+    if (sel.hexId != toHexId) path.erase(std::find(path.begin(), path.end(), sel.hexId) + 1, path.end());
     // 0045c1e0's board-exit offer (45c960..45cb26), human seats only (rules/board_exit.h).
     if (!model_.state.aiControlled[size_t(model_.state.currentSide)]) {
         if (const std::optional<int> value = boardExitOffer(model_.state, unitIdx, path, ruleTables()))
@@ -223,6 +226,12 @@ std::optional<BoardExitResult> BattleScreenInput::resolvePendingBoardExit(bool y
     return result;  // the caller clears the selection, then recomputes the move range
 }
 
+bool BattleScreenInput::visibleOnWalk(int unitIdx, int hexId) const {
+    const BattleState& state = model_.state;
+    const int side = state.units[size_t(unitIdx)].side;
+    return !state.fogOfWar || side == state.viewerSide() || spottedAt(state, side, hexId, ruleTables());
+}
+
 void BattleScreenInput::finishMove(int unitIdx, const std::vector<int>& path, int originHex,
                                    int outcomeCodeBefore) {
     const BattleUnit& sel = model_.state.units[size_t(unitIdx)];
@@ -240,9 +249,12 @@ void BattleScreenInput::finishMove(int unitIdx, const std::vector<int>& path, in
     // the walk, and its voice, end first (45cb64 runs before the 'A').
     // A walk still in flight (an approach move whose attack did not wait for it) ends here first.
     if (moveAnim_) stopWalkVoice(moveAnim_->voice);
-    if (!path.empty())
+    if (!path.empty()) {
+        const bool audible = visibleOnWalk(unitIdx, originHex);
         moveAnim_ = MoveAnimation{path, 0, 0.0, unitIdx, originHex,
-                                  startWalkVoice(unitIdx, SoundFxAction::kMovement, path.size())};
+                                  audible ? startWalkVoice(unitIdx, SoundFxAction::kMovement, path.size())
+                                          : std::nullopt};
+    }
     // Stage 8 W1-C: logged AFTER the move fully resolves (sel.hexId/mp/
     // outcomeCode above already read the post-move values, sel being a live
     // reference into model_.state.units) -- only executed orders reach here,
@@ -308,7 +320,7 @@ OrderResult BattleScreenInput::issueFormationToggle() {
     // input_ApplyFormationCommand (0044cee0, av.md): Action 1=FormationChange.
     // Read AFTER applyFormationToggle -- the voice matches the unit's NEW
     // (post-toggle) formation, the state a live player just switched into.
-    playUnitVoice(unitIdx, SoundFxAction::kFormationChange);
+    if (model_.state.unitVisible(unitIdx)) playUnitVoice(unitIdx, SoundFxAction::kFormationChange);
     closeOrder(unitIdx);  // 0044cee0's tail; the attack-time reform (prepareAttackFormation) has none
     return result;
 }
@@ -348,7 +360,7 @@ OrderResult BattleScreenInput::issueDigIn(SupplyTier tier) {
     resetCharge(model_.state.currentSide);  // 0044cda0:25 -> input_SelectUnitAndSync -> 0042af20
     recomputeMoveRange();  // MP just zeroed -> everything shades
     // input_ApplyDigInCommand (0044cda0, av.md): Action 5=Digin.
-    playUnitVoice(unitIdx, SoundFxAction::kDigin);
+    if (model_.state.unitVisible(unitIdx)) playUnitVoice(unitIdx, SoundFxAction::kDigin);
     closeOrder(unitIdx);  // 0044cda0's tail
     return result;
 }
@@ -385,7 +397,7 @@ std::optional<int> BattleScreenInput::resolvePanelUnit(int side) const {
     // reads this same field (a stale/out-of-range index degrades to
     // "nothing shown" there, "no gesture" here -- never a crash).
     const std::optional<int> shown = hud_.lastSelected(side);
-    if (!shown || *shown < 0 || size_t(*shown) >= model_.state.units.size()) return std::nullopt;
+    if (!shown || !model_.state.unitVisible(*shown)) return std::nullopt;
     return shown;
 }
 
@@ -455,7 +467,7 @@ std::optional<AttackResult> BattleScreenInput::handleMapLeftClick(int x, int y) 
     //  - empty hex -> MOVE (issueMoveOrder); for an indirect weapon, the
     //    attack path when no move was issued (Stage 14 #10, P-2).
     const std::vector<int>& occupants = model_.state.unitsAt(hexId);
-    if (!occupants.empty()) {
+    if (!occupants.empty() && model_.state.unitVisible(occupants.front())) {
         if (model_.state.units[size_t(occupants[0])].side != model_.state.currentSide)
             return issueAttackOrder(hexId);
         // input_HandleMapClick (004161e0:41695a-4169b9): a click on the hex of
@@ -514,7 +526,7 @@ std::string BattleScreenInput::mapHint(int x, int y) const {
     if (!hex || hex->col < 0 || hex->row < 0) return "";
 
     const std::vector<int>& occupants = model_.state.unitsAt(hex->col * 100 + hex->row);
-    if (occupants.empty()) {
+    if (occupants.empty() || !model_.state.unitVisible(occupants.front())) {
         // battlefield.md only captured "LC - Move..." with a FRIENDLY unit
         // currently selected; open ground with nothing (or an enemy)
         // selected has no captured string, so it stays blank. "Friendly"

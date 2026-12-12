@@ -1,5 +1,7 @@
 #include "shell/screens/battle_screen_input.h"
 
+#include <algorithm>
+
 #include "rules/ai_planner.h"  // aiShouldCharge -- Stage 11 Task 6's own AI charge decision
 #include "rules/presentation.h"  // attackRefusalFeedback -- presentRefusalCue
 #include "shell/combat_log.h"
@@ -256,7 +258,9 @@ AttackResult BattleScreenInput::issueIndirectFireOrder(int unitIdx, int toHexId)
     if (!legal.ok) return rejectAttackPlan(legal);
     // 00490430:75-91: an empty aimed hex asks first (string 407); the AI's
     // 00477660 case 0x77 answers Yes with no draw.
-    if (model_.state.unitsAt(toHexId).empty() && !model_.state.aiControlled[size_t(sel.side)]) {
+    const auto& target = model_.state.unitsAt(toHexId);
+    if ((target.empty() || !model_.state.units[size_t(target.front())].spotted) &&
+        !model_.state.aiControlled[size_t(sel.side)]) {
         pendingIndirectFire_ = PendingIndirectFire{unitIdx, toHexId, sel, model_.state.currentSide};
         return {};  // synthetic placeholder -- caller checks pendingIndirectFire() first
     }
@@ -447,6 +451,16 @@ AttackResult BattleScreenInput::executeAttackPlan(const AttackPlan& plan, StackT
         const auto moved = executeMovePath(model_.state, plan.attackerIdx, plan.movement.path,
                                            ruleTables(), &undo_, statRollInputsForRules());
         if (!moved.ok) return rejectAttackPlan(moved);
+        const int reached = model_.state.units[size_t(plan.attackerIdx)].hexId;
+        if (reached != plan.movement.destinationHexId) {
+            // A discovery interrupted the approach. Do not fire from a stale attack hex.
+            const auto& path = plan.movement.path;
+            const auto at = std::find(path.begin(), path.end(), reached);
+            finishMove(plan.attackerIdx, std::vector<int>(path.begin(), at + 1),
+                       plan.movement.originHexId, outcomeBefore);
+            closeOrder(plan.attackerIdx);
+            return {};
+        }
         finishMove(plan.attackerIdx, plan.movement.path, plan.movement.originHexId, outcomeBefore);
         if (afterApproachMoveForTest_) afterApproachMoveForTest_(model_.state);
     }

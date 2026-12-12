@@ -440,8 +440,8 @@ public:
     // alike: rules::applyRest (004bb760; CLEARS undo_ on success), then the order's tail (closeOrder, 44ccc4:
     // every seat). The voice (audio_PlayUnitSfx(unit, 6), 44cc41..44cc51) and the select-and-sync that
     // resets Charge (004175e0 at 44ccaf, then the 300 ms wait 00485680) each test ai_IsAutoPlayEnabled() == 0
-    // (004c0a10), so a computer half's Rest has neither (#307). Their other conjuncts hold for both callers:
-    // 004b79b0 (visible; every unit, in the port's no-fog model) and the command's third word == 0
+    // (004c0a10), so a computer half's Rest has neither (#307). The human button also satisfies
+    // 004b79b0 (own-side unit, always visible) and the command's third word == 0
     // (0044c330's flag: 0 from the button, 004bb17e, and the AI, 47712e/4771ad; only the idle-unit sweep's
     // 4c024c passes 1, and the port's sweepIdleUnitsForAutoRest has no voice). A refusal is returned
     // silently; the button shows its hint (BattleScreen::applyResupplyOrder).
@@ -584,6 +584,7 @@ public:
     int difficultyForRulesForTest() const { return difficultyForRules(); }
     int dayPhaseBonusForRulesForTest() const { return dayPhaseBonusForRules(); }
 
+    bool visibleOnWalk(int unitIdx, int hexId) const;
     // The rule tables every rules-layer call here takes (ledger S28-1).
     RuleTables ruleTables() const { return {unitTypes_, weapons_, model_.set.map, tileInfo_, terrFx_, transFx_}; }
     // The same over the live map, for resolveAttack's Abatis strip (#61).

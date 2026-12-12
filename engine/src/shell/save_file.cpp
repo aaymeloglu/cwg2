@@ -237,6 +237,7 @@ void writeUnit(std::ostringstream& out, const std::string& header, const BattleU
         << "men=" << u.men << "\n"
         << "dugin=" << boolStr(u.dugIn) << "\n"
         << "fired=" << boolStr(u.fired) << "\n"
+        << "spotted=" << boolStr(u.spotted) << "\n"
         << "movedthishalf=" << boolStr(u.movedThisHalf) << "\n"
         << "weaponidx=" << u.weaponIdx << "\n"
         << "leaderidx=" << u.leaderIdx << "\n"
@@ -276,6 +277,7 @@ BattleUnit parseUnit(const IniDoc& sec) {
     u.men = readInt(sec, "men", u.men);
     u.dugIn = readBool(sec, "dugin", u.dugIn);
     u.fired = readBool(sec, "fired", u.fired);
+    u.spotted = readBool(sec, "spotted", true);
     u.movedThisHalf = readBool(sec, "movedthishalf", u.movedThisHalf);
     u.weaponIdx = readInt(sec, "weaponidx", u.weaponIdx);
     u.leaderIdx = readInt(sec, "leaderidx", u.leaderIdx);
@@ -678,6 +680,8 @@ std::string writeSaveText(const SaveGame& save) {
         << "humanside=" << save.playerSide << "\n"                      // [format doc sav.md:23]
         << "night=" << boolStr(save.night) << "\n"
         << "selectedunit=" << save.selectedUnit.value_or(-1) << "\n"
+        << "fogofwar=" << boolStr(save.state.fogOfWar) << "\n"
+        << "lineofsight=" << boolStr(save.state.lineOfSight) << "\n"
         << "aicontrolled=" << boolStr(save.state.aiControlled[0]) << "," << boolStr(save.state.aiControlled[1]) << "\n"
         << "men_killed=" << loss.killed[0] << "," << loss.killed[1] << "\n"                    // [format doc sav.md:23]
         << "men_wounded=" << loss.wounded[0] << "," << loss.wounded[1] << "\n"                 // [format doc sav.md:23]
@@ -772,6 +776,8 @@ std::optional<SaveGame> parseSaveText(const std::string& text, std::string* err)
         const int leaderCount = readCount(root, sessionSec, "leaders");
         const int orgCount = readCount(root, sessionSec, "orgs");
 
+        save.state.fogOfWar = readBool(sessionSec, "fogofwar", false);
+        save.state.lineOfSight = readBool(sessionSec, "lineofsight", false);
         save.state.turn = readInt(sessionSec, "currentturn", save.state.turn);
         save.state.currentSide = readInt(sessionSec, "currentplayer", save.state.currentSide);
         save.state.firstPlayer = readInt(sessionSec, "first_player", save.state.firstPlayer);
@@ -788,6 +794,7 @@ std::optional<SaveGame> parseSaveText(const std::string& text, std::string* err)
                 return fail("invalid AI seats");
             save.state.aiControlled[0] = ac.size() > 0 && ac[0] != 0;
             save.state.aiControlled[1] = ac.size() > 1 && ac[1] != 0;
+            if (save.state.aiControlled[0] && save.state.aiControlled[1]) save.state.spectatorSide = save.playerSide;
         }
 
         LossTotals& loss = save.state.losses;

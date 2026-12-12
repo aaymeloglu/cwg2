@@ -64,10 +64,9 @@ inline constexpr int kBlockedMoveCost = 99999;
 // Stage 13 T1 pin, orders.md: UNITTYPE.MP is the configured allotment;
 // unresolved, noninteger or nonpositive values never grant a both-ZOC step.
 std::optional<int> configuredUnitFullMp(const BattleUnit&, const SpreadTable&);
-// 0045d950, all-visible: the hex's first occupant belongs to the other side than `side`.
+// 0045d950: the first occupant is visible and belongs to the other side.
 bool enemyOccupied(const BattleState&, int side, int hexId);
 // 0045d7c0/0045d860: first-occupant ownership (enemyOccupied), then any qualifying projector.
-// All-visible model (004b79b0's no-fog result); invalid map neighbors skipped.
 bool isZocHex(const BattleState&, int side, int hexId,
               const SpreadTable&, const ScenarioMap&);
 // Precondition: 0 <= cost <= mp. Executor 0045c1e0 collapses remainder 1 to 0.

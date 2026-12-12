@@ -121,6 +121,7 @@ struct BattleUnit {
     // the accepted Charge (`AttackOptions::eligibility.charge == ChargeIntent::kAccepted`) path). NOT ported: the per-attack writer
     // 00467c80/00467a60 and the per-turn decay 00467bf0 (#42).
     int historyStat = 0;
+    bool spotted = true;  // +0xf4, seen by the opposing side (00434300).
 
     bool operator==(const BattleUnit&) const = default;
 };
@@ -253,6 +254,23 @@ struct BattleState {
     // Static seats: which side(s) the computer plays. The current half's entry is g_AiAutoPlay
     // (005f4e58, re-derived each half: ai.md "Seat encoding"); term5's 004756e0 reads it (fire_terms.h).
     std::array<bool, 2> aiControlled{false, false};
+    bool fogOfWar = false;    // 005f3dfb, inverse of Full Visibility
+    bool lineOfSight = false; // 005f3dfa, spotting only. Line of Fire is independent.
+
+    // g_CampaignSideFlag (004bf710, 4bf856..4bf864). Hotseat follows the current player.
+    // With two computer seats only, preserve the picked side from the shell's humanside=.
+    int spectatorSide = 0;
+    int viewerSide() const {
+        if (aiControlled[0] && aiControlled[1]) return spectatorSide;
+        if (aiControlled[0] != aiControlled[1]) return aiControlled[0] ? 1 : 0;
+        return currentSide;
+    }
+    // 004b79b0: the viewer sees their own troops regardless of +0xf4.
+    bool unitVisible(const BattleUnit& u) const { return !fogOfWar || u.spotted || u.side == viewerSide(); }
+    bool unitVisible(int idx) const {
+        return idx >= 0 && size_t(idx) < units.size() && unitVisible(units[size_t(idx)]);
+    }
+
     // The .SCF `level=` key ([0x4ec18c]); 0044acf0 reads it (commandingHqUnit). A load-time fact:
     // not saved, restoreBattle takes the scenario's.
     int scenarioLevel = 0;
@@ -315,6 +333,7 @@ struct BattleState {
     }
     // The live list8 pair of `hexId`: the battle's entry, else the map's field 8 ({0,0} off the map).
     std::array<int, 2> vpPairAt(const ScenarioMap& map, int hexId) const;
+    std::array<int, 2> vpPairAt(const MapHex* hex, int hexId) const;
     // vpPairAt(map, hexId)[side]; 0 for a side outside 0..1.
     int vpValueAt(const ScenarioMap& map, int hexId, int side) const;
     void setVpPair(int hexId, std::array<int, 2> pair) { vpPairs[hexId] = pair; }

@@ -315,10 +315,7 @@ void MapRenderer::renderTerrain(IndexedFramebuffer& fb, const Camera& cam, const
     // below is the same indexing corpus_gamedata_test.cpp's orientation check
     // uses.
     //
-    // NOT reproduced here: render_ComposeMapWindow's FUN_00451b50 per-hex
-    // visibility gate (fog-of-war/reveal state) — Stage 5 has no gameplay
-    // state yet (Stage 6), so every hex in the visible window renders
-    // unconditionally, matching the "any scenario loads and renders" goal.
+    // 00451b50 tests viewport membership. Limited visibility hides troops, not terrain.
     for (int col = range.colLo; col <= range.colHi; ++col) {
         if (col < 0 || col >= mapCols) continue;
         for (int row = range.rowLo; row <= range.rowHi; ++row) {
@@ -491,8 +488,8 @@ void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const B
                 const MapHex* hex = idx < map.hexes.size() ? &map.hexes[idx] : nullptr;
                 const bool supply = hex && (isSupplyHex(*hex, 0) || isSupplyHex(*hex, 1));
                 // The cell's live list8 (melee and drift change it; a melee-created hex gains its flag).
-                const std::array<int, 2> vp = model.state.vpPairAt(map, hexId);
-                const bool objective = hex && (vp[0] != 0 || vp[1] != 0);
+                const std::array<int, 2> vp = model.state.vpPairAt(hex, hexId);
+                const bool objective = vp[0] != 0 || vp[1] != 0;
                 if (!supply && objective)
                     if (const auto flag = chrome_->vpFlag(model.state.ownerAt(hexId))) blit(fb, *flag, pos.x, pos.y);
             }
@@ -517,6 +514,7 @@ void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const B
                 // it here so it doesn't ALSO paint at the destination it has
                 // already (state-wise) reached while the animation replays.
                 if (animSprite && unitIdx == animSprite->unitIdx) continue;
+                if (!model.state.unitVisible(unitIdx)) continue;
                 drawOccupant(fb, model, unitIdx, occCount, state, pos, classThresholds);
             }
 
@@ -525,7 +523,7 @@ void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const B
             // an occupied hex (movement.cpp's stacking gate blocks it), so a
             // transit hex is empty — draw the unit alone (occCount 1 / state 0,
             // no stack pip), the brisk single-figure step the original shows.
-            if (animSprite && hexId == animSprite->hexId)
+            if (animSprite && animSprite->visible && hexId == animSprite->hexId)
                 drawOccupant(fb, model, animSprite->unitIdx, 1, 0, pos, classThresholds);
         }
     }

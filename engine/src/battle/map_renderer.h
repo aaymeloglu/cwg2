@@ -88,6 +88,7 @@ private:
 struct MoveAnimSprite {
     int unitIdx;
     int hexId;
+    bool visible = true;
 };
 
 class MapRenderer {

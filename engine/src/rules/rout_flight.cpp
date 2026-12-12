@@ -203,13 +203,6 @@ constexpr int kDecisionFloodBudget = 1000;  // 0045d5d0(unit, 0, 1000, 0, 1) at 
 // [0x4ea540], the double 0x3fe5559b3d07c84b (497cb5): 0.6667, not 2/3.
 constexpr double kFlightMpFraction = 0.6667;
 
-// [0x4ed15c]: the human's side, or in hotseat the side whose half it is (pins-rout-body.md §5,
-// `4bf856..4bf864`). Port bound: with both seats the computer's (no human side), the current side.
-int noticeSide(const BattleState& state) {
-    if (state.aiControlled[0] != state.aiControlled[1]) return state.aiControlled[0] ? 1 : 0;
-    return state.currentSide;
-}
-
 // 0045d650's buffer for a path that exists: the unit's hex, then each hex stepped into.
 std::vector<int> fleeBuffer(const FleeReach& reach, int fromHexId, int toHexId) {
     std::vector<int> buffer{fromHexId};
@@ -225,13 +218,13 @@ RoutFlightResult executeRoutFlight(BattleState& state, int unitIdx, std::optiona
     RoutFlightResult out;
     BattleUnit& unit = state.units[size_t(unitIdx)];  // nothing below adds a unit
     const int side = unit.side;
-    out.record = {unitIdx, RoutExit::kFled, unit.hexId, kNoFleeTarget, unit.hexId};
+    out.record = {unitIdx, RoutExit::kFled, unit.hexId, kNoFleeTarget, unit.hexId, {}};
 
     // A -> B, the early delete (4977c9..497855): notice 255 (gated 4977c9..4977e4), the lift (497802),
     // +0xac 5 (49781b), 00494750(unit, 0, 0, 3, mode) (497829: Weapon Cost x trunc(men/8) on the men
     // intact, no supply), then 0046c670 (497832). No tally. 00449cb0 (UI selection) is the shell's.
     if (fleeTargetReached(unit, unit.hexId, t.map)) {
-        if (!attack || side == noticeSide(state)) out.notices.push_back({kRoutEarlyDeleteId, kNoticeTitleId, 3, side});
+        if (!attack || side == state.viewerSide()) out.notices.push_back({kRoutEarlyDeleteId, kNoticeTitleId, 3, side});
         out.record.exit = RoutExit::kEarlyDelete;
         out.menBeforeRemoval = unit.men;
         captureWeaponCost(state, unitIdx, unit.men, WeaponCapture::kEighthMen, t.weapons);
@@ -250,7 +243,7 @@ RoutFlightResult executeRoutFlight(BattleState& state, int unitIdx, std::optiona
     // The no-path removal (497b45..497c91), half start only (497b38): inside an attack a unit with no
     // path takes the flight. 004b7ec0 and the dead clip block are presentation.
     if (decision.pathTarget == kNoFleeTarget && !attack) {
-        if (side == noticeSide(state)) out.notices.push_back({kRoutNoPathId, kNoticeTitleId, 2, side});
+        if (side == state.viewerSide()) out.notices.push_back({kRoutNoPathId, kNoticeTitleId, 2, side});
         const int supply = unit.supply;  // 497bc3 / 497bc5
         unit.supply = 0;
         // Men Deserted (497c03, 0x7d0f90): g_AttackInProgress is clear here (497b38), so 497bcd always

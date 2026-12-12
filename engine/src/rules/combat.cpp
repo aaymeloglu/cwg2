@@ -1548,7 +1548,7 @@ struct BrokenSides {
 // The ranged and short exchange of resolveAttack (kShortNoReturn = 0048dee0, kRangedMutual = 0048e740),
 // between its shared prologue and epilogue; the melee exchange is resolveMeleeAttack.
 BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts, int attackerIdx, int attackerHexAtStart,
-                                const std::vector<int>& defenders, double forwardIndirectMultiplier, AttackResult& result,
+                                const std::vector<int>& defenders, bool indirectLos, AttackResult& result,
                                 std::vector<std::pair<int, int>>& defenderCasualtiesByIdx) {
     BattleState& state = in.state;
     const RuleTables t = in.tables;
@@ -1572,6 +1572,10 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
     for (int defenderIdx : defenders) {
         if (state.units[size_t(defenderIdx)].men <= 0) continue;
         // A Range >= 1 attacker: the old gate's Range-0 term made the flag 0 (0048dee0 / 0048e740 pass 0).
+        // 0048e740 (48eb98..48ebed) uses this defender slot's mark, after any scatter.
+        const double forwardIndirectMultiplier =
+            opts.indirect ? indirectFireMultiplier(opts.indirect->hit, state.units[size_t(defenderIdx)].spotted,
+                                                    indirectLos) : 1.0;
         const FirePowerContext fire{.formula = FirePowerFormula::kForward,
                                     .scaleDownFlag = false,
                                     .twoDefenderStack = twoDefenderStack,
@@ -1956,14 +1960,8 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
                            tailDefenders};
         resolveMeleeAttack(melee);
     } else {
-        // 0048e740:136-155 (P-11): the FORWARD shot's indirect multiplier, LOS read as
-        // 00433350(g_ComboAttackerUnit, g_ComboDefenderHex = the final hex); spotted is
-        // fixed true under Full Visibility. 1.0 for every non-indirect attack.
-        const double forwardIndirectMultiplier =
-            shot ? indirectFireMultiplier(shot->hit, /*spotted=*/true,
-                                          losUnitToHex(state, attackerIdx, resolveHexId, map, transFx))
-                 : 1.0;
-        broken = resolveFireExchange(in, opts, attackerIdx, attackerHexAtStart, defenders, forwardIndirectMultiplier,
+        const bool indirectLos = shot && losUnitToHex(state, attackerIdx, resolveHexId, map, transFx);
+        broken = resolveFireExchange(in, opts, attackerIdx, attackerHexAtStart, defenders, indirectLos,
                                      result, defenderCasualtiesByIdx);
     }
 

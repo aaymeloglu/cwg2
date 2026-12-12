@@ -241,7 +241,7 @@ public:
     // priority scan lands on. No-op (false) on an empty hex.
     bool devSelectHex(int hexId) {
         const std::vector<int>& occ = model_.state.unitsAt(hexId);
-        if (occ.empty()) return false;
+        if (occ.empty() || !model_.state.unitVisible(occ.front())) return false;
         model_.selectedUnit = occ[0];
         input_.noteSelection(model_.state.units[size_t(occ[0])].side, occ[0]);
         input_.recomputeMoveRange();
@@ -474,7 +474,7 @@ private:
     // 0045a550), except in hotseat, where 004bf710 sets it to the current player at every half start
     // (4bf856..4bf864), the load's first one included. The Armory, the day music and the two menu
     // gates below key on it (pins-s48-shell.md §1).
-    int campaignSideFlag() const { return hotseat() ? model_.state.currentSide : model_.playerSide; }
+    int campaignSideFlag() const { return model_.state.viewerSide(); }
     // g_CampaignSideFlag when the result screen (0042d020, 004306e0, 00430fc0) reads it. Every end runs
     // 004c0800 from 004bf710 with the second-half player current and the flag written: 004c0750 (4bf80f)
     // only in the 0x3a1 arm, before the flip; 4bf88a only after the 0x3a0 arm's flip (4bf7f0/4bf7f7) and the
