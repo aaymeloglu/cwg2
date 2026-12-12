@@ -41,6 +41,7 @@ Rect CommandTentScreen::hotspotRect(TentHotspot h) {
         case TentHotspot::kObjectives: return kObjectivesRect;
         case TentHotspot::kCasualty: return kCasualtyRect;
         case TentHotspot::kArmory: return kArmoryRect;
+        case TentHotspot::kReinforcements:  // irregular, paintedHit
         case TentHotspot::kNone: break;
     }
     return {};
@@ -52,6 +53,7 @@ const char* CommandTentScreen::hotspotCaption(TentHotspot h) {
         case TentHotspot::kObjectives: return "objectives report";
         case TentHotspot::kCasualty: return "casualty report";
         case TentHotspot::kArmory: return "weapons report";
+        case TentHotspot::kReinforcements: return "Reinforcement Report";  // string 149
         case TentHotspot::kNone: break;
     }
     return nullptr;
@@ -87,6 +89,11 @@ void CommandTentScreen::enter(AppContext& ctx) {
         if (ctx.screens) ctx.screens->showNotice(ctx, e.what());
     }
 
+    try {
+        mask_ = loadLbm(ctx.paths.picsDir() / (side_ == 1 ? "U5COLOR.LBM" : "C5COLOR.LBM"));
+    } catch (const std::exception&) {
+        mask_ = {};
+    }
     if (const char* track = musicTrack(side_)) playMusic(ctx, track);
     if (ctx.cursor) ctx.cursor->setShape(0);  // hand cursor
 }
@@ -112,14 +119,25 @@ void CommandTentScreen::route(AppContext& ctx, TentHotspot h) {
         case TentHotspot::kArmory:
             if (onArmory_) onArmory_(ctx);
             break;
+        case TentHotspot::kReinforcements:
+            if (onReinforcements_) onReinforcements_(ctx);
+            break;
         case TentHotspot::kNone:
             break;
     }
 }
 
+TentHotspot CommandTentScreen::paintedHit(int x, int y) const {
+    // 004fe490, 00448e40. The existing rectangles remain the fallback
+    // for the other four actions and for installations without a mask.
+    if (x >= 0 && y >= 0 && x < mask_.width && y < mask_.height &&
+        mask_.pixels[size_t(y * mask_.width + x)] == 3) return TentHotspot::kReinforcements;
+    return hitTest(x, y);
+}
+
 void CommandTentScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
     if (e.type == UiEvent::MouseMove) {
-        hovered_ = hitTest(e.x, e.y);
+        hovered_ = paintedHit(e.x, e.y);
         return;
     }
     if (e.type == UiEvent::KeyDown && e.keycode == UiKey::Escape) {
@@ -128,7 +146,7 @@ void CommandTentScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
     }
     // The hotspots are ui.c widgets (004caeb0 calls 00447d60 first, then acts on their 0x508 commands),
     // which take the left button only: a right press does nothing (#290).
-    if (e.type == UiEvent::MouseDown && !e.rightButton) route(ctx, hitTest(e.x, e.y));
+    if (e.type == UiEvent::MouseDown && !e.rightButton) route(ctx, paintedHit(e.x, e.y));
 }
 
 void CommandTentScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {

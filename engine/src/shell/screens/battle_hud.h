@@ -447,6 +447,10 @@ public:
     bool overviewVisible() const { return overviewVisible_; }
     Rect minimapRect() const { return overviewVisible_ ? minimapRect_ : Rect{}; }
     Rect minimapContentRect() const;
+    // 00431da0. The report supplies the turn for the 0x509 arrival pass,
+    // using the same terrain and Display highlights as the battle map.
+    void drawOverviewContent(IndexedFramebuffer& fb, const BattleModel& model, Rect content,
+                             std::optional<int> arrivalTurn = {}) const;
     // The camera's visible-hex window, converted to minimap pixels and CLAMPED
     // fully inside minimapContentRect() -- battlefield.md's documented,
     // deliberate divergence from the original's own edge-scroll minimap bug

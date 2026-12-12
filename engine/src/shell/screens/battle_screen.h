@@ -528,7 +528,7 @@ private:
     // keeps an unloadable, unidentified save from ever reaching disk.
     std::optional<std::string> requireScenarioStem(AppContext& ctx) const;
     // The overlay route a callback requests (pendingOverlay_; see the overlay section below).
-    enum class OverlayTransition { kNone, kClose, kOpenTent, kOpenCasualty, kOpenObjectives, kOpenResult, kOpenArmory };
+    enum class OverlayTransition { kNone, kClose, kOpenTent, kOpenReinforcements, kOpenCasualty, kOpenObjectives, kOpenResult, kOpenArmory };
     // Stage 9 Task 4: Save As AND the unnamed-quick-save fallback both land
     // here -- builds the live SaveGame snapshot (buildSaveGame() +
     // scenarioStem), then opens LoadSaveShellScreen in Save mode as this
@@ -601,6 +601,7 @@ private:
     // bar opens these DIRECTLY and passes kClose so dismiss returns to the
     // BATTLE instead -- parameterized rather than duplicated so the two entry
     // routes share one opener body (Task 13 quality-review directive).
+    void openReinforcements(AppContext& ctx, OverlayTransition returnTo);
     void openCasualtyReport(AppContext& ctx, OverlayTransition returnTo = OverlayTransition::kOpenTent);
     void openObjectivesReport(AppContext& ctx,
                               OverlayTransition returnTo = OverlayTransition::kOpenTent);
@@ -1114,6 +1115,7 @@ private:
     // installs its own full-screen backdrop palette -- restores the battle's
     // colors without reloading its assets.
     std::unique_ptr<Screen> overlay_;
+    int reinforcementOffset_ = 0;  // 0058f084, retained across report opens
     OverlayTransition pendingOverlay_ = OverlayTransition::kNone;
     // Stage 39: the battle's grade once it has ended (openEndgameReport), read by the result screen
     // after the campaign save prompt; and whether the campaign record has been made (once per battle:
