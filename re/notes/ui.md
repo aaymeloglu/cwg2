@@ -70,6 +70,25 @@ campaign select `004d6cb0`, campaign choice `00459b30` and load/save `004d4580` 
 mode `[0x514ae0]` has no writer, and the LBMs are not on the disc. Table:
 `re/export/stage55-evidence/pins-s55-shell.md` §1, §2.
 
+### Command Tent and campaign choice cursors (#277)
+
+- `004caeb0` saves the previous mode, enters mode 7 (`4caf65..4caf77`)
+  and restores it on exit (`4cb118`). `4cafd6` and `4cb023` select the
+  current side's idle ID, Union 0x1d or Confederate 0x15. `4cb0d5` stores
+  it at `00583b40`, read by `44e714`. The five colour regions in
+  `004fe470..004fe4bf` match mask indices 1 through 5 via `00448e40`.
+  `004d8b10` records the active and idle IDs at +0x48/+0x4c. Entering a
+  region selects 0x1e or 0x16 (`448f9c..448fa5`), leaving restores the
+  idle ID (`448fd9..448fe2`). The port uses the mask for the cursor.
+  Captions and clicks still use approximate rectangles outside the
+  reinforcement region (#269), so their edges can differ from the cursor.
+- The result screen clears both ID and mode before opening 0x3e3
+  (`42d5f0..42d5f5`). Phase exit clears the cursor areas (`0043cf70`).
+  Both branches of 0x3e3 in `0043d060` add message areas only. Choice
+  setup (`00459b30` → `00459dc0` → `0045a250`) leaves mode zero, so
+  `0044e6c0` returns index 0, the hand. ID 0x25 in `004d3b60` is for
+  mode 1 of the unreachable 0x3e4 slideshow described above.
+
 ## Screen / dialog inventory (Stage 4 targets)
 
 ### Win32 dialogs — named control-owning functions

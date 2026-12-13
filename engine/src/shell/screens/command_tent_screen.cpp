@@ -95,7 +95,7 @@ void CommandTentScreen::enter(AppContext& ctx) {
         mask_ = {};
     }
     if (const char* track = musicTrack(side_)) playMusic(ctx, track);
-    if (ctx.cursor) ctx.cursor->setShape(0);  // hand cursor
+    updateCursor(ctx, false);
 }
 
 const char* CommandTentScreen::musicTrack(int side) {
@@ -127,17 +127,30 @@ void CommandTentScreen::route(AppContext& ctx, TentHotspot h) {
     }
 }
 
+void CommandTentScreen::updateCursor(AppContext& ctx, bool active) const {
+    if (!ctx.cursor) return;
+    // 004caeb0 passes the current side's hover/idle pair to all five widgets.
+    const int id = side_ == 1 ? (active ? 0x1e : 0x1d) : (active ? 0x16 : 0x15);
+    ctx.cursor->setShape(SpriteCursor::frameForCursorId(id));
+}
+
+int CommandTentScreen::maskIndex(int x, int y) const {
+    if (x < 0 || y < 0 || x >= mask_.width || y >= mask_.height) return 0;
+    return mask_.pixels[size_t(y * mask_.width + x)];
+}
+
 TentHotspot CommandTentScreen::paintedHit(int x, int y) const {
     // 004fe490, 00448e40. The existing rectangles remain the fallback
     // for the other four actions and for installations without a mask.
-    if (x >= 0 && y >= 0 && x < mask_.width && y < mask_.height &&
-        mask_.pixels[size_t(y * mask_.width + x)] == 3) return TentHotspot::kReinforcements;
+    if (maskIndex(x, y) == 3) return TentHotspot::kReinforcements;
     return hitTest(x, y);
 }
 
 void CommandTentScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
     if (e.type == UiEvent::MouseMove) {
         hovered_ = paintedHit(e.x, e.y);
+        const int index = maskIndex(e.x, e.y);
+        updateCursor(ctx, mask_.pixels.empty() ? hovered_ != TentHotspot::kNone : index >= 1 && index <= 5);
         return;
     }
     if (e.type == UiEvent::KeyDown && e.keycode == UiKey::Escape) {
