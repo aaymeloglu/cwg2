@@ -63,7 +63,7 @@ cannot settle, with what you tried.
 - `pins-interlude.md`: between the result screen and the Armory.
   - `004ab480`: the heal roll `004acc40`, plus `004acac0` and `004ac990`; the vacancy fill `004ad5b0` as called from
     here; the report files.
-  - The 0x3d8 screen: `state_BuildCasualtyReport` 00401000 and `state_WriteReportFile` 004013b0, with its art,
+  - The 0x3d8 screen: `ui_HospitalReportWndProc` 00401000 and `state_ReadHospitalReportFile` 004013b0, with its art,
     strings, layout and buttons.
   - `004aab80`, `004aae70`, `004ab0f0`, `004ab390`/`3e0`/`430`.
   - What `[0x4ec1d4]` is, and what "total turns < 30" reads.

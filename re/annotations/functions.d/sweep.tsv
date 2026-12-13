@@ -438,13 +438,6 @@ address	name	subsystem	confidence	evidence
 004a11e0		loader	tentative	boundary zone between loader_ReadTileInfo (004a10e0) and DRLINIT.C assert pin 004a1320; one-hop callee/caller of loader_ReadSpreadTables (004a0de0); inherited loader tentative
 004a1460		render	tentative	boundary zone between DRLINIT.C assert pin 004a1320 and MODEM01.C assert pin 004a1550; no deciding one-hop callgraph signal; bucketed with preceding anchor per clusters.md consecutive-module-span estimate; render tentative
 004a1470		net	tentative	boundary zone between DRLINIT.C assert pin 004a1320 and MODEM01.C assert pin 004a1550; one-hop callee/caller of net_AppendModemDebugLog (0047ec10); inherited net tentative
-004aab80		loader	tentative	database.c module span (between database.c assert pins 004aa7d0/004ab480); loader cluster tag, not individually characterized
-004aae70		loader	tentative	database.c module span (between database.c assert pins 004aa7d0/004ab480); loader cluster tag, not individually characterized
-004ab0f0		loader	tentative	database.c module span (between database.c assert pins 004aa7d0/004ab480); loader cluster tag, not individually characterized
-004ab390		loader	tentative	database.c module span (between database.c assert pins 004aa7d0/004ab480); loader cluster tag, not individually characterized
-004ab3e0		loader	tentative	database.c module span (between database.c assert pins 004aa7d0/004ab480); loader cluster tag, not individually characterized
-004ab430		loader	tentative	database.c module span (between database.c assert pins 004aa7d0/004ab480); loader cluster tag, not individually characterized
-004ab480		loader	probable	database.c module assert (__FILE__ string ref in decomp). The between-battles leader pass and hospital report writer, called after 004adf70 at 42d60c (0x3d7 advance) and 45a6f8 (battle choice): zeroes the leader/org delta tables, opens '%s%d.txt' (004eb26c) with mode `wt` (004ed24c) for sides 0 and 1 (4ab568..4ab59d), then runs heal rolls (004acc40), promotions (004ac990), returns to duty, temporary commands, deaths and retirements, and new hospitalisations, writing each side's report lines; state_WriteReportFile (004013b0) reads them back on the 0x3d8 screen (re/export/stage40-evidence/pins-interlude.md 2)
 004ac790		loader	tentative	database.c module span (between database.c assert pins 004ab480/004acd40); loader cluster tag, not individually characterized
 004ac990		loader	tentative	database.c module span (between database.c assert pins 004ab480/004acd40); loader cluster tag, not individually characterized
 004acac0		loader	tentative	database.c module span (between database.c assert pins 004ab480/004acd40); loader cluster tag, not individually characterized
@@ -467,7 +460,6 @@ address	name	subsystem	confidence	evidence
 004ade50		loader	tentative	database.c module span (between database.c assert pins 004add40/004ae0a0); loader cluster tag, not individually characterized
 004ade90		loader	tentative	database.c module span (between database.c assert pins 004add40/004ae0a0); loader cluster tag, not individually characterized
 004adf00		loader	tentative	database.c module span (between database.c assert pins 004add40/004ae0a0); loader cluster tag, not individually characterized
-004adf70		loader	tentative	database.c module span (between database.c assert pins 004add40/004ae0a0); loader cluster tag, not individually characterized
 004ae0a0		loader	probable	database.c module assert (__FILE__ string ref in decomp); loader cluster tag, not individually characterized
 004ae1d0		loader	tentative	database.c module span (between database.c assert pins 004ae0a0/004ae460); loader cluster tag, not individually characterized
 004ae240		loader	tentative	database.c module span (between database.c assert pins 004ae0a0/004ae460); loader cluster tag, not individually characterized

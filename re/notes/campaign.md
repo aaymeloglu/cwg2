@@ -92,7 +92,7 @@ pins differ, the Stage 40 pins hold.
 
 The route, in order:
 
-1. **Write-back `004adf70`**, called at `42d607` (0x3d7 advance) or `45a6f3`
+1. **Write-back `004adf70`** (`loader_WriteBackBattleRoster`), called at `42d607` (0x3d7 advance) or `45a6f3`
    (`0045a550`, after a battle choice). For every roster unit `004ae1d0` sets
    org f23 `+0xe0` := unit `+0xd4` (the combat counter), f24 `+0xe4` := 1 and
    f14 `+0x8c` := unit men `+0xbc`. A unit deleted in battle wrote its org at
@@ -100,7 +100,8 @@ The route, in order:
    minted leader (`+0x98 != 0`) becomes 99999, and in a regiment-scale battle
    (`[0x4ec18c] == 3`) `004ae0a0` re-aggregates each brigade from its
    regiments. No RNG draw, no resolver (pins-writeback §0–§1).
-2. **Leader pass `004ab480`** (`42d60c` / `45a6f8`). It re-allocates and zeroes
+2. **Leader pass `004ab480`**
+   `loader_UpdateLeadersAndWriteHospitalReports` (`42d60c` / `45a6f8`). It re-allocates and zeroes
    the leader delta table `[0x516da0]` (7000 × 0x14) and the org delta table
    `[0x516f40]` (3000 × 0xc), and opens `"%s%d.txt"` (`4eb26c`) with mode `wt`
    (`4ed24c`) for sides 0 and 1 in the campaign directory (`4ab568..4ab59d`).
@@ -113,8 +114,9 @@ The route, in order:
    new hospitalisations. Every leader's `+0x94` is cleared on exit (`4ac747`).
    Each section writes report lines to the leader's side's file
    (pins-interlude §2).
-3. **Phase 0x3d8**, the Field Hospital Recovery Report (`00401000`;
-   `state_WriteReportFile` 004013b0 reads back the human side's file). Done
+3. **Phase 0x3d8**, the Field Hospital Recovery Report, is handled by
+   `ui_HospitalReportWndProc` (`00401000`). The screen loads the human
+   side's file with `state_ReadHospitalReportFile` (`004013b0`). Done
    (command 3) with `[0x4fe538] == 0` runs growth and enters 0x3da (push at
    `401239`). The battle menu's Hospital Report (`0x9cd9`, Ctrl-H; campaign
    only, then `00486980(1)`, `4d234b..4d2399`) re-opens 0x3d8 during the next
@@ -125,10 +127,16 @@ The route, in order:
    outside its save, so in battle 1 it shows whatever `%s%d.txt` an earlier
    run of the same .BTL left, and after a load the latest file written; the
    port shows an empty panel in battle 1, and a load shows the text saved with it.
-4. **Growth `004aab80`**: f23 is added up the org tree (`+=`, never cleared);
-   then every org commander's ratings grow (`004ab0f0`: u7, u8, u6), then every
-   org's f10 and f9 (`004aae70`), each with a draw count from f23, capped at 20
-   (pins-interlude §3).
+4. **Growth `004aab80`** (`loader_ApplyCampaignGrowth`) adds f23 up the org
+   tree without clearing it. `loader_GrowCommanderRatings` (`004ab0f0`) rolls
+   u7, u8 and u6 for each commander. `loader_GrowOrgRatings` (`004aae70`) then
+   updates f10 and f9 for each org. The draw count comes from f23, halved
+   and capped at 20. For higher commands the averaging branches first
+   divide by the number of subordinate orgs with units (pins-interlude §3).
+   `loader_CountCorpsBrigadesWithUnits` (`004ab390`) matches the corps at
+   +0x94. `loader_CountDivisionBrigadesWithUnits` (`004ab3e0`) and
+   `loader_CountDivisionRegimentsWithUnits` (`004ab430`) match the division
+   at +0x9c. All three exclude orgs with +0xd0 equal to 99999.
 5. **The Armory** `ui_WeaponsWndProc` 004cb650 (0x3da). Purchases (`004cf560`)
    set the org weapon `+0x5c/+0x60`; dismissals go through `004cea00`. Its
    effects reach the reload only through `g_OrgTable`. Command 0, unless

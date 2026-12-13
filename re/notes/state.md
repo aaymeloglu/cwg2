@@ -213,39 +213,36 @@ The `DAT_005f44d4==0` gate on the last pair means AI + unit-interaction run only
 while **no modal message box is up** (`DAT_005f44d4` is the MyMsgBox HWND, null
 when none) — the refinement recorded in the skeleton-globals triage above.
 
-## The 19 head functions — after-action battle report writer
+## The 19 head functions — campaign summary and hospital report
 
-The head module `00401000`–`0040204f` (source path stripped, no `__FILE__`
-assert) is the **after-action / battle report writer**, confirmed by its string
-set. Named entries:
+The head module `00401000`–`0040204f` handles both reports. Its source path
+is stripped. The hospital report file is written separately by the leader
+pass at `004ab480`.
 
 | addr | name | role |
 |---|---|---|
 | `00401c40` | `state_FormatBattleReport` | builds the report text: Battles Fought / Victory Level, per-battle losses, CONFEDERATE/UNION LOSSES (Killed/Wounded), Confederate/Union Victory Points (from `DAT_004ed170`–`17c`, `180`/`184`) |
 | `004019b0` | `state_ShowBattleResultScreen` | win/defeat screen: `unonwin3.lbm`/`unondef3.lbm` via `sprite_DecodeImage`, then calls the formatter |
 | `00401300` | `state_LoadHospitalScreen` | loads `hospital.lbm` (the 0x3d8 Field Hospital Recovery Report); calls the file reader `004013b0` |
-| `004013b0` | `state_WriteReportFile` | despite the name, **reads** `%s%d.txt`, the hospital report text `004ab480` writes |
+| `004013b0` | `state_ReadHospitalReportFile` | reads `%s%d.txt`, the hospital report text `004ab480` writes |
 | `004015f0` | `state_ShowAfterActionReport` | top-level driver; calls the result screen + `00401910` |
-| `00401000` | `state_BuildCasualtyReport` | despite the name, the 0x3d8 hospital report wndproc (scroll, done) |
+| `00401000` | `ui_HospitalReportWndProc` | the 0x3d8 hospital report wndproc (scroll, done) |
 
-The remaining 13 head functions are tag-only `state` (report helpers). The two
-top-level entries (`00401000`, `004015f0`) have **no direct call edge** in the
-callgraph — the report is reached through a phase click-area callback (function
-pointer), consistent with it being a phase/menu-triggered screen rather than a
-called subroutine.
+The remaining 13 head functions are tag-only `state` report helpers.
+`ui_GenericPanelWndProc` (`0042c660`) dispatches phase 0x3d8 to
+`ui_HospitalReportWndProc` and 0x3db to `state_ShowAfterActionReport`.
 
-**CORRECTED (Stage 6 Task 4): `state_FormatBattleReport`/`state_WriteReportFile`
-are the CAMPAIGN summary, not the per-battle casualty/endgame report.** Reading
-both bodies directly (not just their names) shows `state_FormatBattleReport`
+**Three reports.** `state_FormatBattleReport`
 (`00401c40`) sprintfs a running "Battles Fought" list plus CAMPAIGN-cumulative
 CONFEDERATE/UNION LOSSES and Victory Points (`g_CampaignKilledBySide`/
 `g_CampaignWoundedBySide` `004ed170`/`178`, `g_CampaignVpBySide` `004ed180`) —
 this is the multi-battle wrap-up screen, reached from `state_ShowBattleResultScreen`
-(`004019b0`). `state_WriteReportFile` (`004013b0`) writes nothing despite its name: it
-builds `"%s%d.txt"` (campaign `.BTL` stem + `g_CampaignSideFlag`), **reads**
+(`004019b0`).
+
+`state_ReadHospitalReportFile` (`004013b0`) builds `"%s%d.txt"` (campaign `.BTL` stem + `g_CampaignSideFlag`), **reads**
 that file (mode `rt`, `4eb268`) into a display buffer and word-wraps it
 (`FUN_004d63b0`) for the 0x3d8 hospital report's scrolling panel. The file is
-the between-battles leader report that `004ab480` writes for both sides just
+the between-battles leader report that `loader_UpdateLeadersAndWriteHospitalReports` (`004ab480`) writes for both sides just
 before 0x3d8 (`fopen` mode `wt` `4ed24c`, loop `4ab568..4ab59d`; campaign.md
 "Army carryover", step 2). The single-battle casualty/endgame report
 gameplay.md captured (`45-casualty-report.png`, `59/60-endgame-report.png` —
@@ -479,7 +476,7 @@ hospital report, whose file `004ab480` writes.
   and the `0x7d0f70..0x7d0fbc` per-side accumulators. 0x3dc's backdrop is
   `gameover.lbm` (`re/export/stage39-evidence/pins-screens.md` §0, D4).
 - **Field Hospital Recovery Report (0x3d8)**: `state_LoadHospitalScreen`
-  (`00401300`) loads `"hospital.lbm"`, then `state_WriteReportFile`
+  (`00401300`) loads `"hospital.lbm"`, then `state_ReadHospitalReportFile`
   (`004013b0`) reads `"%s%d.txt"` for the human side and word-wraps it
   (`FUN_004d63b0`) for a scrollable text panel drawn every `WM_PAINT`
   (`FUN_00401560`). The wndproc `00401000` handles the scroll buttons

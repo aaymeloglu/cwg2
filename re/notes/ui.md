@@ -307,7 +307,7 @@ forwards to SmackBufferSetPalette.
 GenericWindowClass.** Not a single screen: it switches on `g_CurrentPhase`
 (0x3d6–0x3e4) and forwards each phase to its handler — 0x3da `ui_WeaponsWndProc`,
 0x3dd `ui_GeneralsWndProc`, 0x3e1/0x3e3 `ui_ChoiceWndProc`, 0x3d8
-`state_BuildCasualtyReport`, 0x3db `state_ShowAfterActionReport`, 0x3d6 the
+`ui_HospitalReportWndProc`, 0x3db `state_ShowAfterActionReport`, 0x3d6 the
 session/summary handler (004dcee0). This is the in-engine equivalent of a screen
 manager and is the most likely host of the *runtime* post-intro screens (see the
 0x65 open question below).

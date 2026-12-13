@@ -248,7 +248,7 @@ player chooses". Both are corpus-real (`btl_walk.py`: 1,447 choice reaches; `EC`
 |---|---|---|
 | `EC`/`LC`/`WC` | 0x3db `state_ShowAfterActionReport 004015f0` | WM_CREATE → `004019b0` campaign grade (§3.5) → click → `g_GameType = −1`, 0x3d6 |
 | >1 token | 0x3e3 `ui_ChoiceWndProc` (`[0x4ed188] == 1`) | the commit `0045a550` copies the pick to `g_NextBattleName` (`45a6e5`), `004adf70`, `004ab480`, 0x3d8 (`45a6f3..45a6fd`) |
-| single | 0x3d8 `state_BuildCasualtyReport 00401000` | done (`[0x4fe538] == 0`) → `004aab80` → 0x3da (`401239`) Armory → Done → `004aa7d0` → 0x3e2 (§1.3; pins-screens agrees) |
+| single | 0x3d8 `ui_HospitalReportWndProc 00401000` | done (`[0x4fe538] == 0`) → `004aab80` → 0x3da (`401239`) Armory → Done → `004aa7d0` → 0x3e2 (§1.3; pins-screens agrees) |
 
 Campaign select and the battle choice share phase 0x3e3. `ui_GenericPanelWndProc 0042c660` routes to
 `ui_ChoiceWndProc` when `[0x4ed188] != 0` and to the select screen `004d6cb0` otherwise. `004d72d0` treats any
