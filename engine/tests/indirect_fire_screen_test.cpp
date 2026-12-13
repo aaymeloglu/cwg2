@@ -460,7 +460,7 @@ TEST_CASE("Code 0xd shows string 187 as the modal only, without No_sir", "[stage
     s.enter(h.ctx);
     BattleScreenTestApi::modelForTest(s).night = false;  // C7: the per-turn rule decides, not the art flag
     selectKeepingStat9(s, [&] {
-        while (s.turnModalOpen()) s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        while (s.turnModalOpen()) cwg2::test::pressEnter(s, h.ctx);
         REQUIRE(s.devSelectHex(505));
     });
     // The shading builder (eligibilityOptionsForRules) carries night too: the
@@ -488,7 +488,7 @@ TEST_CASE("Night comes from TURNTIME, not BattleModel::night", "[stage15][ladder
     // The art flag forced on, but turn 1 is TURNTIME row 0 (7:00, column 2 == 0).
     BattleScreenTestApi::modelForTest(s).night = true;
     selectKeepingStat9(s, [&] {
-        while (s.turnModalOpen()) s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        while (s.turnModalOpen()) cwg2::test::pressEnter(s, h.ctx);
         REQUIRE(s.devSelectHex(505));
     });
     REQUIRE(s.devAttackRangePtr());
@@ -505,7 +505,7 @@ TEST_CASE("Code 2 shows string 41 as the modal only, without No_sir", "[stage15]
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
     selectKeepingStat9(s, [&] {
-        while (s.turnModalOpen()) s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        while (s.turnModalOpen()) cwg2::test::pressEnter(s, h.ctx);
         REQUIRE(s.devSelectHex(505));
     });
     // The shading builder runs the same ladder: the in-range enemy is not attackable.

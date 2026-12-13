@@ -512,6 +512,9 @@ public:
     // The charge row is not touched.
     void toggleAllRows(int side);
 
+    // Shared MOUSE01 art for the combat report and supply ladders.
+    const IndexedImage* buttonSheet() const { return mouse01Loaded_ ? &mouse01_ : nullptr; }
+
     // Stage 11 Task 5: the shared truth backing the mode/orders icon's ON/OFF
     // half (drawUnitPanel's own citation) -- BattleScreenInput::toggleCharge()/
     // chargeArmed()/clearChargeArmed() are the LOGIC-layer owner; these are

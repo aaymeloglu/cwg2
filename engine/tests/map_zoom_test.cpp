@@ -2,6 +2,7 @@
 
 #include "assets/lbm.h"
 #include "battle_screen_test_util.h"
+#include "shell_test_util.h"
 #include "corpus_util.h"
 
 using namespace cwg2;
@@ -152,7 +153,7 @@ TEST_CASE("A half-size battlefield changes sheets at dusk and returns to the ful
     const auto tile = BattleScreenTestApi::periodArtForTest(s).tiles.cellForTileId(1);
     REQUIRE(tile);
     CHECK(tile->sheet->pixels.front() == 42);
-    while (s.turnModalOpen()) s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    while (s.turnModalOpen()) cwg2::test::pressEnter(s, h.ctx);
     s.handleEvent(h.ctx, UiEvent::text('z'));
     CHECK_FALSE(s.camera()->halfZoom());
     CHECK(BattleScreenTestApi::periodArtForTest(s).tiles.cellForTileId(1)->w == 70);

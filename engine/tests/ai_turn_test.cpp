@@ -552,7 +552,7 @@ TEST_CASE("pause-vs-drain regression tooth: a dispatched attack leaves its resul
     // so drain the whole queue the same way a human clicking OK repeatedly
     // would, bounded so a genuinely stuck widget can't hang this test.
     int guard = 0;
-    while (s.turnModalOpen() && guard++ < 8) s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    while (s.turnModalOpen() && guard++ < 8) cwg2::test::pressEnter(s, h.ctx);
     CHECK_FALSE(s.turnModalOpen());
     CHECK_FALSE(driver.tick(h.ctx));  // terminator -- half ends
 }

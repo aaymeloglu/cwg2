@@ -18,6 +18,10 @@ int linePitch(const FontAtlas& font) { return font.height() + 2; }
 NoticeBox::NoticeBox(std::string message) : message_(std::move(message)) {}
 
 void NoticeBox::handleEvent(AppContext& ctx, const UiEvent& e) {
+    if (combatOk_) {
+        combatOk_->handleEvent(e);
+        return;
+    }
     // Dismiss keys work with or without layout — event logic never touches the
     // font. Escape/Enter/Space close the box.
     if (e.type == UiEvent::KeyDown) {
@@ -123,6 +127,10 @@ void NoticeBox::layoutTable(AppContext& ctx) {
     for (int& cr : colRight_) cr += panel_.x;
 
     Rect ok{panel_.x + (panelW - kBtnW) / 2, panel_.y + panel_.h - kPad - kBtnH, kBtnW, kBtnH};
+    if (combatOk_) {
+        combatOk_->layout(ok);
+        return;
+    }
     auto* button = widgets_.add(std::make_unique<Button>(ok, "OK", [this]() { dismissed_ = true; }));
     widgets_.setFocus(button);
 }
@@ -144,7 +152,8 @@ void NoticeBox::render(AppContext& ctx, IndexedFramebuffer& fb) {
     const uint8_t ink = styleOverride_ ? bodyInk_ : style.textColor(true);
     if (table_) {
         renderTable(fb, font, ink);
-        widgets_.render(fb, style, font);
+        if (combatOk_) combatOk_->render(fb, style, font);
+        else widgets_.render(fb, style, font);
         return;
     }
     int ty = panel_.y + kPad;

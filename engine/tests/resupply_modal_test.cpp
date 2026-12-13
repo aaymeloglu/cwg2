@@ -10,6 +10,7 @@
 
 #include "render/palette.h"
 #include "shell/resupply_modal.h"
+#include "shell/notice.h"
 #include "shell/screen.h"  // AppContext
 #include "ui/font_atlas.h"
 #include "ui/widget.h"
@@ -187,7 +188,7 @@ TEST_CASE("#280 [RE 004bc930 OK 0x367, 00485090]: OK, Enter and Space sound, sho
         const Rect ok = m.okButtonRect();
         if (route == 0) {
             m.handleEvent(c, UiEvent::mouseDown(ok.x + ok.w / 2, ok.y + ok.h / 2));
-            m.handleEvent(c, UiEvent::mouseUp(ok.x + ok.w / 2, ok.y + ok.h / 2));
+            CHECK(m.okPressActive());  // WM_LBUTTONDOWN, before release
         } else {
             m.handleEvent(c, UiEvent::key(route == 1 ? UiKey::Enter : UiKey::Space, false, false));
         }
@@ -233,4 +234,71 @@ TEST_CASE("#280 [RE 004bc930 OK 0x367, 00485090]: OK, Enter and Space sound, sho
         CHECK(m.selectedTier() == SupplyTier::kFull);
         CHECK(sounds == 1);
     }
+}
+
+TEST_CASE("Supply and combat use MOUSE01 OK on mouse-down with a two-frame press", "[ok313]") {
+    AppContext ctx{};
+    ctx.menuFont = std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet(), kMenuFontSpec));
+    ctx.style.resolve(ctx.palette.master());
+    IndexedImage sheet;
+    sheet.width = 640;
+    sheet.height = 480;
+    sheet.pixels.assign(640 * 480, 0);
+    sheet.pixels[137 * 640 + 370] = 216;
+    sheet.pixels[137 * 640 + 405] = 217;
+    sheet.pixels[154 * 640 + 404] = 218;
+    int sounds = 0;
+    auto sound = [&] { ++sounds; };
+    IndexedFramebuffer fb;
+    SECTION("supply") {
+        ResupplyModal modal(2105, "Resupply", sampleLadder());
+        modal.setOkSheet(&sheet);
+        modal.setPressSound(sound);
+        modal.render(ctx, fb);
+        const Rect r = modal.okButtonRect();
+        REQUIRE(r.w == 35);
+        REQUIRE(r.h == 18);
+        CHECK(fb.pixel(r.x, r.y) == 216);
+        CHECK(fb.pixel(r.x + 34, r.y + 17) == 218);
+        modal.handleEvent(ctx, UiEvent::mouseDown(r.x, r.y, true));
+        CHECK_FALSE(modal.okPressActive());
+        modal.handleEvent(ctx, UiEvent::mouseDown(r.x, r.y));
+        modal.render(ctx, fb);
+        CHECK(fb.pixel(r.x, r.y) == 217);
+        CHECK_FALSE(modal.advanceOkPress(ctx, 0.061));
+        CHECK_FALSE(modal.confirmed());
+        modal.render(ctx, fb);
+        CHECK(fb.pixel(r.x, r.y) == 216);
+        REQUIRE(modal.advanceOkPress(ctx, 0.060));
+        CHECK(modal.confirmed());
+    }
+    SECTION("attack report") {
+        NoticeBox report("Attack");
+        ModalTable table;
+        table.headers = {"Men"};
+        table.rows.push_back({"Losses", {"7"}});
+        report.setTable(std::move(table));
+        report.enableCombatOk(&sheet, sound);
+        report.render(ctx, fb);
+        const Rect r = report.combatOkRect();
+        REQUIRE(fb.pixel(r.x, r.y) == 216);
+        report.handleEvent(ctx, UiEvent::key(UiKey::Escape));
+        CHECK_FALSE(report.dismissed());
+        CHECK_FALSE(report.okPressActive());
+        report.handleEvent(ctx, UiEvent::mouseDown(r.x + 34, r.y + 17));
+        REQUIRE(report.okPressActive());
+        report.render(ctx, fb);
+        CHECK(fb.pixel(r.x, r.y) == 217);
+        report.handleEvent(ctx, UiEvent::mouseUp(r.x, r.y));
+        CHECK_FALSE(report.advanceOkPress(0.061));
+        CHECK_FALSE(report.dismissed());
+        report.render(ctx, fb);
+        CHECK(fb.pixel(r.x, r.y) == 216);
+        const auto held = report.advanceOkPress(0.060);
+        REQUIRE(held);
+        REQUIRE(held->size() == 1);
+        CHECK(held->front().type == UiEvent::MouseUp);
+        CHECK(report.dismissed());
+    }
+    CHECK(sounds == 1);
 }

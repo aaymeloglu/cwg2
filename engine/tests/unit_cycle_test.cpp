@@ -467,7 +467,7 @@ TEST_CASE("an attack that removes its defender rebuilds the queue: older flags g
     CHECK(queueOf(s) == std::vector<int>{kA, kD, kC, kB});
     CHECK(done(s, kA));
     CHECK_FALSE(done(s, kC));
-    for (int i = 0; i < 8 && s.turnModalOpen(); ++i) s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    for (int i = 0; i < 8 && s.turnModalOpen(); ++i) cwg2::test::pressEnter(s, h.ctx);
     REQUIRE(press(s, h, "s") == std::vector<int>{kD});
 }
 
@@ -740,7 +740,7 @@ TEST_CASE("#165 the Rest and Attack tails skip once their modals are gone", "[st
     CHECK(selected(s) == kA);
     s.update(h.ctx, 0.01);
     CHECK(selected(s) == kA);  // not under the modal
-    for (int i = 0; i < 8 && s.turnModalOpen(); ++i) s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    for (int i = 0; i < 8 && s.turnModalOpen(); ++i) cwg2::test::pressEnter(s, h.ctx);
     REQUIRE_FALSE(s.turnModalOpen());
     CHECK(selected(s) == kD);
 

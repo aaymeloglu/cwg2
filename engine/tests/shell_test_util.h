@@ -234,15 +234,15 @@ inline FontAtlas narrowSyntheticFont() {
 // single copy) so Task 15's own end-to-end test can reuse the identical
 // human-simulation loop rather than growing a third copy.
 
-// Enter on the open modal. On the resupply ladder it starts the OK's press flash (#280); one update then
+// Enter on the open modal. The ladder and combat report flash their OK (#280, #313). One update then
 // runs the flash out and confirms, as the 120 ms would.
 inline void pressEnter(BattleScreen& s, AppContext& ctx) {
     s.handleEvent(ctx, UiEvent::key(UiKey::Enter));
-    if (s.resupplyOkFlashing()) s.update(ctx, 1.0);
+    if (s.modalOkFlashing()) s.update(ctx, 1.0);
 }
 
 inline void dismissEnterModal(BattleScreen& s, AppContext& ctx) {
-    if (s.turnModalOpen()) s.handleEvent(ctx, UiEvent::key(UiKey::Enter));
+    if (s.turnModalOpen()) pressEnter(s, ctx);
 }
 
 // Runs tick() until the half ends, simulating a human who promptly clicks
@@ -253,7 +253,7 @@ inline int runFullHalfSimulatingHuman(AiTurnDriver& driver, BattleScreen& s, App
     while (more) {
         more = driver.tick(ctx);
         ++ticks;
-        if (more && s.turnModalOpen()) s.handleEvent(ctx, UiEvent::key(UiKey::Enter));
+        if (more && s.turnModalOpen()) pressEnter(s, ctx);
     }
     return ticks;
 }
@@ -275,7 +275,7 @@ inline int runFullHalfSimulatingHuman(AiTurnDriver& driver, BattleScreen& s, App
 // end-turn itself queues for the NEXT side.
 inline void humanNoopHalf(BattleScreen& s, AppContext& ctx, int guardTicks = 8) {
     int i = 0;
-    while (s.turnModalOpen() && i++ < guardTicks) s.handleEvent(ctx, UiEvent::key(UiKey::Enter));
+    while (s.turnModalOpen() && i++ < guardTicks) pressEnter(s, ctx);
     s.handleEvent(ctx, UiEvent::ctrl('T'));
     while ((s.turnModalOpen() || s.resupplyModalOpen()) && i++ < guardTicks) pressEnter(s, ctx);
 }

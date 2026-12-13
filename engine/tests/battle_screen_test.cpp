@@ -1921,7 +1921,7 @@ std::vector<std::string> drainAllModals(Harness& h, BattleScreen& s) {
     int guard = 0;
     while (s.turnModalOpen() && guard++ < 8) {
         seen.push_back(s.lastQueuedModalMessage());
-        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        cwg2::test::pressEnter(s, h.ctx);
     }
     return seen;
 }
@@ -2131,7 +2131,7 @@ std::vector<std::pair<std::string, std::string>> drainTitledModals(Harness& h, B
     int guard = 0;
     while (s.turnModalOpen() && guard++ < 12) {
         seen.emplace_back(BattleScreenTestApi::turnModalTitle(s), BattleScreenTestApi::turnModalText(s));
-        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        cwg2::test::pressEnter(s, h.ctx);
     }
     return seen;
 }
@@ -3389,6 +3389,28 @@ void mouseDownOn(BattleScreen& s, AppContext& ctx, int button) {
     s.handleEvent(ctx, UiEvent::mouseDown(r.x + r.w / 2, r.y + r.h / 2));
 }
 }  // namespace
+
+TEST_CASE("The combat table holds input for both OK frames and plays Butpress once", "[ok313]") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    pressEnter(s, h.ctx);
+    AttackResult result;
+    result.ok = true;
+    s.presentAttackResult(h.ctx, result);
+    REQUIRE(s.turnModalOpen());
+    const int sounds = butpresses(s);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Space));
+    CHECK(butpresses(s) == sounds + 1);
+    REQUIRE(s.modalOkFlashing());
+    s.handleEvent(h.ctx, UiEvent::ctrl('T'));
+    s.update(h.ctx, 0.07);
+    CHECK(s.turnModalOpen());
+    CHECK_FALSE(s.resupplyModalOpen());
+    s.update(h.ctx, 0.06);
+    CHECK_FALSE(s.turnModalOpen());
+    CHECK(s.resupplyModalOpen());  // held Ctrl-T ran after the report closed
+}
 
 TEST_CASE("#255 [RE 00485090, 4c3e02..4c3e23]: End Turn sounds and shows its pressed cut at once, the normal "
           "cut after 60 ms, and ends the half after 120 ms; input in between waits for it", "[hud-255][drain305]") {
@@ -5551,7 +5573,7 @@ TEST_CASE("Task 15 fix round wave 2: the menu bar's End Turn command is greyed "
     // in the menu End Turn command.
     s.devFinishEndTurn(h.ctx);
     int guard = 0;
-    while (s.turnModalOpen() && guard++ < 8) s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    while (s.turnModalOpen() && guard++ < 8) cwg2::test::pressEnter(s, h.ctx);
     REQUIRE(s.model().state.currentSide == 1);
     REQUIRE_FALSE(s.aiControlled(1));
     CHECK(s.menuBar().enabled(menu_cmd::kEndTurn));  // live again
