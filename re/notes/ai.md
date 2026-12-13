@@ -1753,3 +1753,22 @@ Pins: `re/export/stage30-evidence/pins-stage30.md`. Grinds: `grinds_s30.sh` / `.
     No existing test number moved.
   - Tests `[stage30]` in `ai_planner_test.cpp` and `aiprefs_test.cpp`. Mutation check
     `re/export/stage30-evidence/mutate_s30.py`: 12 mutants (resolver order ×4, men ratio ×8), all killed.
+
+### Repeating the AI grind across turns (#121)
+
+Run `./build/cwg2_tests '[ai-grind]'` with the bundled data and preferences.
+The HARDEE2 case uses battle seed 11 and AI seed 23. It ends each human half
+without orders and runs the Union computer through five complete halves.
+The first four plans put all 24 groups on Attack. The fifth switches the
+global strategy to Defend, with 12 groups switching and 12 keeping Attack.
+This exercises the disagreement roll in `0043af20` (`43b1ea..43b203`) and
+the carried group orders in `0043b420`. Rebuilding from scratch would switch
+all 24. The port uses the no-HQ branch described above.
+
+The Stage 30 `3VICKS2-ai1` command leaves the human in control. The scenario
+has `first_player=0` and the computer is side 1. The screenshot driver runs
+all requested End Turns before its AI updates. More ticks cannot end a human
+half. With `--scenario 3VICKS2 --side 0 --ai-side 1 --ai-ticks 400`, the
+combat log contains only its header. Adding `--end-turn 1` gives a turn
+transition followed by computer orders in the same 400 ticks. When the
+human regains control, another human End Turn is needed for the next plan.
