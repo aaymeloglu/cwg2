@@ -195,7 +195,7 @@ GrindRunResult runAttackGrind(BattleModel model, const SpreadTable& unitTypes, c
         grindOpts.eligibility.night = false;
         grindOpts.eligibility.lineOfFire = false;
         grindOpts.eligibility.charge = request.charge ? ChargeIntent::kAccepted : ChargeIntent::kNone;
-        grindOpts.chargeRolls = 0;
+        grindOpts.chargeRolls = request.chargeRolls;
         const AttackResult result =
             resolveAttack(model.state, *attackerIdx, defUnit.hexId, tables, rng, /*undo=*/nullptr, grindOpts);
         ++ran;
@@ -240,6 +240,9 @@ GrindRunResult runAttackGrind(BattleModel model, const SpreadTable& unitTypes, c
             "/def:" + signedFieldDiagnostic(result.defenderMoraleChange));
         if (isMeleeDispatch(result.dispatch))
             out.lines.push_back("GRIND-MELEE|i=" + std::to_string(i) + "|" + meleeLogFields(result));
+        if (result.charged && request.chargeRolls > 0)
+            out.lines.push_back("GRIND-CHARGE|i=" + std::to_string(i) + "|rolls=" + std::to_string(request.chargeRolls) +
+                                "|cost=" + std::to_string(result.chargeCost));
         for (const DecrementRecord& d : result.decrementLog)
             out.lines.push_back("GRIND-DEC|i=" + std::to_string(i) + "|" + decrementLogFields(d));
 
