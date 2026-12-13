@@ -149,7 +149,7 @@ CR rule number). Do not conflate the two enumerations when porting.
 | 0x17 | `CR_DEFENDER_LEADER_DEATH_CHECK` | `combat_LeaderDeathCheck(unit,1,...)` | |
 | 0x18 | `CR_ATTACKER_UPDATE_HISTORY_STAT` | `FUN_004c8fa0` -> `historyStat +=` | |
 | 0x19 | `CR_DEFENDER_UPDATE_HISTORY_STAT` | same, defender role | |
-| 0x1a | `CR_ATTACKER_UPDATE_GLOBAL_MORALE` | `FUN_004c9d40` -> `g_AttackerGlobalMoraleChange +=`, and a **VP-scaled** accumulator (`_DAT_005f4e74`/`78`, scaled by `DAT_004ee83c`/`840` percent) | **this is the "Morale/VPs" coupled quantity** — see result-modal section |
+| 0x1a | `CR_ATTACKER_UPDATE_GLOBAL_MORALE` | `FUN_004c9d40` -> `g_AttackerGlobalMoraleChange +=`, and a weighted morale accumulator (`_DAT_005f4e74`/`78`, scaled by `DAT_004ee83c`/`840` percent) | inactive in live attacks (see state.md, VictoryWeightP1) |
 | 0x1b | `CR_DEFENDER_UPDATE_GLOBAL_MORALE` | same pair, defender role (or `-strength/10` when called from the loop-through-defenders path, `DAT_004ee8a0!=0`) | |
 | 0x1c | `CR_ATTACKER_UPDATE_UNIT_MORALE` | `FUN_004c8330` -> `unit.morale =` | |
 | 0x1d | `CR_DEFENDER_UPDATE_UNIT_MORALE` | same, defender role | |
@@ -1612,7 +1612,7 @@ already fully traced above**, without needing the exact builder address:
 |---|---|---|
 | "Firepower" | **HYPOTHESIS — NOT instruction-confirmed** | Best-evidenced guess is a before/after diff of the unit's own fire-estimate number (`combat_FireEstimateForOwnUnit`/`ForEnemyUnit`, below) across the attack — consistent with the small deltas observed live (−1/0, 0/−7) vs. the much larger raw firepower values used internally. Flag as an explicit hypothesis in Task 10's implementation comment, not a settled data source. |
 | "Casualties" | CONFIRMED | `g_AttackerCasualties`/`g_DefenderCasualties` (set 1) — directly the killed+wounded+1 this attack added (CR 7/0xc are fully traced above). |
-| "Morale/VPs" | CONFIRMED | **CR 0x1a/0x1b** (`CR_*_UPDATE_GLOBAL_MORALE`) — CONFIRMS combat.md's "victory-math lead": the SAME per-attack morale delta (`FUN_004c9d40`'s return) feeds BOTH a pure morale accumulator (`DAT_005f4f30`/`34`) AND a VP-scaled accumulator (`_DAT_005f4e74`/`78`, scaled by a per-scenario percentage `DAT_004ee83c`/`840`) in the same two lines of code — this is the literal "one coupled quantity" the row label implies. VP writers: state.md "VP accrual mechanism" (the held-hex accrual `0045a8a0`, the board exit `0044cfa0`, combat VP `00462190`) and its report data-source table. |
+| "Morale/VPs" | Historical lead | CR 0x1a/0x1b add weighted morale changes to `005f4e74`/`78`. The live wrappers skip these cases. See the Task 10 correction below and state.md on VictoryWeightP1 (#173). |
 | "Supply" | CONFIRMED (corrected Stage 43) | `[0x6026cc]` (Attacker column) / `[0x6026d0]` (Defender column), the supply captured this attack by capturer role (`0048fb20`, bytes `48fec5`/`49004b`). CR 1 zeroes both every attack (`496142..496166`); `00494750`'s supply arm adds to the cell its `counter` argument picks. The dumps show 0/0 for a1..a4 and 552/0 for a5 (`re/export/stage43-evidence/pins-supply.md` §3.2, §4). The earlier reading here, CR 0xd's `unit.supply -= 1`, is the attacker's ammo cost, which the row does not show. |
 | "Leaders Killed" | CONFIRMED | The `combat_CheckForAndReplaceLeader` dead/badly-wounded-band outcome (above) — nonzero exactly when that band's forced-replacement path fired this attack. |
 
@@ -3624,37 +3624,13 @@ they are Task 15's own oracle-comparison and follow-up-RE punch list.
    table by number alone, the mistake that produced the wrong prior
    reading):
    - **CR `0x1a`** (`CR_ATTACKER_UPDATE_GLOBAL_MORALE`, case body at line
-     204) calls `FUN_0046a660(...)`, and IS the VP-coupled write --
-     `g_AttackerGlobalMoraleChange += iVar4;` plus the VP-scaled
-     accumulator (`_DAT_005f4e74`/`78`, scaled by `DAT_004ee83c`/`840`
-     percent) in the SAME two lines -- "the literal one coupled quantity"
-     this file's own "Combat-result modal" section names. **But CR `0x1a`
-     is NOT in the dispatched set** -- the "Task 10 dig" section's own
-     instruction-verified grep (both the direct 4-wrapper read and the
-     independent reference-manager cross-check) found only
-     `{1,2,3,0x18,0x1c,0x1d}` ever reached from a live attack. CR `0x1a`/
-     `0x1b` are real, correctly-RE'd, and completely unreachable -- same
-     "confirmed real, not on the live path" pattern as everything else
-     this file's "Task 10 dig" section already flags.
-   - **CR `0x1c`** (`CR_ATTACKER_UPDATE_UNIT_MORALE`, case body at line
-     242) -- the one that actually IS dispatched -- calls a DIFFERENT
-     function, `FUN_00467860(unitIdx)`, and writes ONLY a per-unit morale
-     SCALAR (`g_UnitDataTable[unitIdx].unk_0x4+0x78` = absolute roster
-     `+0x7c`, the `unk_0x4`-relative trap again, translated here). It never
-     touches `g_AttackerGlobalMoraleChange` or either VP-scaled global --
-     no VP relationship at all.
-   Net correction: **no live VP-accumulator write path has actually been
-   found reachable from a real attack** -- the one CR rule that DOES touch
-   VPs (0x1a) is dead on the live path, and the one that IS dispatched
-   (0x1c) doesn't touch VPs. `AttackResult::moraleVpDelta` goes back to a
-   genuine, bounded gap (not "path found, arithmetic untraced") --
-   `combat.h`'s own comment is corrected to match. Separately, CR 0x1c's
-   real per-unit morale write (`FUN_00467860`) is now a NEWLY surfaced,
-   still-unported gap of its own: `BattleUnit` has no `morale` field yet
-   (per-unit morale is a genuinely new mechanic this file hadn't
-   previously scoped, distinct from the dead-pipeline's own morale
-   handling) -- Task 12/13 (whichever surfaces per-unit morale in the UI
-   first) or a follow-up RE pass owns pinning `FUN_00467860`'s own formula.
+     204) calls `FUN_0046a660(...)` and updates both global morale change
+     and a separate weighted counter (state.md, VictoryWeightP1). The live
+     wrappers dispatch only `{1,2,3,0x18,0x1c,0x1d}` (Task 10 dig), so
+     neither 0x1a nor its defender counterpart 0x1b contributes to this row.
+   - **CR `0x1c`** calls `00467860(unitIdx)` to update per-unit morale at
+     roster offset `+0x7c` (see the next section). The live combat VP
+     writer is `00462190` (state.md, VP accrual mechanism).
 
 ### CR 0x1c/0x1d dispatch topology + `FUN_00467860` full unpack (Stage 8 Task 2, issue #16 RE-verify)
 

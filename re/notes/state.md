@@ -407,6 +407,25 @@ with three corrections to the pin above:**
    `[0x4ec194]`/`[0x4ec198]`, unscaled. The in-battle writer is `00494750`'s weapon arm
    (`re/export/stage42-evidence/pins-armory-logic.md` §1.1–§1.3; ported in Stage 42, `settleCapturedWeapons`).
 
+**VictoryWeightP1 and VictoryWeightP2 (#173).** The startup loader `00486b50`
+reads these two `[main]` strings from Civilwar.ini (shipped values 10 and 12).
+`486c47..486c60` and `486c79..486cc8` read keys `004f9af0` and `004f9ae0`,
+convert with `atol`, and store the percentages at `004ee83c` and `004ee840`.
+
+The only direct uses are global morale rules 0x1a and 0x1b in `00422210`
+(`422974..422997`, `422a76..422a9d`) and `00492130` (`492836..492864`,
+`49292a..492954`). Each adds the signed morale delta times the affected
+side's percentage divided by 100, truncated toward zero, to `005f4e74`
+(side 0) or `005f4e78` (side 1). The attacker uses the current side and the
+defender the opposite side. The live attack wrappers skip both rules
+(see combat.md, Task 10 dig).
+
+The other direct references to these counters reset them (`49f5d6`, `49f63c`),
+load them (`49e866`, `49e936`) or save them (`49efe3`, `49f0b3`). No path
+from either weight to battle grade or campaign outcome was found. The
+port can leave both keys unused. Grading reads the separate VP pair at
+`007d0fb0`.
+
 **VP accrual mechanism — CORRECTED (Stage 38, #108; `re/export/stage38-evidence/pins-vp.md` §2-§4).** The
 Task 12 reading ("capture-driven, no per-turn passive tick") was wrong. `0045a8a0(side)` runs once per half for the
 ending side, inside `004bf710` after its `004c0070` arrivals and before the flip and `state_CheckBattleEnd` (call
