@@ -200,8 +200,14 @@ TEST_CASE("An AI half starts issuing orders without a handover click", "[corpus]
     BattleScreen* battle = walkToRealBattle(screens, ctx);
     REQUIRE(battle->aiControlled(1));
 
-    // End a human opening half through the real Ctrl+T path.
-    if (battle->model().state.currentSide == 0) {
+    if (battle->model().state.currentSide == 1) {
+        // A briefing immediately before an AI half arms 656, which
+        // times out without a handover click (0047c010).
+        REQUIRE(battle->turnModalOpen());
+        CHECK(battle->lastQueuedModalMessage().starts_with("Enemy troop movements detected!"));
+        screens.update(ctx, 30.1);
+    } else {
+        // End a human opening half through the real Ctrl+T path.
         int guard = 0;
         while (battle->turnModalOpen() && guard++ < 8)
             battle->handleEvent(ctx, UiEvent::key(UiKey::Enter));

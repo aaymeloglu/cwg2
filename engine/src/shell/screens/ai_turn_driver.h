@@ -150,58 +150,8 @@ std::optional<int> nearestHexInRange(const std::unordered_map<int, int>& range, 
 // action default is loud the same way (stderr, not a silent no-op) -- see
 // its own citation.
 //
-// ================================ str-656 (NEVER SHOWN -- Wave 8 Task S) ================================
-// "Enemy troop movements detected! Please wait while we gather
-// intelligence." (STRINGTABLE id 656, re/export-resources/string_42.txt) is
-// NEVER shown by this port, in ANY form -- not a per-AI-half modal, not a
-// once-per-battle modal either. This driver's own `planHalf()` doesn't
-// reference it at all; neither does `BattleScreen::enter()`/
-// `beginHalfModalSequence`. This is a spec-review ruling (two fix rounds
-// deep) on composite evidence, all pointing the same direction:
-//   - `battlefield.md`'s own live capture of the battle-OPEN moment itself
-//     (12-battle-open-turn-modal.png, a vs-AI BULL1 session -- "Union-side
-//     start would run the Confederate AI turn first") shows ONLY the
-//     "Confederate Commander: Prepare to issue orders. / Turn 1 out of 48"
-//     modal. No str-656, at the exact moment a once-per-battle placement
-//     would need it to appear.
-//   - `gameplay.md`'s own separate live AI-session capture (lines ~243-252)
-//     records the human->AI handover in explicit detail across MULTIPLE AI
-//     halves (turn-modal suppression, casualty-report modals mid-half,
-//     strip behavior) and never once sees this notice, at battle start OR
-//     mid-battle.
-//   - `ai.md` (lines ~401-422) independently pins str-656 into
-//     `g_ResourceStringCache` slot `0x1e7` -- a DIFFERENT slot than the
-//     confirmed AI status-bar family this header's own "MESSAGE-BAR AI
-//     STATUS" section below documents (`FUN_00434b70`'s own per-tick
-//     consumer reads slot `0x1ee`, 662/663/664's shared family). No
-//     consumer of slot `0x1e7` was found among any of the six functions
-//     that reference the cache array; `ai.md`'s own best inference, given
-//     the string's fog-of-war framing and that it isn't reached from any
-//     `ai_Drl*`/turn-advance function, is a **human** turn-start recon
-//     delay -- i.e. NOT the AI half at all, contradicting every placement
-//     this driver has tried so far (per-AI-half, then once-per-battle).
-// The owner's own memory of the original noted seeing a message along
-// these lines during play; that memory is NOTED HERE, UNRECONCILED with
-// the above -- neither confirmed nor explained by any capture or decompiled
-// call site found to date. Given three independent placements have now
-// each been captured-contradicted in turn, showing it at ALL is
-// unsupported; this is the reopening condition: only re-add str-656
-// anywhere in the port once its real trigger site is actually traced
-// (`ai.md`'s own citation on what tracing slot `0x1e7`'s consumer would
-// take -- computing the slot dynamically, or a caller outside the
-// six-function set already checked).
-//
-// For the historical record: two prior placements were tried and
-// superseded in turn -- first a per-AI-half modal (queued at the top of
-// EVERY `planHalf()`, via a now-removed `BattleScreen::devQueueNotice` dev
-// seam that existed solely for this), then a once-per-battle modal (queued
-// once from `BattleScreen::enter()`, gated on the battle having an AI
-// seat). Both are gone; this driver's own regression tests
-// (`ai_turn_test.cpp`) now assert str-656 is NEVER queued, at battle start,
-// at any AI half, or at any later half transition.
-//
 // ================================ MESSAGE-BAR AI STATUS (Wave 8 Task S) ================================
-// The REAL per-half indicator, distinct from str-656 above: non-blocking
+// BattleScreen handles the briefing notice (656). These non-blocking
 // MESSAGE-BAR text (`input_DrawMsgBarText`'s own port -- `BattleHud::
 // setMapHint`/`messageText()`, the SAME lane `BattleScreenInput::
 // mapHint`/`rejectHint` already use for the human's own mouse-hover hint and
@@ -246,9 +196,8 @@ std::optional<int> nearestHexInRange(const std::unordered_map<int, int>& range, 
 //     nature (the SAME nature that lets 664 simply overwrite 662, and would
 //     let a genuine 665 overwrite either, had it been wired), not something
 //     this port invents.
-// String 665 "Enemy Attack Imminent" is explicitly NOT wired -- its trigger
-// site was never traced (coordinator's own note); wiring it would be
-// invention, not porting.
+// 00434b70's three callers pass only 0x1ec..0x1ee. String 665
+// ("Enemy Attack Imminent", 0x1ef) has no message-bar call (#18).
 // `BattleScreen::devSetAiStatusHint()` is the dev seam both call sites use.
 // This driver never CLEARS it directly mid-half (the message bar's own
 // last-write-wins semantics do that for free, exactly like the original);

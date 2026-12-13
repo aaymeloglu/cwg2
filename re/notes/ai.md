@@ -442,28 +442,24 @@ via this same dispatcher, so the port's turn driver should synthesize an
 equivalent auto-answer for its own end-of-half prompts (bulk-resupply
 included) rather than opening a real dialog and waiting on it.
 
-**str-656 ("Enemy troop movements detected! Please wait while we gather
-intelligence.") — bounded dead end, trail documented.** Resource string ID
-656 (`re/export-resources/string_42.txt`) is loaded at startup by the
-`FUN_0041a570`/`FUN_0041cb10` string-cache mechanism (state.md's own
-"String-cache correction" section) into `g_ResourceStringCache`
-(`005e0ab0`) slot `0x1e7` (487) — `FUN_0041cb10(0x290, 0x1e7)` in the
-startup cache-build list. The runtime **consumer** of slot `0x1e7` was not
-found this pass: of the six functions that reference `DAT_005e0ab0`
-(`0041cb10` itself, `input_HandleMsgBarCommand`, `FUN_00434b70` — a
-different generic consumer, the per-tick AI status-bar text at slot `0x1ee`
-—, `FUN_00448210`, `campaign_FinishBattle`, `FUN_004acac0`), none contain a
-literal `0x1e7` index; the real caller either computes the slot dynamically
-or lies outside this six-function set. Given the message's fog-of-war
-framing ("gather intelligence") and that it isn't reached from any of the
-`ai_Drl*`/turn-advance functions traced this pass, it most likely fires on
-a **human** turn-start (recon delay) rather than during the AI's own half —
-but this is inference, not a pinned call site. Tried: grepping all decomp
-files for the literal slot index and for the resource id as an immediate;
-tracing all six `g_ResourceStringCache` referrers directly. Stage 7 Task 14
-should re-open this only if the port's own turn-transition flow needs the
-exact trigger condition; the auto-answer mechanism above already answers
-the load-bearing question (does an AI half block on it — no).
+### Intelligence notice and message-bar strings (#18)
+
+0041a570 loads 656 into slot 0x1e7. Its only direct reader (4bfd41,
+address 5e124c) is in the half-start routine. 004493b0 arms 4fd490 on
+briefing creation unless 4fe46c is set. The tent sets that exclusion
+(004caeb0, 0x67). The menu (004d03b0, 0x9ca1) leaves it clear.
+4bfd26..4bfd57 checks the arm, game type (00486e00) and autoplay
+(004c0a10), then calls 00483e50 with audience 2. 4bfd5a clears the arm
+regardless of who opened. A human opening consumes it silently.
+For message 0x78, 00483e50 passes 30000 ms to 0047c010, which sends
+Enter when time expires. An earlier acknowledgement closes it normally.
+
+665, “Enemy Attack Imminent”, is loaded into slot 0x1ef (41c541..41c54f).
+There is no absolute reference to 5e126c in WIN95/Cwg2.exe. The three
+callers of the indexed AI message-bar writer 00434b70 pass constants
+0x1ec (004a6e70), 0x1ed (0044d4e0) and 0x1ee (00475740). The other push
+of 0x1ef at 49eb8a supplies a source line to the save writer. No AI
+message-bar path displays 665.
 
 ## Seat encoding: `g_AiAutoPlay` and who is "the computer" (Stage 7 Task 11)
 
@@ -1620,9 +1616,6 @@ actual decision rule.
   "Order-record fields" above and `Cwg2AiOrderRec` in types.h. Two dwords
   (+0x08, +0x0c) remain fully opaque; +0x1c is opaque but at least known
   not to be touched by the queue writer.
-- str-656 ("Enemy troop movements detected!...") auto-answer mechanism is
-  pinned (see "Half-turn pacing" above) but its own trigger call site
-  is not — bounded dead end, trail documented there.
 
 ## Stage 14 T1: AI LOS sites (2026-09-30)
 

@@ -4944,6 +4944,7 @@ TEST_CASE("Stage 46: the tent plays its side's tune and Taps plays over the casu
 
     auto battle = fresh();
     h.ctx.music = battle.get();
+    CHECK_FALSE(s.model().intelligenceNoticePending);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // objectives -> the tent
     REQUIRE(s.overlayOpen());
     battle = fresh();

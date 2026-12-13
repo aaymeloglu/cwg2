@@ -38,6 +38,8 @@ struct BattleModel {
     // BattleScreen::loadPeriodArt (at enter() and at every day/night crossing, #146).
     bool night = false;
     std::optional<int> selectedUnit;
+    // 4fd490, armed by the briefing and consumed at the very next half start.
+    bool intelligenceNoticePending = false;
     // 004ffa08 and 005072e8: present while assigning, including the 500 ms
     // hold on the new carrier. Ordinary selection keeps this empty.
     std::optional<int> placingCommanderOrg;
