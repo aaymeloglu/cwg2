@@ -649,7 +649,9 @@ void MapRenderer::drawOccupant(IndexedFramebuffer& fb, const BattleModel& model,
 
     // 004d9180: marker follows the live attachment. Only reassignment
     // enlarges it, including the hold on the new carrier after the order.
-    if (bu.attachedOrgIdx >= 0 && bu.side == model.state.currentSide) {
+    // The viewer follows hotseat handovers and stays fixed during an AI
+    // turn. The other gate (leader +0x8c) is zero in shipped data (#368).
+    if (bu.attachedOrgIdx >= 0 && bu.side == model.state.viewerSide()) {
         const auto marker = model.placingCommanderOrg == bu.attachedOrgIdx
                                 ? mapBits_->orgMarkerSelected()
                                 : mapBits_->orgMarker(bu.side, stackPos);
@@ -674,11 +676,7 @@ void MapRenderer::drawOccupant(IndexedFramebuffer& fb, const BattleModel& model,
     // here into battlefield.md's observed rule directly: friendly
     // unselected -> blue, friendly selected -> white, enemy selected ->
     // red, enemy unselected -> none. "Friendly" is model.state.currentSide
-    // (Stage 6 Task 7, same currentSide-vs-playerSide fix as the org-star
-    // gate just above): the side that can currently issue orders, not the
-    // human's originally-picked army -- during Union's half a Confederate
-    // unit reads as the enemy for outline purposes even if the human picked
-    // Confederate at select.
+    // for outlines, which track the side issuing orders even during AI play.
     //
     // BLUE at-rest = a HAS-MOVEMENT-REMAINING indicator (pass-5 Item 1, owner:
     // "units without movement shouldn't have a blue box"). PINNED in
