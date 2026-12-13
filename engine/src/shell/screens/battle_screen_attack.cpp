@@ -340,8 +340,8 @@ AttackResult BattleScreenInput::issueAttackOrderWithChoice(int unitIdx, int toHe
     // attack resets it (finalizeAttack). A kept flag stays armed for the retry.
     const bool armed = chargeArmed(side);
     // orders.md "AI verdict": ai_DrlShouldCharge (004373d0) sets DAT_004f4924 before
-    // 00416c10 -- the AI's analog of the arm gesture. Melee only (0048e740/0048dee0
-    // clear the Charge mode at entry for Range > 1). The port keeps it a local.
+    // 00416c10. Range 1 shares this ladder but becomes a short attack at
+    // 416eac..416ed3, before the order builder tests the flag (#114).
     const bool aiWantsCharge = !armed && model_.state.aiControlled[size_t(side)] && melee &&
         aiShouldCharge(model_.state, unitIdx, toHexId, unitTypes_, weapons_, difficultyForRules());
     const bool charge = (armed || aiWantsCharge) && melee;

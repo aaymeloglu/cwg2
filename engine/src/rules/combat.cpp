@@ -1882,24 +1882,10 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     const int chargeCost = charge &&
         isMeleeDispatch(result.dispatch)
         ? state.units[0].men * opts.chargeRolls / 5 : 0;
-    // Charge pool debit + historyStat credit (Stage 11 Task 4, FIX ROUND --
-    // team-lead spec review) [RE 0044d2b0:24-32, input_ApplyAttackCommand's
-    // payload[2]==3 case]: applies when the charge reaches a melee OR
-    // rear-attack dispatch (a ranged/short attacker zeroes the option at
-    // wrapper entry in the original, `AttackOptions`' Charge citation
-    // -- `charged` stays false, no debit, no credit).
-    //
-    // CORRECTED (fix round): the prior version gated this on `dispatch ==
-    // kMelee` only, missing `kRearAttack` -- WRONG. `input_ApplyAttackCommand`
-    // debits/credits BEFORE any dispatch decision (`0044d2b0:22-30`, entirely
-    // ahead of its own `FUN_0048aba0(unit, currentHex, targetHex, 3)` tail
-    // call), and `0048aba0` itself forwards a rear attack to `0048c510` with
-    // `param_4==3` still intact (the SAME melee-family "HTHCF" parameter this
-    // port's own `result.rearAttack` bool distinguishes at the PRESENTATION
-    // layer only, via `CombatDispatch::kRearAttack` vs `kMelee` -- the
-    // original's own apply-command debit doesn't care which of the two real
-    // wrappers ends up running). So the debit is a melee-FAMILY effect, not
-    // a melee-dispatch-only one.
+    // Only Range 0 can submit payload[2] == 3 (00416c10, orders.md #114).
+    // Range 1 passes through the melee ladder but submits 1 at 416ed3.
+    // 44d32a tests the payload before 0048aba0 can redirect to a rear attack,
+    // so both ordinary and rear melee dispatches pay the price.
     //
     // Debits `moralePool[attacker.side]` by `units[0].men * opts.chargeRolls
     // / -5` (integer division, truncating toward zero -- the SAME unit-zero
