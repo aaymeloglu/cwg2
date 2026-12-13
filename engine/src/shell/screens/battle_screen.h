@@ -645,6 +645,8 @@ private:
     // handover only on a human half, #236) opens the endgame report when dismissed, or the report
     // opens at once when it is empty.
     void beginHalfModalSequence(AppContext& ctx, const EndHalfResult& result);
+    // 00483e50 applies its audience test before putting a notice on screen.
+    void queueNotice(int audience, std::string text, std::string title = {});
     // Queues 00497760's notices, in order, with their titles (rules/presentation.h routNoticeTitle/Body).
     void queueRoutNotices(const std::vector<RoutNotice>& notices);
     // gameplay.md §6b: "<name> (<org>), <type> has arrived." per formation,

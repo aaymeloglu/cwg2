@@ -3048,9 +3048,8 @@ them:
    takes the `g_BattleDestroyedBySide` branch, string_3.txt id 33 ("That
    unit's men could not take any more.\nThey have all deserted."), class 2
    or 3 by a `side==g_CampaignSideFlag && g_CampaignSideFlag!=g_CurrentPlayer`
-   check (not re-derived for the port — see below). Both branches call
-   `FUN_00483e50` unconditionally; there is no silent trapped-destroy path
-   in the original at all. The two message-id/title lookups (`DAT_005e0b28`
+   check. Both branches call `FUN_00483e50`, which decides whether the
+   human sees the message. The two message-id/title lookups (`DAT_005e0b28`
    → slot `0x1e` → resource id `0x1f`(31); `DAT_005e0b30` → slot `0x20` →
    resource id `0x21`(33); both against `DAT_005e10ac`/title resource id
    `0x17e`(382) "NOTICE") were resolved via `0041a570`'s own
@@ -3060,14 +3059,17 @@ them:
    "str-656" section already established (`DAT_005exxxx` symbols in this
    family are cache SLOTS, not the string data itself — Ghidra just failed
    to resolve them to an array index).
-   **Port wiring**: `engine/src/shell/screens/battle_screen.cpp`'s
-   `presentAttackResult` now queues one of the two strings (selected by
-   `hexDistance(attackerHexIdAtStart, defenderHexIdAtStart) == 1`), in the
-   same modal-queue slot as the pre-existing retreat notice (same original
-   function/step, mutually exclusive outcomes) — unconditional, matching
-   the retreat-notice/leader-modal treatment (NOT gated on
-   `aiControlsCurrentSide()`; only outright rejections are silenced for the
-   AI, per this file's own citation).
+   **Audience (#181).** `498d54..498d9b` selects 2 for desertion when the
+   unit belongs to the viewer and the opponent is acting, otherwise 3.
+   `g_CampaignSideFlag` is the viewer in standalone battles too
+   (`4bf856..4bf864` in hotseat, Stage 39 pins §7). The flight checks
+   at `4977d7` and `497b84` already use `BattleState::viewerSide()`.
+   The screen uses the same value via `campaignSideFlag()`. Against a
+   computer, `483ec9..483efd` displays audience 2 only on computer halves
+   and `483f55..483f7a` displays 3 only on human halves. Local hotseat
+   displays both (`483f81..483fe7`). Thus when a computer attack traps
+   your defender, you see its desertion at range but no adjacent surrender
+   notice. The combat report has its own setting.
    **NARROWED (review round)**: gated on `AttackResult::defenderTrappedDestroyed`
    (`combat.h`, set from `RetreatResolution::destroyed`; Stage 15 removed the
    attacker twin `attackerTrappedDestroyed`, since `00498990` never removes the
@@ -3109,12 +3111,6 @@ them:
    scenario). Both reverts were applied by hand, confirmed to fail
    exactly the intended assertion with the rest of the suite green, then
    restored and confirmed byte-identical before committing.
-   **Still open, not re-derived**: the destroyed-branch's own
-   class-2-vs-3 selector (`side==g_CampaignSideFlag &&
-   g_CampaignSideFlag!=g_CurrentPlayer`) is a campaign-mode concept this
-   port's standalone `BattleState` has no equivalent for — the port fires
-   the notice unconditionally instead, matching the existing retreat-notice
-   precedent rather than attempting that gate.
    **Empirical**: `--grind-unit` (BULL1, defender 2000 "Hunt's Battalion",
    attacker 1015 "Holmes' Brigade", seed 42) reaches a real morale break
    (retreat) on attack 2 in practice, confirming the rules pipeline this
