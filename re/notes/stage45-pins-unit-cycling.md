@@ -102,7 +102,7 @@ index. Next / Previous start at the current selection, wrap, and skip entries fl
 
 What §5 sized is ported, add-ons included except the #165 camera half. Where each piece lives:
 
-- **Queue.** `shell/screens/unit_cycle.{h,cpp}` (`UnitCycle`): `order` is `00449cb0`'s walk, generalised from
+- **Queue.** `shell/screens/unit_cycle.{h,cpp}` (`UnitCycle`): `rules/turn.cpp` now owns `unitSelectionOrder` (#161), `00449cb0`'s walk, generalised from
   `BattleScreen::findFirstPlayerUnit`, which remains as the front of the same walk. `sync` rebuilds for the
   current player when the half changes, on a load (`BattleScreen::enter` resets it) and when the number of
   units off the roster changes; nothing else rebuilds (N6). It is called at the top of every event and

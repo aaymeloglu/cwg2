@@ -177,7 +177,7 @@ inline Roster resolveTestRoster(std::vector<UnitRecord> units, std::vector<OrgRe
     return resolveRoster(std::move(units), {}, std::move(orgs), unitTypes, weapons);
 }
 
-// One unit per side. Task 13: UnitCycle::order scans by ORG-table-order
+// One unit per side. Task 13: unitSelectionOrder scans by ORG-table-order
 // + UNITTYPE class priority -- each side needs its own Corps-level
 // (orgLevel==0) org, and each unit needs a class-4 unitTypeId, nonzero
 // movePoints, and an orgNodeId resolving to that side's org to be a

@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "gamedata/turn_schedule.h"
+#include "rules/combat.h"
 #include "rules/combat_basics.h"  // roundHalfAway (00475250)
 #include "rules/movement.h"  // hexColRow/hexIdOf/hexNeighbors
 #include "rules/org_chart.h"
@@ -15,6 +16,18 @@
 namespace cwg2 {
 
 namespace {
+
+// 00449cb0's nine passes per org, one per UNITTYPE.TXT class (Q4; 00449cb0.c lines 25-243): class 4
+// ("Infantry HQ") first, then 11, 12, the combined set {7,8,9,10} (one pass, roster order within it),
+// then 2, 3, 6, 5, 1. A class outside the list is never queued. re/notes/battlefield.md "SELECTION
+// LOGIC -- ANSWERED".
+const std::vector<std::vector<int>>& classPriorityGroups() {
+    static const std::vector<std::vector<int>> kGroups = {
+        {4}, {11}, {12}, {7, 8, 9, 10}, {2}, {3}, {6}, {5}, {1},
+    };
+    return kGroups;
+}
+
 
 // state_ResetUnitsForNewTurn (004c0970, orders.md §5b) -- called from
 // state_StartSideHalf. It has no side test (4c0987..4c09e9 walk every roster
@@ -98,10 +111,57 @@ std::vector<ArrivalInfo> arriveReinforcements(BattleState& state, int side, int 
 
 }  // namespace
 
+std::vector<int> unitSelectionOrder(const BattleState& state, const SpreadTable& unitTypes, int admit) {
+    std::vector<int> candidates;
+    for (size_t i = 0; i < state.units.size(); ++i) {
+        const BattleUnit& u = state.units[i];
+        // 449d55..449d82 uses the live arrival field and MP. Routed units
+        // with MP still qualify. A reinforcement can precede a starting unit.
+        if (u.side != state.currentSide || u.arrivalTurn >= 1 || state.removedFromRoster(u)) continue;
+        if (u.mp <= 0 && int(i) != admit) continue;
+        if (validOrg(state, u.orgIdx)) candidates.push_back(int(i));
+    }
+    std::sort(candidates.begin(), candidates.end(), [&](int a, int b) {
+        return state.units[size_t(a)].rosterIndex < state.units[size_t(b)].rosterIndex;
+    });
+
+    // 0044a350 checks the corps ancestor, including the corps itself.
+    // Preserve the shell's existing corps-level bound for level=3 maps
+    // (stage45-pins-unit-cycling.md Q3/Q6).
+    const int classCol = findColumn(unitTypes, "class");
+    std::vector<int> queue;
+    for (const OrgState& org : state.orgs) {
+        if (org.side != state.currentSide || org.level != 0) continue;
+        for (const auto& group : classPriorityGroups()) {
+            for (int idx : candidates) {
+                const BattleUnit& u = state.units[size_t(idx)];
+                if (state.orgs[size_t(u.orgIdx)].ancestorIds[0] != org.id) continue;
+                const int cls = cellIntAt(unitTypes, u.unitTypeIdx, classCol, -1);
+                if (std::find(group.begin(), group.end(), cls) != group.end()) queue.push_back(idx);
+            }
+        }
+    }
+    return queue;
+}
+
+std::optional<int> autoSelectForHalf(BattleState& state, const RuleTables& tables) {
+    const auto queue = unitSelectionOrder(state, tables.unitTypes);
+    if (queue.empty()) return std::nullopt;
+    return autoSelectForHalf(state, tables, queue.front());
+}
+
+std::optional<int> autoSelectForHalf(BattleState& state, const RuleTables& tables, std::optional<int> head) {
+    if (head) refreshUnitMorale(state, *head, tables);
+    return head;
+}
+
 EndHalfResult TurnController::endHalf(BattleState& state, const RuleTables& tables, bool dayHalf,
                                      const std::function<bool(BattleState&)>& beforeNewSideStart) {
     std::vector<ArrivalInfo> endingSideArrivals = closeHalf(state, tables, dayHalf);
-    return startNextHalf(state, tables, std::move(endingSideArrivals), beforeNewSideStart);
+    auto result = startNextHalf(state, tables, std::move(endingSideArrivals), beforeNewSideStart);
+    // BattleScreen uses startNextHalf directly and selects after its notices.
+    if (!result.battleEnd.over) autoSelectForHalf(state, tables);
+    return result;
 }
 
 std::vector<ArrivalInfo> TurnController::closeHalf(BattleState& state, const RuleTables& tables, bool dayHalf) {

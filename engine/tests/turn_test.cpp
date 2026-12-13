@@ -12,6 +12,7 @@
 #include "gamedata/roster.h"
 #include "gamedata/scenario.h"
 #include "rules/battle_state.h"
+#include "rules/combat.h"
 #include "rules/movement.h"
 #include "rules/turn.h"
 #include "rules_test_util.h"
@@ -968,4 +969,38 @@ TEST_CASE("endHalf: a hook reporting the new side eliminated skips 004c02d0's ar
     CHECK(st.pendingReinforcements.size() == 1);
     CHECK(st.units[0].mp == 0);
     CHECK(st.units[1].fired);
+}
+
+TEST_CASE("Half selection refreshes just the first eligible unit, including a late roster insertion", "[half161]") {
+    auto types = makeUnitTypes();
+    types.rows[1][2] = "4";
+    auto state = buildBattleState(makeSet({makeUnit(1, 0, 101, 0, 9001), makeUnit(2, 0, 202, 0, 9002),
+                                           makeUnit(3, 0, 303, 0, 9002), makeUnit(4, 1, 404, 0, 9001)}, types));
+    state.orgs.resize(2);
+    for (int side : {0, 1}) {
+        auto& org = state.orgs[size_t(side)];
+        org.side = side;
+        org.level = 0;
+        org.id = org.ancestorIds[0] = 100 + side;
+    }
+    for (auto& unit : state.units) {
+        unit.orgIdx = unit.side;
+        unit.mp = 5;
+        unit.stat9 = -1;
+    }
+    std::swap(state.units[1].rosterIndex, state.units[2].rosterIndex);
+    const auto tables = turnTables(types);
+    auto expected = state;
+    refreshUnitMorale(expected, 2, tables);
+    REQUIRE(autoSelectForHalf(state, tables) == 2);
+    CHECK(state == expected);
+    state.units[2].mp = 0;
+    CHECK(autoSelectForHalf(state, tables) == 1);
+    state.units[0].mp = state.units[1].mp = 0;
+    CHECK_FALSE(autoSelectForHalf(state, tables));
+    TurnController::endHalf(state, tables, false);
+    REQUIRE(state.currentSide == 1);
+    const int stored = state.units[3].stat9;
+    CHECK(stored != -1);
+    CHECK(stored == refreshUnitMorale(state, 3, tables));
 }

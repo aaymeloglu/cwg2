@@ -20,10 +20,6 @@ public:
     };
     enum class Step { kNext, kPrevious };
 
-    // 00449cb0(side)'s walk (Q3..Q6): `state.units` indices in queue order. `admit`, when not -1, passes
-    // the MP test whatever its MP (sync's kill rebuild).
-    static std::vector<int> order(const BattleModel& model, const SpreadTable& unitTypes, int side, int admit = -1);
-
     // Builds the queue for the current player when the half changed or a unit left the roster since the
     // last build (Q8's half start and 0046c670 sites), clearing every done flag (Q2). Membership is fixed
     // at the build (N6): nothing else rebuilds. `orderedUnit` is the unit whose order is closing, or -1.

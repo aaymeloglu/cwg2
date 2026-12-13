@@ -2,6 +2,7 @@
 
 #include <array>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -12,6 +13,17 @@
 #include "rules/rule_tables.h"
 
 namespace cwg2 {
+
+// 00449cb0. State indices for the current side. A deletion mid-order can
+// keep the acting unit's place even after its MP has been spent (#240).
+std::vector<int> unitSelectionOrder(const BattleState& state, const SpreadTable& unitTypes, int admit = -1);
+
+// At opening and after the incoming side's reset, select the head and
+// store its refreshed morale (4bff05..4bff87). Empty queues store nothing.
+std::optional<int> autoSelectForHalf(BattleState& state, const RuleTables& tables);
+// The shell already synchronized the queue for the camera and cycling.
+std::optional<int> autoSelectForHalf(BattleState& state, const RuleTables& tables, std::optional<int> head);
+
 
 // One reinforcement TurnController::endHalf placed this call. Enough for the
 // caller (BattleScreen) to build the arrival modal by joining back through
