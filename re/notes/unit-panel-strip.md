@@ -1029,13 +1029,15 @@ unit had moved. **No shot shows an NTERRAIN cell.**
 | 18, 19, 21 | L | Case's Engineers (BULL2H 1009, 4129) | 1 | 0 | matched |
 | 22 | L | Beckham's Bn (BULL2H 1020, 3938) | 33025 | 3 | matched (a second 33025 case) |
 | 22 | R | Iron Brigade (BULL2H 2002, 4526) | 513 | 13 | visual only (clipped) |
-| 24, 25 | R | Army of NE VA (BULL1 2005 at 7520 or BULL2H 2005 at 7720; ambiguous) | 513 | 13 | matched |
+| 24, 25 | R | Army of NE VA (BULL2H 2005 at 7720) | 513 | 13 | matched |
 | 27, 28 | L | Archer's Bde (GETTY2H 1000, 312) | 513 | 13 | matched |
 | 48 | L | Potomac Army (BULL1 1003, 6134) | 33025 | 3 | matched |
 
-Only two shots have hex evidence that doesn't come from the thumbnail:
+Independent map evidence for the starting hexes:
 - Shot 23: `battlefield.md` measured its viewport at cols 63-76, rows 44-51.
   That holds BULL2H 6946 but not BULL1 6134.
+- Shots 24 and 25 show the same BULL2H deployment on the minimap.
+  See the marker comparison in battlefield.md, Round-2 rail connectivity (#156).
 - Shot 48: the neighbour layout, given above.
 
 Shots 13-22 are attributed to BULL2H because their thumbnails agree with the
