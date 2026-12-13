@@ -1214,12 +1214,34 @@ minimap notes above).
 
 ## Round-2 rail connectivity — mechanism confirmed as baked tile art, not a vector overlay (Stage 5, 2026-07-10)
 
-New oracle captures (`24-oracle-union-bar-and-rail.png`, `25-oracle-rail-
-connected-getty-area.png` — BULL1, near the "Warrenton Turnpike" label) show
-a DIFFERENT rail line than the one flagged broken above, rendering **fully
-connected** in the original: a continuous stroked line with regular
-crosstie ticks, crossing terrain (fields, a road, tree clusters) at an
-arbitrary diagonal angle. Hunted for a runtime vector/polyline line-drawer
+**Capture identification (#156).** Both `24-oracle-union-bar-and-rail.png`
+and `25-oracle-rail-connected-getty-area.png` show **BULL2H**. Both right
+panels show Irvin McDowell, Army of NE VA. In both UDTs unit 2005 has
+leader 15504 and 18 movement points. Its starting hex is 7520 in BULL1
+and 7720 in BULL2H. Both MHX records have terrain word 513, so the road
+thumbnail (cell 13) alone cannot decide this.
+
+Both minimaps show the same deployment. In screenshot pixels, start at
+(784,168) for shot 24 or (784,410) for shot 25. Each map cell spans six
+pixels per axis at this scale. Check blue markers in even columns to
+avoid the stagger. For example, the blue square at (976,192) in shot 24
+and (976,434) in shot 25 gives (32,4). The corresponding opening Union
+positions in the two UDTs give the following comparison.
+
+| Unit | Both captures | BULL2H | BULL1 |
+|---|---|---|---|
+| 2009 Franklin | 3204 | 3204 | 7620 |
+| 2010 Boone | 3206 | 3206 | 7616 |
+| 2011 Wilcox | 3402 | 3402 | 7816 |
+| 2017 Palmer | 3009 | 3009 | 7819 |
+| 2001 Schenck | 4625 | 4625 | 7326 |
+| 2000 Keyes | 5623 | 5623 | 7327 |
+| 2003 Richardson | 6837 | 6837 | 7722 |
+
+Shot 24 shows the road and bridge by the Warrenton Turnpike label.
+Shot 25 keeps the panel selection but moves the viewport southwest
+to the continuous diagonal rail line with regular crossties across
+fields, a road and tree clusters. Hunted for a runtime vector/polyline line-drawer
 as the live-session brief hypothesized — **found none**: searched every
 decompiled function name and the extracted strings corpus for line-drawing
 primitives (Bresenham/DDA/PutPixel-style loops), and re-traced
@@ -1232,12 +1254,13 @@ to rail.
 4 comma sub-fields, 7-digit neighbor-connectivity code) is the exact same
 kind of per-tile connectivity pattern as `Road pat`/`Coast`/`Stream`**
 already established for roads/rivers above — confirmed by directly reading
-the column (e.g. tile 858 = `1001001`, tile 854 = `1000101`). The two new
-oracle captures anchor to `BULL1.MLB` id 1011/1031 ("Warrenton Turnpike"),
-resolving via the label-anchor mechanism (mhx.md field 9) to hex(74,20) —
-a **different location** from the previously-flagged broken segment
-(hex(0,40)-(28,54)), so this is new ground truth, not a re-check of the same
-data.
+the column (e.g. tile 858 = `1001001`, tile 854 = `1000101`). In both maps, MLB label 1011
+("Warrenton Turnpike") anchors at 7420 and 1031 at 0236 (MHX field 9).
+The label in shot 24 cannot locate the rail in shot 25. Shot 25's
+viewport covers part of the previously flagged (0,40)–(28,54) segment.
+All 33 rail hexes there have identical MHX field 3 overlay lists in
+BULL1 and BULL2H (rail IDs 850, 851, 854, 857, 858 and 859). The later
+rail investigation below therefore still applies to this capture.
 
 **Confirmed the auto-tiler cluster is editor-exclusive, closing the loop
 the earlier writeup left open.** Traced `FUN_0045ae60`'s sibling gating
