@@ -322,7 +322,7 @@ TEST_CASE("harness T5: a fresh healthy defender never auto-destroys on a single 
     // ISN'T unconditionally destroyed/eliminated.
     CHECK_FALSE(r.defenderDestroyed);
     CHECK(st.units[1].men > 0);
-    CHECK(st.losses.eliminated == std::array<int, 2>{0, 0});
+    CHECK(st.losses.surrendered == std::array<int, 2>{0, 0});
     assertAttackInvariants(before, st, r, 0, 1);
 }
 

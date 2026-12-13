@@ -495,13 +495,8 @@ hospital report, whose file `004ab480` writes.
   call the SAME generic UI-widget constructor, `state_BuildReportWidgetGroup`
   (`004d8b90`, widget-kind 5) — the hospital screen ALSO calls its sibling `state_BuildCasualtyPanelWidgetGroup`
   (`004d8830`, widget-kind 0) for a second control group. Each builds exactly
-  TWO generic controls from a 10-dword-stride table, NOT the report's ten
-  text rows (those are plain word-wrapped prose inside the text panel, not
-  individually laid-out label/value widgets with their own rects/fonts —
-  this **closes the plan's "layout rects/fonts per row" ask negatively**:
-  there is no per-row rect table to pin, because the original doesn't lay
-  the report out that way. The backdrop art + one shared text-panel rect +
-  font is the entire "layout").
+  two generic controls from a 10-dword-stride table. The battle report
+  rows belong to a separate painter, `004306e0`, described below.
 
 **Data-source table (row → accumulator), from `004306e0` (Stage 48, #250).** `004306e0(target, outcome)` paints
 both reports from their wndprocs' `WM_PAINT` (`0042cdd0` for 0x3dc, passing `g_FrameBuffer` and outcome 0; `0042d020` for 0x3d7). Each label is a
@@ -540,6 +535,17 @@ Other differences between the two reports: 0x3dc uses the fonts `[0x5f4128]`/`[0
 `[0x5f2904]`/`[0x5e05fc]` (`4306ff..43071f`). Only 0x3d7 draws the outcome sentence, at y `0x46` (`430b93..430c4b`,
 picked by `outcome` and `g_CampaignSideFlag`), and it stores `outcome` to `g_BattleOutcome` (`430c53`).
 
+**Report layout (#292).** `004306e0` paints both reports at fixed
+coordinates. `43072c..43075a` places the headings at (367,100) and (421,100).
+`430762..430899` places the labels at x 175, y 130 through 310 in steps
+of 20. `4308a1..430a6a` passes the same body face and y positions to
+`00430d00`, which prints the numbers starting at x 385 and 435 through
+`004d5760`. The heading face also draws Turn and Ending Time at (175,350)
+and (175,380) on 0x3dc (`430aff`, `430b65`) or the result at (175,70)
+on 0x3d7 (`430c39..430c4b`). `0049fa20` builds the 14 and 9 pixel faces
+from FONTS rows 65/93 and 212/221 for 0x3dc, FONT5 rows 398/426 and
+346/355 for 0x3d7. Capture 45 shows the larger headings and footer.
+
 **The result screen's side** (Stage 53, #259; `re/export/stage53-evidence/pins-s53-result.md` §1). `00430da0` grades
 side 0's VP share; `0042d020` (music `42d0cc`, art and cursor `42d14c`/`42d1ce`), `004306e0` (`430ba3`) and `00430fc0`
 (the outcome label, `430fde`, `431047`, `4310e0`, `431149`) read it through `g_CampaignSideFlag`. Against the computer
@@ -556,7 +562,7 @@ trapped branch of `00498be0` tests `004748a0([0x519e70], [0x519e74])` (`498d0a`)
 hex it shows string 31 and adds the unit's men to Surrendered (`498d4b`), otherwise string 33 and Deserted
 (`498dbd`). `00497760`'s no-path removal runs only with g_AttackInProgress `[0x4f2794]` clear (`497b38`), so its
 test at `497bcd` always takes the Deserted add (`497c03`) and the Surrendered add (`497be8`) is dead. The port
-keeps the pairs in `LossTotals::deserted` (Deserted) and `LossTotals::eliminated` (Surrendered); the older
+keeps the pairs in `LossTotals::deserted` (Deserted) and `LossTotals::surrendered` (Surrendered); the older
 `0x5e066c` / `0x5f4184` ties were wrong.
 
 **Port status.** Ending Time is ported (Stage 52, #257): `turnDateText` (`gamedata/turn_schedule.h`)

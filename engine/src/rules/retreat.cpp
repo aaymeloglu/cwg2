@@ -279,7 +279,7 @@ RetreatResolution retreatOrDestroy(BattleState& state, int unitIdx, int attackFr
     // keeps 00497760 from running). The presenter picks string 31 (adjacent) or 33
     // from the start hexes (battle_screen.cpp trapped-notice block). The men go to the
     // report's Men Surrendered when 004748a0([0x519e70], [0x519e74]) finds the attack hex
-    // adjacent (498d4b, 0x7d0f98: losses.eliminated), else to Men Deserted (498dbd,
+    // adjacent (498d4b, 0x7d0f98: losses.surrendered), else to Men Deserted (498dbd,
     // 0x7d0f90: losses.deserted); the same test picks the capture mode (trappedCaptureMode).
     // DEVIATION (#64, original defect, not ported): the trapped path has no +0xbc store
     // and sets no out flag, so in a held Charge's exchange 2 the original has the unit
@@ -291,7 +291,7 @@ RetreatResolution retreatOrDestroy(BattleState& state, int unitIdx, int attackFr
     // again and credit its weapon cost and its supply a second time at 498dc8; the port credits both once (below).
     // The zero is also what the battle end reports to the org (DEVIATION #191, campaign_writeback.cpp).
     const WeaponCapture captureMode = trappedCaptureMode(targetHex, attackFromHex, t.map);
-    auto& tally = captureMode == WeaponCapture::kHalfMen ? state.losses.eliminated : state.losses.deserted;
+    auto& tally = captureMode == WeaponCapture::kHalfMen ? state.losses.surrendered : state.losses.deserted;
     tally[size_t(unit.side)] += unit.men;
     result.menBeforeRemoval = unit.men;
     captureWeaponCost(state, unitIdx, unit.men, captureMode, t.weapons);  // on the men before the zero below

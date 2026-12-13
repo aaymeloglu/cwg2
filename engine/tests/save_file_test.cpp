@@ -135,7 +135,7 @@ SaveGame makeFixtureSave() {
     LossTotals& loss = sg.state.losses;
     loss.killed = {5, 3};
     loss.wounded = {2, 1};
-    loss.eliminated = {1, 0};
+    loss.surrendered = {1, 0};
     loss.deserted = {4, 2};
     loss.leadersLost = {1, 0};
     loss.supplyCaptured = {100, 50};

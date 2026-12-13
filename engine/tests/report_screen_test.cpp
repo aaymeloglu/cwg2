@@ -11,6 +11,7 @@
 #include "gamedata/scenario.h"
 #include "gamedata/turn_schedule.h"
 #include "platform/framebuffer.h"
+#include "render/blit.h"
 #include "shell/music_player.h"
 #include "shell/prefs.h"
 #include "shell/screens/campaign_end_screen.h"
@@ -34,7 +35,7 @@ LossTotals makeLosses() {
     l.leadersKilled = {3, 1};
     l.leadersWounded = {5, 4};
     l.deserted = {6, 7};
-    l.eliminated = {9, 10};        // "Men Surrendered" row source
+    l.surrendered = {9, 10};        // "Men Surrendered" row source
     l.supplyCaptured = {11, 12};
     l.weaponCostCaptured = {1041, 26877};  // capture 60's endgame pair
     return l;
@@ -344,7 +345,7 @@ TEST_CASE("corpus: Stage 39 B3: result stage 1 paints only the outcome art, no b
           "the report (0042d020, pins-screens.md §2.2)",
           "[corpus]") {
     const auto pics = cwg2::test::corpusDataRoot() / "CWG2DATA" / "PICS";
-    for (const char* file : {"FONTS.LBM", "REBDEF.LBM", "REBDEF2.LBM"})
+    for (const char* file : {"FONTS.LBM", "FONT5.LBM", "REBDEF.LBM", "REBDEF2.LBM"})
         if (!std::filesystem::exists(pics / file)) SKIP("game data not present at " + (pics / file).string());
     const IndexedImage art1 = loadLbm(pics / "REBDEF.LBM");
     const IndexedImage art2 = loadLbm(pics / "REBDEF2.LBM");
@@ -384,22 +385,63 @@ TEST_CASE("corpus: Stage 39 B3: result stage 1 paints only the outcome art, no b
     // Stage 2: the 2 art above the wood band (kChromeBandTop, y 433), with the report's text inks drawn
     // over it and nothing else.
     constexpr int kArtRows = 433;
-    std::set<int> inks;
     int stage2Diffs = 0;
     for (int y = 0; y < kArtRows; ++y)
         for (int x = 0; x < 640; ++x)
-            if (fb.pixel(x, y) != art2.pixels[size_t(y * 640 + x)]) {
-                ++stage2Diffs;
-                inks.insert(fb.pixel(x, y));
-            }
+            if (fb.pixel(x, y) != art2.pixels[size_t(y * 640 + x)]) ++stage2Diffs;
     CHECK(stage2Diffs > 1000);  // the headline and ten rows
-    CHECK(inks.size() <= 3);    // body ink, headline ink, headline shadow
 
     // The second click dismisses.
     bool fired = false;
     s.setOnDismiss([&](AppContext&) { fired = true; });
     s.handleEvent(ctx, UiEvent::mouseDown(320, 240));
     CHECK(fired);
+}
+
+TEST_CASE("#292 both reports draw the two original faces at fixed coordinates", "[corpus]") {
+    const auto pics = cwg2::test::corpusDataRoot() / "CWG2DATA" / "PICS";
+    for (const char* file : {"FONTS.LBM", "FONT5.LBM", "GAMEOVER.LBM", "REBDEF.LBM", "REBDEF2.LBM"})
+        if (!std::filesystem::exists(pics / file)) SKIP("game data not present at " + (pics / file).string());
+    AppContext ctx{};
+    ctx.paths = GameDataPaths{pics.parent_path()};
+    for (bool mid : {true, false}) {
+        CAPTURE(mid);
+        auto inputs = mid ? midInputs() : endgameInputs();
+        inputs.endingTime = "19:00";
+        inputs.endingDate = "July 22, 1861";
+        ReportScreen report(inputs);
+        report.enter(ctx);
+        if (!mid) report.handleEvent(ctx, UiEvent::mouseDown(320, 240));
+        IndexedFramebuffer actual, expected;
+        report.render(ctx, actual);
+
+        // Independent carve coordinates from 0049fa20, including the different result sheet.
+        const auto sheet = loadLbm(pics / (mid ? "FONTS.LBM" : "FONT5.LBM"));
+        const auto heading = FontAtlas::carve(sheet, {0, mid ? 65 : 398, 224, mid ? 93 : 426,
+                                                       16, 14, 14, "heading"});
+        const auto body = FontAtlas::carve(sheet, {0, mid ? 212 : 346, 300, mid ? 221 : 355,
+                                                    10, 9, 9, "body"});
+        blitImage(expected, loadLbm(pics / (mid ? "GAMEOVER.LBM" : "REBDEF2.LBM")), 0, 0);
+        heading.drawTextPreserve(expected, 367, 100, "Conf.");
+        heading.drawTextPreserve(expected, 421, 100, "Union");
+        if (mid) {
+            heading.drawTextPreserve(expected, 175, 350, report.turnLine());
+            heading.drawTextPreserve(expected, 175, 380, report.endingTimeLine());
+        } else {
+            heading.drawTextPreserve(expected, 175, 70, report.headline());
+        }
+        for (size_t i = 0; i < report.rows().size(); ++i) {
+            const auto& row = report.rows()[i];
+            const int y = 130 + 20 * int(i);
+            body.drawTextPreserve(expected, 175, y, row.label);
+            body.drawTextPreserve(expected, 385, y, std::to_string(row.conf));
+            body.drawTextPreserve(expected, 435, y, std::to_string(row.uni));
+        }
+        for (int y = 0; y < 433; ++y)
+            for (int x = 0; x < 640; ++x)
+                if (actual.pixel(x, y) != expected.pixel(x, y))
+                    FAIL("report differs at " << x << ", " << y);
+    }
 }
 
 TEST_CASE("corpus: #257: the Ending Time line draws below the Turn line and above the wood band", "[corpus][stage52]") {
@@ -428,20 +470,20 @@ TEST_CASE("corpus: #257: the Ending Time line draws below the Turn line and abov
     ReportInputs base = midInputs();
     base.endingTime = "19:00";
     base.endingDate = "July 22, 1861";
-    ReportInputs otherTurn = base;
-    otherTurn.turn = 47;
-    const std::set<int> turn = rowsChanged(base, otherTurn);  // "Turn 5" vs "Turn 47"
-    // The same glyph change on the Ending Time line ("on 5" vs "on 47"), so its rows are the Turn rows moved
-    // down by the line gap: 004306e0's 0x17c - 0x15e = 30 px, a 0x14 row pitch and a half; the port's
-    // kRowPitch (22) and a half is 33.
-    ReportInputs date5 = base, date47 = base;
+    // Change only the last digit of each line. A wider turn number also shifts
+    // the words that follow it, so its changed rows include other glyphs.
+    ReportInputs total45 = base, total44 = base;
+    total45.totalTurns = 45;
+    total44.totalTurns = 44;
+    const std::set<int> turn = rowsChanged(total45, total44);
+    ReportInputs date5 = base, date4 = base;
     date5.endingDate = "5";
-    date47.endingDate = "47";
-    const std::set<int> ending = rowsChanged(date5, date47);
-    REQUIRE_FALSE(ending.empty());
+    date4.endingDate = "4";
+    const std::set<int> ending = rowsChanged(date5, date4);
     REQUIRE_FALSE(turn.empty());
-    CHECK(*ending.begin() - *turn.begin() == 33);
-    CHECK(*ending.rbegin() - *turn.rbegin() == 33);
+    std::set<int> expected;
+    for (int y : turn) expected.insert(y + 30);  // 004306e0: 0x17c - 0x15e
+    CHECK(ending == expected);
     ReportInputs noEnding = base;
     noEnding.endingTime = noEnding.endingDate = "";
     const std::set<int> whole = rowsChanged(base, noEnding);

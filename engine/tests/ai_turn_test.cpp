@@ -1217,7 +1217,7 @@ TEST_CASE("corpus: an AI half runs on BULL1 for BOTH sides without throwing, sta
             CHECK(u.supply >= 0);
         }
         CHECK(harness::ge2(after.losses.killed, before.losses.killed));
-        CHECK(harness::ge2(after.losses.eliminated, before.losses.eliminated));
+        CHECK(harness::ge2(after.losses.surrendered, before.losses.surrendered));
     };
 
     // Real planAiTurn on a real scenario -- genuine attack modals are

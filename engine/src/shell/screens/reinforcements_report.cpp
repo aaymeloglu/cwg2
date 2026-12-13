@@ -31,7 +31,6 @@ constexpr struct {
 constexpr int pageSize = 18;
 constexpr Button firstButton(size_t rows) { return rows > pageSize ? Up : Earlier; }
 constexpr FontAtlas::CarveSpec heading{0, 277, 220, 307, 16, 15, 15, "reinforcements heading (005f44d0)"};
-constexpr FontAtlas::CarveSpec line{0, 212, 300, 221, 10, 9, 9, "reinforcements row (005f4144)"};
 
 // Equal types are common. 004df390 partitions across the equal run,
 // then 004df4f0 swaps the first maximum to the end of each short run.
@@ -75,7 +74,7 @@ void ReinforcementsReport::enter(AppContext& ctx) {
         ctx.style.resolve(ctx.palette.master());
         arrows_ = loadLbm(pics / "MOUSE01.LBM");
         header_ = FontAtlas::carve(loadLbm(pics / "FONT5.LBM"), heading);
-        body_ = FontAtlas::carve(loadLbm(pics / "FONTS.LBM"), line);
+        body_ = FontAtlas::carve(loadLbm(pics / "FONTS.LBM"), kReportRowFontSpec);
     } catch (const std::exception& e) {
         if (ctx.screens) ctx.screens->showNotice(ctx, e.what());
     }

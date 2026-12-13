@@ -597,7 +597,7 @@ players' pumps; S7-4 stays WATCH (neither `play()` changed).
 
 ## Stage 51 deferred refactors (open; fold in at the next touch of the file)
 
-- S51-B1: `LossTotals::eliminated` (`rules/battle_state.h`) is now only the Men Surrendered tally (`0x7d0f98`;
+- S51-B1 (paid with #292): `LossTotals::eliminated` (`rules/battle_state.h`) is now only the Men Surrendered tally (`0x7d0f98`;
   writer `retreat.cpp`'s trapped branch, adjacent arm). Rename it `surrendered` across `retreat.cpp`,
   `save_file.cpp` (`men_surrendered=` stays the key), `report_screen.cpp` and the tests at the next touch.
 
