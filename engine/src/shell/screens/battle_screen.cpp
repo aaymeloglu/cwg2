@@ -1317,6 +1317,7 @@ void BattleScreen::openNextModal() {
     // after this pop uniquely identifies it. Attach the stashed table once.
     if (modalQueuePurpose_ == ModalQueuePurpose::kAttackResult && modalQueue_.empty() && pendingAttackTable_) {
         turnModal_->setTable(std::move(*pendingAttackTable_));
+        turnModal_->enableCombatOk(hud_.buttonSheet(), [this] { input_.playRow(kSoundFxButpressRow); });
         pendingAttackTable_.reset();
     }
 }
@@ -1815,6 +1816,7 @@ void BattleScreen::openTurnModal(std::unique_ptr<NoticeBox> modal) {
 void BattleScreen::openResupplyModal(std::unique_ptr<ResupplyModal> modal) {
     resupplyModal_ = std::move(modal);
     resupplyModal_->setStyle(&resupplyModalStyle_, resupplyModalStyle_.bodyTextInk());
+    resupplyModal_->setOkSheet(hud_.buttonSheet());
     resupplyModal_->setPressSound([this]() { input_.playRow(kSoundFxButpressRow); });
     openModal_ = ModalKind::kResupply;
 }
@@ -2875,6 +2877,11 @@ void BattleScreen::update(AppContext& ctx, double dtSeconds) {
     if (overlay_) {
         overlay_->update(ctx, dtSeconds);
         applyOverlayTransition(ctx);
+        return;
+    }
+    if (turnModalOpen() && turnModal_->okPressActive()) {
+        if (auto held = turnModal_->advanceOkPress(dtSeconds))
+            finishPress(ctx, [this](AppContext& c) { onTurnModalDismissed(c); }, *held);
         return;
     }
     if (resupplyOkFlashing()) {

@@ -280,7 +280,10 @@ public:
     void devOpenObjectivesReport(AppContext& ctx);
     bool resupplyModalOpen() const { return openModal_ == ModalKind::kResupply; }
     const ResupplyModal* resupplyModal() const { return resupplyModal_.get(); }
-    // The ladder is open and its OK is flashing (#280): input is held, and update() finishes the flash.
+    // update() completes a ladder or combat report OK while input is held.
+    bool modalOkFlashing() const {
+        return resupplyOkFlashing() || (turnModalOpen() && turnModal_->okPressActive());
+    }
     bool resupplyOkFlashing() const { return resupplyModalOpen() && resupplyModal_->okPressActive(); }
 
     // ---- Stage 7 Task 14/15: AI turn driver seams --------------------------

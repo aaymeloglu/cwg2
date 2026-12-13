@@ -1,5 +1,7 @@
 #pragma once
 
+#include "shell/battle_ok.h"
+
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -76,10 +78,21 @@ public:
         bodyInk_ = bodyInk;
     }
 
-    // Opts this instance into TABLE mode (Pass-4 item 3): the body is rendered
-    // as the given ModalTable (aligned columns) instead of the word-wrapped
-    // message_. Everything else -- wood style, OK button, dismiss keys -- is
-    // unchanged. Set before the first render (layout reads it lazily).
+    // 0048fb20. Only the combat report opts into this timed OK button.
+    void enableCombatOk(const IndexedImage* sheet, std::function<void()> sound) {
+        combatOk_.emplace();
+        combatOk_->setSheet(sheet);
+        combatOk_->setSound(std::move(sound));
+    }
+    Rect combatOkRect() const { return combatOk_ ? combatOk_->rect() : Rect{}; }
+    bool okPressActive() const { return combatOk_ && combatOk_->active(); }
+    std::optional<std::vector<UiEvent>> advanceOkPress(double seconds) {
+        if (!combatOk_) return std::nullopt;
+        auto held = combatOk_->advance(seconds);
+        if (held) dismissed_ = true;
+        return held;
+    }
+    // Aligned columns take the place of the message. Set before layout.
     void setTable(ModalTable table) { table_ = std::move(table); }
 
     // An optional title line drawn centred above the message (the original's 00483e50 title
@@ -103,6 +116,7 @@ private:
     // one entry per header, shared by layout (panel sizing) and render.
     std::vector<int> colRight_;
     int labelX_ = 0;  // left edge of the label column (table mode)
+    std::optional<BattleOk> combatOk_;
     WidgetGroup widgets_;
     Rect panel_{};
     bool laidOut_ = false;

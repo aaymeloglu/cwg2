@@ -50,7 +50,7 @@ void enterSelectingA(BattleScreen& s, Harness& h) {
 }
 
 void drainTurnModals(BattleScreen& s, Harness& h) {
-    for (int i = 0; i < 16 && s.turnModalOpen(); ++i) s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    for (int i = 0; i < 16 && s.turnModalOpen(); ++i) cwg2::test::pressEnter(s, h.ctx);
     REQUIRE_FALSE(s.turnModalOpen());
 }
 

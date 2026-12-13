@@ -413,6 +413,7 @@ bool settleHalfStart(Proc& p, BattleStats* st) {
         if (b->aiControlled(b->model().state.currentSide) && !g->enterFirst()) return true;
         if (st) st->note(BattleScreenTestApi::turnModalText(*b));
         p.key(UiKey::Enter);
+        if (b->modalOkFlashing()) p.screens->update(p.ctx, 1.0);
     }
     return false;
 }
@@ -477,6 +478,7 @@ bool drainOrderModals(Proc& p, BattleStats* st) {
             if (st) st->note(T::turnModalText(*b));
             ++gHuman.orderModals;
             p.key(UiKey::Enter);
+            if (b->modalOkFlashing()) p.screens->update(p.ctx, 1.0);
         } else if (T::boardExitModalOpen(*b)) {
             ++gHuman.confirms;
             p.key(UiKey::Escape);  // No: keep the unit on the board
@@ -602,6 +604,7 @@ Half playHalf(Proc& p, BattleStats* st, int pauseAfterUpdates = -1, int pauseAft
                 break;
             }
             p.key(UiKey::Enter);
+            if (b->modalOkFlashing()) p.screens->update(p.ctx, 1.0);
             continue;
         }
         triedUpdate = false;

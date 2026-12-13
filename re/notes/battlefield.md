@@ -3511,3 +3511,13 @@ numbers today regardless of which is which).
 
 No STOPs this pass — the string-table route resolved the whole
 investigation in one sitting, per the brief's own time-box steer.
+
+### Combat and supply OK buttons (#313)
+
+00453f70 registers MOUSE01.LBM rectangles (370,137) and (405,137),
+both 35 × 18, at 5815c7 and 5815cb. Both supply dialogs (004bc930,
+004bde40) and the combat report (0048fb20, variant 00429a10) use
+control 0x367. Enter and Space send WM_LBUTTONDOWN in 0048fb20.
+The hit invokes 00485090, with Butpress followed by the pressed and
+normal frames for 60 ms each. Input that arrives during either frame
+waits for the action. Other notices retain their own controls.

@@ -364,7 +364,7 @@ TEST_CASE("Stage 7 Task 15 fix round: a human map click issuing a move order "
     // anything of its own. This isolates the CLICK's own effect from any AI
     // action -- exactly what's needed to pin the guard, not the driver.
     int guard = 0;
-    while (s.turnModalOpen() && guard++ < 8) s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    while (s.turnModalOpen() && guard++ < 8) cwg2::test::pressEnter(s, h.ctx);
     REQUIRE_FALSE(s.turnModalOpen());
     REQUIRE(s.model().state.currentSide == 1);  // still the AI's half -- no update() ran
 
@@ -404,7 +404,7 @@ TEST_CASE("Stage 7 Task 15 fix round: a human map click issuing a move order "
     // unconditionally broken in this fixture.
     s.devFinishEndTurn(h.ctx);
     guard = 0;
-    while (s.turnModalOpen() && guard++ < 8) s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    while (s.turnModalOpen() && guard++ < 8) cwg2::test::pressEnter(s, h.ctx);
     REQUIRE(s.model().state.currentSide == 0);
     REQUIRE_FALSE(s.aiControlled(0));
 

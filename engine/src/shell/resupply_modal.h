@@ -8,13 +8,12 @@
 
 #include "rules/orders.h"
 #include "shell/screen.h"
-#include "shell/button_press_flash.h"
+#include "shell/battle_ok.h"
 #include "ui/radiogroup.h"
 #include "ui/widget.h"
 
 namespace cwg2 {
 
-class Button;
 
 // The resupply ladder's shared modal (Stage 6 Task 8.5): a radio-choice
 // dialog reproducing gameplay.md's `36-resupply-modal.png`/`48-…png` --
@@ -53,10 +52,10 @@ public:
     // 60 ms, then confirms. Input that arrives meanwhile is held. The owner plays the sound
     // (`setPressSound`) and ticks the flash: advanceOkPress returns, once it has confirmed, the input
     // held during it, for the owner to handle after closing the modal.
-    static constexpr int kOkButtonId = 0x367;  // the OK's control id in 004bc930 / 004bde40
-    void setPressSound(std::function<void()> sound) { pressSound_ = std::move(sound); }
-    bool okPressActive() const { return okPress_.active(); }
-    bool okPressedShowing() const { return okPress_.pressedShowing(); }
+    void setOkSheet(const IndexedImage* sheet) { ok_.setSheet(sheet); }
+    void setPressSound(std::function<void()> sound) { ok_.setSound(std::move(sound)); }
+    bool okPressActive() const { return ok_.active(); }
+    bool okPressedShowing() const { return ok_.pressed(); }
     std::optional<std::vector<UiEvent>> advanceOkPress(AppContext&, double dtSeconds);
     SupplyTier selectedTier() const { return options_[size_t(selectedIndex_)].tier; }
 
@@ -74,7 +73,7 @@ public:
     Rect optionRect(int index) const;
     // --- Test seam --- the OK button's own screen rect, same post-layout
     // validity contract as optionRect().
-    Rect okButtonRect() const { return okRect_; }
+    Rect okButtonRect() const { return ok_.rect(); }
     // --- Test seam --- the panel's own screen rect, same post-layout
     // validity contract as optionRect()/okButtonRect().
     Rect panelRect() const { return panel_; }
@@ -91,7 +90,6 @@ private:
     void layout(AppContext&);
     const WidgetStyle& activeStyle(AppContext& ctx) const;
     void confirm();
-    void pressOk();
 
     int poolAvailable_ = 0;
     std::string prompt_;
@@ -100,11 +98,8 @@ private:
     WidgetGroup widgets_;
     Rect panel_{};
     std::array<Rect, 5> optionRects_{};  // populated by layout(); optionRect()'s own backing store
-    Rect okRect_{};                       // populated by layout(); okButtonRect()'s own backing store
+    BattleOk ok_;
     RadioGroup* radios_ = nullptr;        // owned by widgets_; selectTier()'s own backing handle
-    Button* ok_ = nullptr;                // owned by widgets_; drawn pressed during the flash
-    ButtonPressFlash okPress_;
-    std::function<void()> pressSound_;
     int selectedIndex_ = 1;  // defaults to Full -- resupplyLadder's own
                              // citation: Full is available whenever the
                              // unit isn't already at capacity, the common

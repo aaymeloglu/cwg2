@@ -549,6 +549,7 @@ int runScreenshotMode(const GameDataPaths& paths, BattleModel model, const std::
             auto* battle = dynamic_cast<BattleScreen*>(screens.current());
             if (!battle || !battle->turnModalOpen()) break;
             screens.handleEvent(ctx, UiEvent::key(UiKey::Enter));
+            if (battle->modalOkFlashing()) screens.update(ctx, 1.0);
         }
         screens.handleEvent(ctx, UiEvent::ctrl('T'));
         for (int guard = 0; guard < 4; ++guard) {
@@ -556,7 +557,7 @@ int runScreenshotMode(const GameDataPaths& paths, BattleModel model, const std::
             if (!battle || (!battle->turnModalOpen() && !battle->resupplyModalOpen())) break;
             screens.handleEvent(ctx, UiEvent::key(UiKey::Enter));
             auto* after = dynamic_cast<BattleScreen*>(screens.current());
-            if (after && after->resupplyOkFlashing()) screens.update(ctx, 1.0);  // the ladder OK's flash (#280)
+            if (after && after->modalOkFlashing()) screens.update(ctx, 1.0);  // the ladder OK's flash (#280)
         }
     }
 
@@ -569,7 +570,7 @@ int runScreenshotMode(const GameDataPaths& paths, BattleModel model, const std::
     for (int i = 0; i < aiTicks; ++i) {
         auto* battle = dynamic_cast<BattleScreen*>(screens.current());
         if (!battle) break;
-        if ((battle->turnModalOpen() || battle->resupplyModalOpen()) && !battle->resupplyOkFlashing()) {
+        if ((battle->turnModalOpen() || battle->resupplyModalOpen()) && !battle->modalOkFlashing()) {
             screens.handleEvent(ctx, UiEvent::key(UiKey::Enter));
         } else {
             screens.update(ctx, 1.0 / 30.0);

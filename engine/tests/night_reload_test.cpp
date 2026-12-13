@@ -178,7 +178,7 @@ TEST_CASE("corpus: after dusk, closing an overlay restores the night palette (#1
     BattleScreen s(BattleModel(c.scenario()), /*rngSeed=*/11, /*aiRngSeed=*/23);
     s.enter(c.ctx);
     playToTurn(s, c.ctx, 6);
-    while (s.turnModalOpen()) s.handleEvent(c.ctx, UiEvent::key(UiKey::Enter));
+    while (s.turnModalOpen()) cwg2::test::pressEnter(s, c.ctx);
     REQUIRE(pressHudButton(s, c.ctx, BattleHud::kTentButtonIndex));
     REQUIRE(s.overlayOpen());
     const auto night = installedPalette(c.ctx.paths, true);
@@ -254,7 +254,7 @@ TEST_CASE("a crossing with a missing night file keeps the day art and the half s
             const IndexedImage* daySheet = mapBitsSheet(s);
             for (int half = 0; half < 3; ++half) s.devFinishEndTurn(h.ctx);
             REQUIRE(s.model().state.turn == 2);
-            while (s.turnModalOpen()) s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+            while (s.turnModalOpen()) cwg2::test::pressEnter(s, h.ctx);
             REQUIRE_NOTHROW(s.devFinishEndTurn(h.ctx));  // the crossing into turn 3
             REQUIRE(s.model().state.turn == 3);
             CHECK(s.turnModalOpen());  // beginHalfModalSequence still ran

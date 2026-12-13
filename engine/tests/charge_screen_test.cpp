@@ -588,7 +588,7 @@ TEST_CASE("#142 [RE 0048aba0:407,760 / 00490290]: an executed attack resets the 
         CHECK_FALSE(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
         REQUIRE(s.turnModalOpen());
         CHECK(s.hud().chargeArmed(0));  // the HUD holds the icon beyond the logical reset (#276)
-        while (s.turnModalOpen()) s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        while (s.turnModalOpen()) cwg2::test::pressEnter(s, h.ctx);
         CHECK_FALSE(s.hud().chargeArmed(0));
     }
     SECTION("refused (code 7, kLosingHeart)") {
@@ -598,7 +598,7 @@ TEST_CASE("#142 [RE 0048aba0:407,760 / 00490290]: an executed attack resets the 
         clickConfedModeIcon(s, h.ctx);
         s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 6));
         REQUIRE_FALSE(s.model().state.units[0].fired);
-        while (s.turnModalOpen()) s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        while (s.turnModalOpen()) cwg2::test::pressEnter(s, h.ctx);
         CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));  // 00491260:74 clears on code 7 (#153)
         CHECK(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
         clickConfedModeIcon(s, h.ctx);  // row 2: the disarm branch, nothing armed
@@ -802,12 +802,12 @@ namespace {
 void enterAtNight(BattleScreen& s, AppContext& ctx) {
     s.enter(ctx);
     selectKeepingStat9(s, [&] {
-        while (s.turnModalOpen()) s.handleEvent(ctx, UiEvent::key(UiKey::Enter));
+        while (s.turnModalOpen()) cwg2::test::pressEnter(s, ctx);
         REQUIRE(s.devSelectHex(505));
     });
 }
 void dismissModals(BattleScreen& s, AppContext& ctx) {
-    while (s.turnModalOpen()) s.handleEvent(ctx, UiEvent::key(UiKey::Enter));
+    while (s.turnModalOpen()) cwg2::test::pressEnter(s, ctx);
 }
 }  // namespace
 
@@ -1507,7 +1507,7 @@ TEST_CASE("A human Charge stays lit through the result and clears at the melee t
     CHECK(sampleConfedModeIcon(during) == kFillConfedOn);
     for (int i = 0; i < 16 && s.turnModalOpen(); ++i) {
         CHECK(s.hud().chargeArmed(0));
-        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        cwg2::test::pressEnter(s, h.ctx);
     }
     REQUIRE_FALSE(s.turnModalOpen());
     CHECK_FALSE(s.hud().chargeArmed(0));
@@ -1548,7 +1548,7 @@ TEST_CASE("#254 [RE 00476e60:477436, 0049af00, 0048aba0:43]: an executed compute
         REQUIRE(s.turnModalOpen());
         for (int i = 0; i < 16 && s.turnModalOpen(); ++i) {
             CHECK(s.hud().chargeArmed(0));
-            s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+            cwg2::test::pressEnter(s, h.ctx);
         }
         REQUIRE_FALSE(s.turnModalOpen());
     }
