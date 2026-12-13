@@ -363,15 +363,23 @@ called out prominently below, not just in the Unpinned list.**
    neither of those, so in practice the gate always applies for classes
    1/5), `supply>=2`, and `movePoints > 9` (class 1 formation 0, or class 5)
    or `> 6` (class 1 formation 1); else mode 0. Confirmed verbatim.
-3. **Attack click** — `input_HandleAttackClick` (`00416c10`, read whole):
-   Range>1 branch (`:31`) never touches the charge flag at all (dispatches
-   straight to `input_BuildAttackCommand`/submit, no `payload[2]` write from
-   `DAT_004f4924`). The melee branch (`:186-`) builds `payload[2]` from
-   THREE cases, not two: `iVar1==1` (a separate move-then-attack sub-flow,
-   unrelated to charge, `payload[2]=1`) → else `DAT_004f4924==0 ?
-   payload[2]=2 : payload[2]=3` (`:186-213`). Confirmed verbatim (the
-   brainstorm's "melee branch: payload[2]=charge?3:2" is right, just
-   incomplete about the sibling `==1` case, which is out of Charge's scope).
+3. **Attack click (#114).** No weapon with Range ≥ 1 can issue a Charge.
+   All four direct calls to `input_BuildAttackCommand` are in
+   `input_HandleAttackClick` (`00416c10`). The builder copies nine dwords
+   unchanged (`44c0f1..44c10e`). The caller loads weapon Range into EBX
+   at `416c48` and compares it with 2 at `416c4f..416c52`.
+
+   | Range | How the caller sets payload[2] | Builder call |
+   |---|---|---|
+   | ≥ 2 | 0 from ESI (`416c24`, `416cbe`) | `416cf6` |
+   | 1 | EBX still holds Range after the optional move and formation commands. `416eac..416eaf` selects 1 (`416ed3`). | `416ee7` |
+   | 0 | `416f2d..416f38` reads the Charge flag at `004f4924`. Clear selects 2 (`416f43`), set selects 3 (`416f9a`). | `416f57`, `416fb7` |
+
+   Range 1 still runs the melee legality checks below, including the extra
+   supply check for an armed Charge. A successful order always becomes a
+   short attack. The debit and credit require payload[2] = 3 at
+   `44d32a..44d332`, before any wrapper clears the flag. The Range 1 supply
+   and pricing tests in `charge_test.cpp` cover both sides of this distinction.
 4. **Legality gate** — `combat_DrlCanWeAttack` (`00491260`, read whole):
    `:66-77`, `DAT_004f4924!=0` → `FUN_00464a70(unit,targetHex,
    DAT_004f9ed4,1,&roll)` (`DAT_004f9ed4` = the penultimate move-path hex,

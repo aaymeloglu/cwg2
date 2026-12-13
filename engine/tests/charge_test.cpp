@@ -764,7 +764,7 @@ TEST_CASE("resolveAttack: an accepted Charge with a RANGED (Range>1) attacker at
 }
 
 TEST_CASE("resolveAttack: an accepted Charge on a ranged (Range>1) attack is ignored -- no "
-          "debit, no historyStat credit, charged=false [RE 0048e740:38-39]") {
+          "debit, no historyStat credit, charged=false [RE 416cbe, 416cf6]") {
     // Compared against a charge=false run at the SAME seed rather than an
     // absolute post-attack value (this attack's own comboMoraleAndVp
     // mechanism moves `moralePool` regardless of charge, this test's own
@@ -801,9 +801,7 @@ TEST_CASE("resolveAttack: an accepted Charge on a ranged (Range>1) attack is ign
     CHECK(stCharge.units[0].historyStat == stPlain.units[0].historyStat);
 }
 
-TEST_CASE("resolveAttack: an accepted Charge on a Range==1 (0048dee0's own \"medium\"/"
-          "short-no-return) attack is ALSO ignored, the same as a truly ranged one [RE "
-          "0048dee0:34-35]") {
+TEST_CASE("resolveAttack: Range 1 submits a short attack even after Charge approval [RE 416eac..416ed3]") {
     Fixture fx;
     auto run = [&](bool charge) {
         ScenarioSet set = makeAttackChargeSet(fx, 97, 200, 200, /*attackerWeaponId=*/502);  // Range 1
