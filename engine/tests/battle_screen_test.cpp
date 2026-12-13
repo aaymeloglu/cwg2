@@ -2137,6 +2137,72 @@ std::vector<std::pair<std::string, std::string>> drainTitledModals(Harness& h, B
 }
 }  // namespace
 
+TEST_CASE("Combat notices respect the acting half and keep the report last", "[notice228]") {
+    for (int ai : {0, 1}) {
+        CAPTURE(ai);
+        Harness h;
+        BattleScreen s(makeTestModel(1 - ai));
+        BattleScreenTestApi::setAiSide(s, ai, true);
+        s.enter(h.ctx);
+        REQUIRE(s.turnModalOpen() == (ai == 1));
+        if (s.turnModalOpen()) pressEnter(s, h.ctx);
+        AttackResult r;
+        r.ok = true;
+        r.defenderRetreated = true;
+        r.attackerOutcomeKind = CombatOutcomeKind::kRetreat;
+        r.defenderLeaderReplaced = true;
+        r.routNotices = {routNotice(kRoutFledId, kWarningTitleId, 2, 1),
+                         routNotice(kRoutEarlyDeleteId, kNoticeTitleId, 3, 0)};
+        s.presentAttackResult(h.ctx, r);
+        const auto seen = drainTitledModals(h, s);
+        REQUIRE(seen.size() == (ai == 0 ? 3 : 5));
+        if (ai == 0) {
+            CHECK(seen[0].second == kRoutFledText);
+        } else {
+            CHECK(seen[0].second == kDefenderRetreatedText);
+            CHECK(seen[1].second == kRoutEarlyDeleteText);
+            CHECK(seen[2].second == kAttackersWithdrewText);
+        }
+        CHECK(seen[seen.size() - 2].second.find("defending general") != std::string::npos);
+        CHECK(seen.back().second == BattleScreen::formatAttackResultModal(r));
+    }
+}
+
+TEST_CASE("Arrival notices belong to the half that placed the unit and block AI planning", "[notice228]") {
+    Harness h;
+    BattleScreen s(makeTestModel(1));
+    BattleScreenTestApi::setAiSide(s, 0, true);
+    s.enter(h.ctx);
+    REQUIRE_FALSE(s.turnModalOpen());
+    EndHalfResult half;
+    half.endingSideArrivals = {ArrivalInfo{1}};
+    half.arrivals = {ArrivalInfo{0}};
+    BattleScreenTestApi::beginHalfAfterSweepForTest(s, h.ctx, {routNotice(kRoutFledId, kWarningTitleId, 2, 1)}, half);
+    for (int i = 0; i < 3; ++i) s.update(h.ctx, 1.0);
+    const auto seen = drainTitledModals(h, s);
+    REQUIRE(seen.size() == 2);
+    CHECK(seen[0].second.find("has arrived.") != std::string::npos);
+    CHECK(seen[1].second == kRoutFledText);
+}
+
+TEST_CASE("A hotseat retry precedes the handover even when the incoming player cannot spot it", "[notice228]") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    pressEnter(s, h.ctx);
+    auto& state = BattleScreenTestApi::modelForTest(s).state;
+    state.fogOfWar = true;
+    state.units[1].spotted = false;
+    REQUIRE_FALSE(state.unitVisible(1));
+    EndHalfResult half;
+    half.endingSideArrivals = {ArrivalInfo{1}};
+    BattleScreenTestApi::beginHalfAfterSweepForTest(s, h.ctx, {}, half);
+    const auto seen = drainTitledModals(h, s);
+    REQUIRE(seen.size() == 2);
+    CHECK(seen[0].second.find("has arrived.") != std::string::npos);
+    CHECK(seen[1].second == s.turnModalMessage());
+}
+
 TEST_CASE("Stage 44: an attack's 00497760 notices show with their titles, in call order, after 00498be0's "
           "notices and before the withdrawal [RE pins-rout-body.md §5, §7; 48b6cb..48f4bd]",
           "[stage44]") {
@@ -2206,14 +2272,14 @@ TEST_CASE("Stage 44: the withdrawal (29) follows the trapped notice (31/33): 004
 }
 
 TEST_CASE("Stage 44: the rally sweep's 00497760 notices show after the handover and before the new side's "
-          "arrivals, every audience alike [RE 004bf710 4bfede; pins-rout-body.md §5]",
+          "arrivals, all audiences in hotseat [RE 004bf710 4bfede; pins-rout-body.md §5]",
           "[stage44]") {
     Harness h;
     BattleScreen s(makeTestModel());
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal
 
-    // Audience 2 (167's) and 3 (255's) both show: the port shows every notice (#228 routes them). The new
+    // Audience 2 (167's) and 3 (255's) both show: hotseat shows every notice. The new
     // side's arrival (004c02d0, after 00497f60) comes last.
     EndHalfResult half;
     half.arrivals = {ArrivalInfo{/*stateIndex=*/0}};
@@ -2327,10 +2393,11 @@ TEST_CASE("Stage 44/48: a sweep that empties the new side shows the handover on 
     ai.enter(ha.ctx);
     ai.handleEvent(ha.ctx, UiEvent::key(UiKey::Enter));
     const int turn = ai.model().state.turn;
-    BattleScreenTestApi::beginHalfAfterSweepForTest(ai, ha.ctx, {routNotice(kRoutEarlyDeleteId, kNoticeTitleId, 3, 0)}, {}, end);
+    BattleScreenTestApi::beginHalfAfterSweepForTest(ai, ha.ctx,
+        {routNotice(kRoutEarlyDeleteId, kNoticeTitleId, 3, 0), routNotice(kRoutFledId, kWarningTitleId, 2, 1)}, {}, end);
     for (int i = 0; i < 5; ++i) ai.update(ha.ctx, 1.0);
     REQUIRE(ai.turnModalOpen());
-    CHECK(BattleScreenTestApi::turnModalTitle(ai) == "NOTICE");
+    CHECK(BattleScreenTestApi::turnModalTitle(ai) == "WARNING");
     CHECK_FALSE(ai.overlayOpen());
     CHECK(ai.model().state.turn == turn);
     CHECK(ai.model().state.currentSide == 0);
@@ -7265,7 +7332,7 @@ TEST_CASE("#261: the half-start sweep's flight voice and camera wait behind the 
         CHECK_FALSE(s.turnModalOpen());
         CHECK(rouVoices(s) == 1);
     }
-    SECTION("an AI half: the driver's unseen dismissal of the handover plays it") {
+    SECTION("an AI half without a handover plays the flight immediately") {
         Harness h;
         BattleScreen s(makeTestModel());
         BattleScreenTestApi::setAiSide(s, 1, true);
@@ -7273,10 +7340,9 @@ TEST_CASE("#261: the half-start sweep's flight voice and camera wait behind the 
         s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
         BattleScreenTestApi::modelForTest(s).state.currentSide = 1;  // the computer's half starts
         BattleScreenTestApi::beginHalfAfterSweepForTest(s, h.ctx, {}, {}, std::nullopt, {oneHexFlight(s, 1)});
-        REQUIRE(s.turnModalOpen());
-        CHECK(rouVoices(s) == 0);
-        s.update(h.ctx, 0.001);  // the driver plans the half: dismissIncomingHandoverModal
-        CHECK_FALSE(BattleScreenTestApi::turnModalText(s) == s.turnModalMessage());
+        CHECK_FALSE(s.turnModalOpen());
+        CHECK(rouVoices(s) == 1);
+        s.update(h.ctx, 0.001);
         CHECK(rouVoices(s) == 1);
     }
     SECTION("a sweep end with the handover: its dismissal plays the flight, then the report opens") {

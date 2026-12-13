@@ -627,26 +627,16 @@ private:
     // Applies a deferred overlay transition once the active overlay's event
     // handling has returned.
     void applyOverlayTransition(AppContext& ctx);
-    // Builds the modal sequence for one endHalf() transition, in the order
-    // the player sees them: (1) `result.endingSideArrivals`' combined
-    // arrival modal, if any -- round-3 spec review: the ending side's own
-    // same-half retry pass is genuinely modal-worthy, not silent (see
-    // rules/turn.h's own citation); (2) the handover modal for
-    // model_.state's now-current side/turn (also sets turnModalMessage_,
-    // the existing test seam); (3) `result.arrivals`' combined arrival
-    // modal, if any. Queues them into modalQueue_ and opens the first via
-    // openNextModal(). Shared by enter() (turn 1's opening modal, an
-    // EndHalfResult{} default -- no arrivals possible before any half has
-    // run, so the queue is just the one handover message) and endTurn()
-    // (every subsequent half). The half-start rally sweep's flights (sweepRoutFlights_: voice and camera)
-    // and 00497760 notices (sweepRoutNotices_) go between (2) and (3): the sweep runs after the handover
-    // and before the new side's arrivals (#80, #261).
+    // The ending half's arrivals, the human handover, the new half's sweep
+    // flights and notices, then its arrivals. An empty queue runs the selection
+    // and camera tail immediately, including at an AI opening.
     // When the sweep emptied the new side (`result.battleEnd`, #83) there is no (3): the queue (the
     // handover only on a human half, #236) opens the endgame report when dismissed, or the report
     // opens at once when it is empty.
     void beginHalfModalSequence(AppContext& ctx, const EndHalfResult& result);
     // 00483e50 applies its audience test before putting a notice on screen.
-    void queueNotice(int audience, std::string text, std::string title = {});
+    void queueNotice(int audience, std::string text, std::string title = {},
+                     std::optional<int> actingSide = std::nullopt);
     // Queues 00497760's notices, in order, with their titles (rules/presentation.h routNoticeTitle/Body).
     void queueRoutNotices(const std::vector<RoutNotice>& notices);
     // gameplay.md §6b: "<name> (<org>), <type> has arrived." per formation,
@@ -668,9 +658,7 @@ private:
     // not the cached handover text.
     void openNextModal();
     // Presents and pops the flight entries at modalQueue_'s front (#261), so the queue's front is a box
-    // or the queue is empty. A flight entry is never first in a sequence (the handover or the ending
-    // side's arrivals precede it) except on a sweep end with no handover, so the two callers are the box's
-    // dismissal (onTurnModalDismissed) and that sweep end (beginHalfModalSequence).
+    // or the queue is empty. Runs at half start and after each dismissal.
     void runQueuedFlights();
 
     // The Rest or Dig In button's order after its feedback (004bad20, #281): the "Enter amount to

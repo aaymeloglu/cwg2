@@ -8927,6 +8927,27 @@ credit) repeats the tests with the roles swapped: defender slots −0.1/−0.15/
 `48cd74` quirk) adds nothing. Note the attacker loop includes A1's slot `0x519e4c` when
 `[0x519e7c]` = 2.
 
+### Local battle notices (#228)
+
+`00483e50` decides who sees a notice before opening it. In local hotseat
+all audiences show (`483f81..483fe7`). In computer games, `004c0a10` reads
+autoplay for the acting half. The display branches are `483ec9..483efd`
+for 2, `483f14..483f1e` for 1 and `483f35..483f7a` for 0 and 3.
+
+| Audience | Human half | Computer half | Queued notices |
+|---|---|---|---|
+| 0 | Yes | No | Arrivals (`4c062d`), handover (`4bfe98`), refusal via `004b55a0` |
+| 1 | Yes | Yes | Mortal wounds (`00462cf0`, strings 14 and 15) |
+| 2 | No | Yes | Desertion of the viewer's defender (#181), flight notices tagged 2 |
+| 3 | Yes | No | Defender retreat and surrender (`00498be0`), other desertion, attacker withdrawal (`00498990`), flight notices tagged 3 |
+
+`00497760` tags 255 as 3, 167 as 2 and 257 by side (`4977f9`, `497ba6`,
+`497e58..497e8f`, Stage 44 flight pins §5). A retry arrival at the end
+of a half belongs to the side before the flip (`4bf72d`). An arrival
+after the sweep belongs to the incoming side (`004c02d0`). Filtering
+before enqueueing preserves that distinction. The AI waits for any box
+that remains. The report table follows its own `0048f7a0` preference.
+
 ### `00483e50` audience 3 (Task: T4) — PINNED: not shown to the human during an AI attack
 
 `00483e50(msg, audience, …)` (`pins/raw-483e50.txt`); `ebp` = show the box, `ebx` = AI answers.
