@@ -322,10 +322,13 @@ public:
     // the draw stores a refreshed stat9 (0049d120 49d31b, 0049c5e0 49c6e3).
     // The port stores here, not in the renderer; a later repaint of an
     // unchanged unit writes the same value (00467860 does not read +0x7c).
-    void noteSelection(int side, int unitIdx) {
+    void showSelection(int side, int unitIdx) {
         hud_.noteSelection(side, unitIdx);
         hud_.releaseChargeIcon();
         resetCharge(side);
+    }
+    void noteSelection(int side, int unitIdx) {
+        showSelection(side, unitIdx);
         refreshUnitMorale(model_.state, unitIdx, ruleTables());
     }
 

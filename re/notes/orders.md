@@ -3917,3 +3917,12 @@ the OK's press flash (`00485090`, av.md, #280); there is no cancel. Its default 
 affordable rung with a nonzero cost in the order Over, No, Qrtr, Half, Full; when no rung qualifies it
 closes at once and returns `0x414`.
 
+### Opening and half-start selection (#161)
+
+004bf710 runs 00449cb0 at 4bff05, installs queue[0] at 4bff0e and
+selects it at 4bff87. The panel path 0044a790 → 0049de60 → 0049d120
+stores stat9 at 49d31b. The rules-only turn and grind now apply the
+same selection as the screen. The screen waits for handover and arrival
+notices and then reselects a saved unit on restore (40c5c6). CLI battles
+already use BattleScreen. The queue retains the Corps-level scope in
+stage45-pins-unit-cycling.md Q3/Q6.

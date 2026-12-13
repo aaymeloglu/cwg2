@@ -1309,8 +1309,8 @@ and headless, grind and replay runs never draw, so the renderer is the wrong pla
    A store at selection keeps that rule: the ladder reads the selection value, as `00416c10` does.
 
 **Port bounds and side findings (not in scope).**
-- Headless turn runs have no half-start auto-select, because `00449cb0` lives in the shell
-  (`findFirstPlayerUnit`). Moving it into rules would grow the scope; offer it as an option.
+- #161 moved 00449cb0 into rules. Both rules-only turns and the opening
+  of the attack grind now apply the same queue-head store as the screen.
 - The original sets `g_DefendingUnitNum = D0` at every attack tail; the port's enemy panel
   (`lastSelected_`) does not follow it. This is a UI divergence and an issue-draft candidate.
 - Once #42 lands, its `00467a60` org-wide credits change a shown unit's inputs without a store, and

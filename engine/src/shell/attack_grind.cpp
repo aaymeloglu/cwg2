@@ -3,6 +3,7 @@
 #include <cstdio>
 
 #include "rules/combat.h"
+#include "rules/turn.h"
 #include "rules/movement.h"
 #include "rules/rng.h"
 #include "rules/stat_roller.h"
@@ -111,7 +112,9 @@ GrindRunResult runAttackGrind(BattleModel model, const SpreadTable& unitTypes, c
     // refreshed stat9 (0044a790 -> 0049d120 49d31b). The grind has no selection, so it stores once here, at
     // the attacker's own hex; resolveAttack's tail store covers every later attack.
     const LiveRuleTables tables{unitTypes, weapons, model.set.map, tileInfo, terrFx, transFx};
-    refreshUnitMorale(model.state, *attackerIdx, tables);
+    // The opening selection may also be the requested defender (#161).
+    if (autoSelectForHalf(model.state, tables) != attackerIdx)
+        refreshUnitMorale(model.state, *attackerIdx, tables);
 
     StdRng rng(request.seed);
     int ran = 0;

@@ -189,12 +189,9 @@ void BattleScreen::selectFirstPlayerUnit() {
     // The half start builds the queue and selects its head (4bff05, then [0x5e1730] = queue[0] at
     // 4bff0e). currentSide, not playerSide -- see centerCameraOnFirstPlayerUnit's own citation.
     unitCycle_.sync(model_, unitTypes_);
-    if (const std::optional<int> unitIdx = unitCycle_.front()) {
-        selectUnit(*unitIdx);
-    } else {
-        model_.selectedUnit.reset();
-        input_.recomputeMoveRange();
-    }
+    model_.selectedUnit = autoSelectForHalf(model_.state, input_.ruleTables(), unitCycle_.front());
+    if (model_.selectedUnit) input_.showSelection(model_.state.currentSide, *model_.selectedUnit);
+    input_.recomputeMoveRange();
 }
 
 void BattleScreen::cycleSelection(UnitCycle::Step step) {

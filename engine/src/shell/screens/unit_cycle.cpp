@@ -2,20 +2,11 @@
 
 #include <algorithm>
 
+#include "rules/turn.h"
+
 namespace cwg2 {
 
 namespace {
-
-// 00449cb0's nine passes per org, one per UNITTYPE.TXT class (Q4; 00449cb0.c lines 25-243): class 4
-// ("Infantry HQ") first, then 11, 12, the combined set {7,8,9,10} (one pass, roster order within it),
-// then 2, 3, 6, 5, 1. A class outside the list is never queued. re/notes/battlefield.md "SELECTION
-// LOGIC -- ANSWERED".
-const std::vector<std::vector<int>>& classPriorityGroups() {
-    static const std::vector<std::vector<int>> kGroups = {
-        {4}, {11}, {12}, {7, 8, 9, 10}, {2}, {3}, {6}, {5}, {1},
-    };
-    return kGroups;
-}
 
 int removedCount(const BattleState& state) {
     return int(std::count_if(state.units.begin(), state.units.end(),
@@ -23,59 +14,6 @@ int removedCount(const BattleState& state) {
 }
 
 }  // namespace
-
-std::vector<int> UnitCycle::order(const BattleModel& model, const SpreadTable& unitTypes, int side, int admit) {
-    const Roster& roster = model.set.roster;
-    const std::vector<UnitRecord>& units = roster.units;
-    const int classCol = findColumn(unitTypes, "class");
-    std::vector<int> queue;
-
-    // 00449cb0's outer org-table walk also filters on echelon level, chosen by DAT_004ec18c, the
-    // scenario's `level=` key (Q3: 00471f80 stores atoi at struct +0x834, 0x4eb958 + 0x834 = 0x4ec18c;
-    // BULL1 is 2). The port fixes the walk to Corps level (orgLevel == 0), which is the original's for
-    // `level=2` files: the pinned opening selection, "Potomac Army" (the oracle shots' BULL2H unit 1015;
-    // BULL1's 1003, attached to Corps-level org 1000, BULL1.ORG row 168, whose divisionOrgId is 99999),
-    // matches there. Port bound pending #42: `level=3` files walk Division orgs in the original (Q3, Q6),
-    // so their order differs here; membership does not, bar three corpus units (Q7). A side with no
-    // Corps-level org has an empty queue, as "no at-start units for this side" does.
-    for (const OrgRecord& org : roster.orgs) {
-        if (org.side != side || org.orgLevel != 0) continue;
-
-        for (const std::vector<int>& classGroup : classPriorityGroups()) {
-            for (size_t i = 0; i < units.size(); ++i) {
-                const UnitRecord& u = units[i];
-                // The LIVE on-board unit (BattleUnit), not the static roster UnitRecord: a reinforcement
-                // that has since arrived passes exactly like an at-start unit, and the roster's own
-                // arrivalTurn/movePoints never change (rules/ never writes back to ScenarioSet). nullopt
-                // from stateIndexForRoster is "never on the map, or still a pending reinforcement":
-                // skipped, as the original reads only on-board records.
-                const std::optional<int> stateIdx = model.state.stateIndexForRoster(int(i));
-                if (!stateIdx) continue;
-                const BattleUnit& bu = model.state.units[size_t(*stateIdx)];
-                // Q5 (449d55..449d82): arrival +0x98 < 1 (the live field, zeroed on arrival: orders.md
-                // §5c, rules/turn.cpp's arriveReinforcements), MP +0xa0 > 0, side +0xb4 == side. No test
-                // of routed state, strength, supply or fog.
-                if (bu.arrivalTurn >= 1) continue;
-                if (model.state.removedFromRoster(bu)) continue;  // deleted from the original's roster
-                if (bu.mp <= 0 && *stateIdx != admit) continue;
-                if (bu.side != side) continue;
-
-                const int typeIdx = roster.unitTypeIndex(u);
-                const int unitClass = cellIntAt(unitTypes, typeIdx, classCol, -1);
-                if (std::find(classGroup.begin(), classGroup.end(), unitClass) == classGroup.end()) continue;
-
-                // 0044a350's org-membership test, Corps-level branch (Q6): the unit's OWN org record's
-                // corpsOrgId ancestor equals the candidate corps org's id (self-inclusive, so
-                // directly-attached HQ units match their own corps too).
-                const int orgIdx = roster.orgIndex(u);
-                if (orgIdx < 0 || roster.orgs[size_t(orgIdx)].corpsOrgId != org.id) continue;
-
-                queue.push_back(*stateIdx);
-            }
-        }
-    }
-    return queue;
-}
 
 void UnitCycle::sync(const BattleModel& model, const SpreadTable& unitTypes, int orderedUnit) {
     const BattleState& state = model.state;
@@ -91,7 +29,7 @@ void UnitCycle::sync(const BattleModel& model, const SpreadTable& unitTypes, int
     // player. The original's immediate rout delete (497848) rebuilds for the side of the record that
     // slid into the deleted slot, which can be the enemy's.
     entries_.clear();
-    for (const int unitIdx : order(model, unitTypes, state.currentSide, admit)) entries_.push_back({unitIdx, false});
+    for (const int unitIdx : unitSelectionOrder(state, unitTypes, admit)) entries_.push_back({unitIdx, false});
     built_ = true;
     turn_ = state.turn;
     side_ = state.currentSide;
