@@ -31,6 +31,36 @@ std::vector<uint8_t> tentPixels(const IndexedFramebuffer& fb) {
 }
 }  // namespace
 
+TEST_CASE("#277 the Command Tent changes cursor on each painted region for both sides", "[corpus]") {
+    const auto root = cwg2::test::corpusDataRoot() / "CWG2DATA";
+    if (!std::filesystem::exists(root)) SKIP("game data not present at " + root.string());
+    AppContext ctx{};
+    ctx.paths = GameDataPaths{root};
+    const auto pics = ctx.paths.picsDir();
+    ctx.cursor = SpriteCursor::load(pics);
+    for (int side : {0, 1}) {
+        CAPTURE(side);
+        const auto mask = loadLbm(pics / (side ? "U5COLOR.LBM" : "C5COLOR.LBM"));
+        CommandTentScreen tent(side);
+        tent.enter(ctx);
+        const int idle = side ? 0x1c : 0x14;
+        CHECK(ctx.cursor->shape() == idle);
+        auto hover = [&](int index) {
+            const auto it = std::find(mask.pixels.begin(), mask.pixels.end(), index);
+            REQUIRE(it != mask.pixels.end());
+            const int offset = int(it - mask.pixels.begin());
+            tent.handleEvent(ctx, UiEvent::mouseMove(offset % mask.width, offset / mask.width));
+        };
+        for (int index = 1; index <= 5; ++index) {
+            CAPTURE(index);
+            hover(index);
+            CHECK(ctx.cursor->shape() == idle + 1);
+            hover(0);
+            CHECK(ctx.cursor->shape() == idle);
+        }
+    }
+}
+
 TEST_CASE("four hotspots hit-test to their own regions") {
     for (TentHotspot h : {TentHotspot::kReturn, TentHotspot::kObjectives, TentHotspot::kCasualty,
                           TentHotspot::kArmory}) {

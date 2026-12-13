@@ -4675,6 +4675,20 @@ TEST_CASE("corpus: cursor is the sword over the map, the hand over the bottom "
     CHECK(h.ctx.cursor->shape() == 0);                   // now defaults lower-right ({548,253,92,102})
 }
 
+TEST_CASE("#277 leaving the Command Tent restores the battle cursor", "[corpus]") {
+    const auto root = corpusRoot();
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    Harness h;
+    h.ctx.cursor = SpriteCursor::load(GameDataPaths{root}.picsDir());
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(pressHudButton(s, h.ctx, BattleHud::kTentButtonIndex));
+    REQUIRE(h.ctx.cursor->shape() == 0x14);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));
+    CHECK(h.ctx.cursor->shape() == 1);
+}
+
 // --- Stage 6 Task 13: Command Tent + report overlay wiring -----------------
 
 TEST_CASE("Task 13: the Command Tent button opens the tent overlay") {

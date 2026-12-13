@@ -202,8 +202,8 @@ void CampaignSelectScreen::enter(AppContext& ctx) {
     }
 
     updateStatus();
-    // Hand cursor everywhere on the select screens, buttons included (row 9).
-    if (ctx.cursor) ctx.cursor->setShape(0);
+    // 42d5f0 clears the result cursor before battle choice. Neither 0x3e3 path adds cursor areas.
+    if (ctx.cursor) ctx.cursor->setShape(SpriteCursor::frameForCursorId(0));
 }
 
 void CampaignSelectScreen::buildCampaignList(AppContext& ctx) {

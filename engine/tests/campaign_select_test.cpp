@@ -478,10 +478,13 @@ TEST_CASE("campaign choice: lists the tokens' .SCF full names sorted, on the run
     RecordingScreenManager rec;
     ctx.screens = &rec;
     parkChoice(ctx, 1);
+    ctx.cursor = SpriteCursor::load(ctx.paths.picsDir());
+    ctx.cursor->setShape(SpriteCursor::frameForCursorId(0x21));
     CampaignSelectScreen s;
     s.enter(ctx);
 
     REQUIRE(s.choiceMode());
+    CHECK(ctx.cursor->shape() == 0);
     CHECK_FALSE(rec.noticeShown);
     CHECK(s.rowNames() == std::vector<std::string>{"Cross Keys, Alt 1", "Harper's Ferry, Early #1"});
     CHECK(s.choiceStems() == std::vector<std::string>{"Cross1", "HarpFic1"});

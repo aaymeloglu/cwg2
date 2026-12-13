@@ -66,6 +66,8 @@ public:
     TentHotspot hovered() const { return hovered_; }
 
 private:
+    void updateCursor(AppContext&, bool active) const;
+    int maskIndex(int x, int y) const;
     TentHotspot paintedHit(int x, int y) const;
     void route(AppContext& ctx, TentHotspot h);
 

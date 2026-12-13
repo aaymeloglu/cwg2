@@ -1129,6 +1129,7 @@ void BattleScreen::applyOverlayTransition(AppContext& ctx) {
             // 0x3a0/0x3a1: state_ChangePhase (0043cce0) re-picks the battle
             // music there, replacing the tent's tune or Taps (#182).
             overlay_.reset();
+            updateCursor(ctx, false);
             ctx.palette.setMaster(battlePalette_);
             ctx.style.resolve(ctx.palette.master());
             playBattleMusic(ctx, model_.night);
