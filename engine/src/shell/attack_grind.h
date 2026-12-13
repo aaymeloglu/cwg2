@@ -22,7 +22,8 @@ namespace cwg2 {
 // `lines` is the FULL text to print, one line per std::string, in order: a
 // "# grind-unit ..." header naming the seed/defender/attacker/attack count,
 // one "GRIND|..." line per attack actually resolved (after it, for a melee
-// dispatch, one "GRIND-MELEE|..." line (meleeLogFields), then one
+// dispatch, one "GRIND-MELEE|..." line (meleeLogFields), an optional
+// "GRIND-CHARGE|..." line for a paid Charge with its rolls and cost, then one
 // "GRIND-DEC|..." line per stat-decrement call (decrementLogFields)), and a
 // final "GRIND-SUMMARY|..." line. Returned as data (not written to stdout
 // directly) so a test can assert on it without capturing process output --
@@ -89,9 +90,8 @@ struct GrindRequest {
     std::optional<int> attackerRosterId;  // nullopt: the nearest living enemy
     int attacks = 1;
     uint32_t seed = 1;
-    // --grind-charge: every attack is a Charge (eligibility.charge = kAccepted, chargeRolls 0, so the
-    // unit-zero price is 0); the supply bypass covers the melee ladder's rung 8.
-    bool charge = false;
+    bool charge = false;  // --grind-charge accepts the Charge without the affordability prompt.
+    int chargeRolls = 0;  // --grind-charge-rolls 0 (free) or 1..5 (paid), as in planCharge.
 };
 GrindRunResult runAttackGrind(BattleModel model, const SpreadTable& unitTypes, const SpreadTable& weapons,
                               const TerrFxTable& terrFx, const TransFxTable& transFx, const TileInfoTable& tileInfo,
