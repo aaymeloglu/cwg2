@@ -421,7 +421,8 @@ int vpAt(const BattleState& state, const AiMapContext& mapCtx, int hexId, int si
 }
 
 // Objective hex (+0xc/+0x14, folded into AiGroup::objectiveHex).
-int computeObjectiveHex(const BattleState& state, const AiGroup& g, const AiMapContext& mapCtx) {
+int computeObjectiveHex(const BattleState& state, const AiGroup& g, const SpreadTable& unitTypes,
+                        const AiMapContext& mapCtx) {
     if (g.phase0.empty()) return -1;
     const int firstUnit = g.phase0.front();
     const int fromHex = state.units[size_t(firstUnit)].hexId;
@@ -450,26 +451,10 @@ int computeObjectiveHex(const BattleState& state, const AiGroup& g, const AiMapC
         return best != -1 ? best : fromHex;
     }
 
-    // Defend/Retreat/idle: ai_DrlFindOwnedObjectiveHex (0043ba70). It reads no owner byte: a hex
-    // qualifies when it is the side's supply hex (43babb) with a positive own VP value (43bad9).
-    // APPROXIMATION (#77 option 2 bound): the original also requires the 00415680 admission
-    // (43bacd) and returns the FIRST match in its column-major scan (99999 when none); this port
-    // takes the nearest match (column-major on ties) and falls back to fromHex.
-    if (!mapCtx.map) return fromHex;
-    const ScenarioMap& map = *mapCtx.map;
-    int best = -1, bestDist = INT_MAX;
-    for (int col = 0; col < map.info.xsize; ++col)
-        for (int row = 0; row < map.info.ysize; ++row) {
-            const int hexId = col * 100 + row;
-            const MapHex* hex = hexAt(map, hexId);
-            if (!hex || !isSupplyHex(*hex, side) || vpAt(state, mapCtx, hexId, side) <= 0) continue;
-            const int d = hexDistance(fromHex, hexId);
-            if (d < bestDist) {
-                bestDist = d;
-                best = hexId;
-            }
-        }
-    return best != -1 ? best : fromHex;
+    const int objective = findOwnedObjectiveHex(state, firstUnit, unitTypes, mapCtx);
+    // 0043bbb0 consumes 99999 before assigning a target. The deeper redirect
+    // tree (#17) still uses 0043b910's final fallback, the current hex.
+    return objective == 99999 ? fromHex : objective;
 }
 
 // FUN_0043b8b0 [RE re/export/decomp/0043b8b0_FUN_0043b8b0.c, PINNED]: the
@@ -497,14 +482,15 @@ int computeObjectiveHex(const BattleState& state, const AiGroup& g, const AiMapC
 // fresh group's +0xc to NAI_GLOBAL_NONE; the FIRST call that reaches this
 // gate for it is the one that actually resolves a real hex, exactly like
 // every other order's "first assignment" case below).
-void applyObjectiveHysteresis(const BattleState& state, AiGroup& g, const AiMapContext& mapCtx) {
+void applyObjectiveHysteresis(const BattleState& state, AiGroup& g, const SpreadTable& unitTypes,
+                              const AiMapContext& mapCtx) {
     if (g.order == AiGroupOrder::kAttack || g.order == AiGroupOrder::kAggressiveAttack) {
-        g.objectiveHex = computeObjectiveHex(state, g, mapCtx);
+        g.objectiveHex = computeObjectiveHex(state, g, unitTypes, mapCtx);
     } else if (g.objectiveHex < 0) {
         // Defend(8)'s own re-sync is a no-op here (nothing to sync FROM on
         // a fresh group either); every order takes this same first-
         // assignment fallback when there is no standing objective yet.
-        g.objectiveHex = computeObjectiveHex(state, g, mapCtx);
+        g.objectiveHex = computeObjectiveHex(state, g, unitTypes, mapCtx);
     }
     // else: standing objective carried forward unchanged -- Defend/Idle/
     // Retreat/DefendFallback/DefendRelocate never recompute once a group has
@@ -829,6 +815,25 @@ std::vector<int> findNearbyFriendlyHexes(const BattleState& state, int unitIdx, 
     return out;
 }
 
+int findOwnedObjectiveHex(const BattleState& state, int unitIdx, const SpreadTable& unitTypes,
+                          const AiMapContext& mapCtx) {
+    if (unitIdx < 0 || size_t(unitIdx) >= state.units.size() || !mapCtx.map || !mapCtx.tileInfo ||
+        !mapCtx.terrFx || !mapCtx.transFx) return 99999;
+    const BattleUnit& unit = state.units[size_t(unitIdx)];
+    const ScenarioMap& map = *mapCtx.map;
+    // 43babb..43bad9 scans the entire rectangle. Flag 0 uses Move, with no
+    // occupancy, adjacency, movement budget or playable-edge test.
+    for (int col = 0; col < map.info.xsize; ++col)
+        for (int row = 0; row < map.info.ysize; ++row) {
+            const int id = col * 100 + row;
+            const MapHex* hex = hexAt(map, id);
+            if (!hex || !isSupplyHex(*hex, unit.side) || vpAt(state, mapCtx, id, unit.side) <= 0) continue;
+            if (arrivalTerrainAdmits(unit, unitTypes, map, *mapCtx.tileInfo, *mapCtx.terrFx, *mapCtx.transFx, id))
+                return id;
+        }
+    return 99999;
+}
+
 std::vector<int> findWeakEnemyObjectiveHexes(const BattleState& state, int unitIdx,
                                              const AiMapContext& mapCtx) {
     std::vector<int> out;
@@ -846,8 +851,6 @@ std::vector<int> findWeakEnemyObjectiveHexes(const BattleState& state, int unitI
             const MapHex* hex = hexAt(map, hexId);
             if (!hex || !originalHexOnMap(map, col, row) || state.ownerAt(hexId) == u.side) continue;  // 43755c
             if (vpAt(state, mapCtx, hexId, 0) + vpAt(state, mapCtx, hexId, 1) <= 0 || supplyFlagSum(*hex) > 0) continue;
-            // The port's own "weakly defended" filter; the original has no occupancy test here.
-            if (!state.unitsAt(hexId).empty()) continue;
             out.push_back(hexId);
             // Bound (inert): at the cap the original leaves only the row loop (4375a8 jge 4375b9) and goes on
             // to the next column; the port returns.
@@ -1160,7 +1163,7 @@ AiPlan planAiTurn(const BattleState& state, const Roster& roster, const SpreadTa
     // recompute (applyObjectiveHysteresis's own citation): only Attack/
     // AggressiveAttack groups ever get a new objective; everyone else keeps
     // theirs.
-    for (auto& g : plan.groups) applyObjectiveHysteresis(state, g, mapCtx);
+    for (auto& g : plan.groups) applyObjectiveHysteresis(state, g, unitTypes, mapCtx);
 
     for (size_t i = 0; i < plan.groups.size(); ++i) {
         emitForGroup(state, plan.groups[i], static_cast<int>(i), unitTypes, weapons, prefs, mapCtx,

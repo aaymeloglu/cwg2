@@ -388,13 +388,16 @@ int scoreAttackTargetHex(const BattleState& state, int unitIdx, int hexId, const
 // this port exercises).
 std::vector<int> findNearbyFriendlyHexes(const BattleState& state, int unitIdx, int centerHex, int radius);
 
+// 0043ba70. First own supply hex with positive live VP and Move admission,
+// or 99999. The historical name refers to the supply flag, independent of ownership.
+int findOwnedObjectiveHex(const BattleState& state, int unitIdx, const SpreadTable& unitTypes,
+                          const AiMapContext& mapCtx);
+
 // ai_DrlFindWeakEnemyObjectiveHexes (00437520): every hex the original's board
 // test accepts (originalHexOnMap, 00475620), column-major,
 // whose owner (`state.ownerAt`; unowned included) isn't `unitIdx`'s own side,
 // with positive combined live VP value (`vpValueAt` side 0 + side 1) and no supply
-// flag (.MHX field 18). The port also requires the hex to be unoccupied, its
-// own "weakly defended" approximation (ai.md: the real +0x5c/+0x60 fields
-// "not independently pinned"); the original has no occupancy test.
+// flag (.MHX field 18). Occupied hexes qualify too.
 // Capped at 2000. Empty without a map.
 std::vector<int> findWeakEnemyObjectiveHexes(const BattleState& state, int unitIdx,
                                              const AiMapContext& mapCtx);

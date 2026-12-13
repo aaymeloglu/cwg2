@@ -890,15 +890,16 @@ harmlessly `99999` anyway.
 
 ### Task 11's inherited `ai_DrlSelfRepositionUnit` helpers — opened this pass
 
-- **`ai_DrlFindOwnedObjectiveHex` (0043ba70, type-`0xb` helper).**
-  Full-board scan (`g_MapInfo`×`DAT_00518634` grid) of a per-side
-  ownership/objective marker array at `g_MapHexGrid[0].unk_0x98 + side*4`
-  (stride 0xa8); returns the first hex that is both marked AND reachable
-  (`FUN_00415680(col,row,unit,0,0)`) AND has a positive value at a nearby
-  field (marker `-0x58`) — first-match, row-major scan order, not a
-  best-of-all search. Returns `99999` if nothing matches. Reads as "find
-  the nearest reachable friendly-owned objective hex"; the `-0x58`
-  field's exact meaning (priority? VP value?) wasn't traced.
+- **`ai_DrlFindOwnedObjectiveHex` (0043ba70, #117).** The first match in
+  column-major order over the whole rectangle wins. It needs the side's
+  supply flag (+0x98, 43babb), Move admission (00415680 flag 0 at 43bacd)
+  and positive live list8 for that side (+0x40, 43bad9). Distance and owner
+  play no part. A miss returns 99999. Both 00435700 and 0043bbb0 then try
+  0043b910. The port's simplified group planner still uses that routine's
+  terminal current-hex fallback (#17).
+- **`ai_DrlFindWeakEnemyObjectiveHexes` (00437520, #117).** The playable
+  board gate (43755c), other or neutral ownership, positive VP sum and
+  nonpositive supply sum (437575..437596) suffice even when occupied.
 - **`ai_DrlFindBestReachableHex` (0043b910, type-`0xc` helper).** For
   every hex the unit's own move range reaches
   (`state_RecomputeMoveRange(unit,0,200,0,0)` — a large 200-point cap),
@@ -1223,7 +1224,7 @@ that buffer and calls `ai_DrlAppendOrder`:
 |---|---|---|---|
 | `ai_DrlFindNearbyEnemyUnits` | up to 20 nearby ENEMY UNIT indices (side differs, a liveness-ish field `<1`, within a caller-given radius — full `g_NumUnits` scan) | `ai_DrlAssignNearestUnusedTarget` | nearest unused (usage-cap 2) candidate to each unit → action **6** |
 | `ai_DrlFindNearbyFriendlyHexes` | up to 2000 nearby FRIENDLY-or-empty hex ids (full-board scan, `FUN_00475620` validity + occupancy-by-own-side check) | `ai_DrlAssignBestScoredHex` | best-SCORING (via `FUN_004369e0`, or `FUN_00436c90` for class-2/Engineer — same scorer family as `ai_DrlBestAdjacentAttackHex`) unused candidate, with an "exclude the unit's own current hex" toggle (the literal `0`/`1` argument cases 8/10/0xb-else pass) → action **9** |
-| `ai_DrlFindWeakEnemyObjectiveHexes` | up to 2000 nearby ENEMY-owned, weakly-defended hex ids (per-hex fields at `g_MapHexGrid[...]+0x30+0xc`, offsets `+4`/`+8`/`+0x5c`/`+0x60`, not independently pinned) | `ai_DrlAssignBestScoredAttackHex` | best-scoring (via a DIFFERENT, unopened scorer `FUN_00436910`) unused candidate, no fallback-hex/toggle params → action **3** |
+| `ai_DrlFindWeakEnemyObjectiveHexes` | up to 2000 playable enemy or neutral VP hexes without a supply flag, including occupied cells (#117) | `ai_DrlAssignBestScoredAttackHex` | best-scoring (via a DIFFERENT, unopened scorer `FUN_00436910`) unused candidate, no fallback-hex/toggle params → action **3** |
 
 **`ai_DrlCountEnemiesWithinRange` — fully pinned.** Signature
 `(unit, hex, radius)`: decodes `hex` to col/row, scans the bounded square
