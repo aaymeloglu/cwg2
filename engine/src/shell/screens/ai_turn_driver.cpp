@@ -4,7 +4,7 @@
 #include <iostream>
 #include <vector>
 
-#include "rules/combat.h"    // hexDistance; unitClassOf (combat_basics.h)
+#include "rules/combat.h"    // AttackResult
 #include "rules/movement.h"  // hexNeighbors
 #include "rules/orders.h"    // terrainAllowsDigIn
 
@@ -69,17 +69,9 @@ std::optional<int> nearestHexInRange(const std::unordered_map<int, int>& range, 
 }
 
 bool AiTurnDriver::tick(AppContext& ctx) {
-    // Mid-half pause: an attack-result modal (retreat notice/leader-death
-    // confirm/casualty table) is a REAL blocking window even during the AI's
-    // own turn (gameplay.md's live capture: "every casualty report is a
-    // modal the human must click through mid-enemy-turn"; FUN_00483e50's own
-    // audience-class dispatch confirms classes 1/2 force a real window while
-    // g_AiAutoPlay is set) -- this header's own "MODALS (FIX ROUND)" section.
-    // Only checked once a half is actually IN PROGRESS (currentPlan_ set,
-    // not yet ended): planHalf() below handles the OTHER, silently-answered
-    // modal (the incoming handover) on its own terms, before this check ever
-    // needs to apply.
-    if (currentPlan_ && !halfEnded_ && screen_.turnModalOpen()) return true;
+    // Visible notices block both planning and dispatch. BattleScreen filters
+    // them by audience before they enter the queue (00483e50).
+    if (screen_.turnModalOpen()) return true;
 
     if (!currentPlan_ || halfEnded_) {
         halfEnded_ = false;
@@ -87,15 +79,7 @@ bool AiTurnDriver::tick(AppContext& ctx) {
         orderIndex_ = 0;
         ordersProcessed_ = 0;
         capped_ = false;
-        planHalf(ctx);
-        // Defensive, not expected: planHalf() itself never opens a modal
-        // (str-656 is never shown by this port at all -- this header's own
-        // "str-656 (NEVER SHOWN)" citation). dismissIncomingHandoverModal()'s
-        // own bounded guard (32 Enters) could in principle still leave
-        // something open if a widget were
-        // genuinely stuck; pausing here rather than dispatching orders into
-        // a modal-owned input state costs nothing in the expected case.
-        if (screen_.turnModalOpen()) return true;
+        planHalf();
     }
 
     if (orderIndex_ >= currentPlan_->orders.size()) {
@@ -137,14 +121,7 @@ int AiTurnDriver::runFullHalf(AppContext& ctx) {
     return ticks;
 }
 
-void AiTurnDriver::planHalf(AppContext& ctx) {
-    // The handover/arrival modal the PRECEDING transition just opened for
-    // this side is SILENTLY auto-answered (gameplay.md's own live capture:
-    // "NO 'Union Commander: Prepare to issue orders.' modal appears in AI
-    // mode") -- this header's own "MODALS (FIX ROUND)" section. This is the
-    // ONLY call site for this dismissal; attack-result modals mid-half do
-    // NOT get this treatment (tick()'s own pause check handles those).
-    dismissIncomingHandoverModal(ctx);
+void AiTurnDriver::planHalf() {
     // "Undo must not span the AI half" -- cleared at half-START (see this
     // header's own "UNDO" citation for the half-END clear too).
     screen_.devClearUndo();
@@ -484,21 +461,6 @@ std::optional<int> AiTurnDriver::closestReachableHexToward(int targetHex, int fr
     if (!range) return std::nullopt;
     // Ties to the hex nearest the unit's own, then the lowest hex id (nearestHexInRange, #267).
     return nearestHexInRange(*range, targetHex, 0, INT_MAX, fromHex);
-}
-
-void AiTurnDriver::dismissIncomingHandoverModal(AppContext& ctx) {
-    // ONLY the incoming half-transition modal (fix round -- this header's
-    // own "MODALS (FIX ROUND)" citation: gameplay.md's live capture pins
-    // this ONE modal as silently auto-answered when the incoming side is
-    // AI-controlled, unlike attack-result modals mid-half). Bounded, not
-    // unbounded: a real transition sequence here is at most 3 entries
-    // (beginHalfModalSequence's own "up to 3", battle_screen.h's own
-    // citation) -- this guard exists so a genuinely stuck widget can never
-    // hang the driver, not because a longer sequence is expected.
-    int guard = 0;
-    while (screen_.turnModalOpen() && guard++ < 32) {
-        screen_.handleEvent(ctx, UiEvent::key(UiKey::Enter));
-    }
 }
 
 }  // namespace cwg2

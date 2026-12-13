@@ -138,40 +138,10 @@ std::optional<int> nearestHexInRange(const std::unordered_map<int, int>& range, 
 // close. Cited here rather than silently added.
 //
 // ================================ MODALS (FIX ROUND) ================================
-// CORRECTED from this file's own first pass, which auto-dismissed every
-// modal uniformly. Re-derived directly from `FUN_00483e50`'s own decompiled
-// body (`re/export/decomp/00483e50_FUN_00483e50.c`) plus gameplay.md's live
-// AI-session capture (lines ~243-251) -- the two sources agree, and the
-// capture is unambiguous:
-//   - "after OK the UNION (AI) half plays out visibly... every casualty
-//     report is a modal the human must click through mid-enemy-turn."
-//   - "NO 'Union Commander: Prepare to issue orders.' modal appears in AI
-//     mode."
-// `FUN_00483e50`'s own audience-class (`param_2`) dispatch confirms WHY both
-// halves of that observation hold simultaneously: tracing its nested
-// is_ai_game_type/g_AiAutoPlay/param_2 chain by hand shows classes 1 and 2
-// force a REAL window even while `g_AiAutoPlay` (the CURRENT side's own
-// autoplay flag) is set, while classes 0 and 3 auto-answer silently in that
-// same state -- it is NOT a blanket "AI turn = always silent" gate, it's
-// PER-MESSAGE. Two distinct policies follow, both implemented below:
-//   - **Attack-result modals (mid-half, class 1/2 territory: retreat notice,
-//     leader-death confirm, the casualty-report table, combat.md's own
-//     citations)**: genuinely BLOCK. `dispatchMoveOrAttack`/
-//     `tryAdjacentAttack` no longer auto-dismiss anything they open --
-//     `tick()` itself pauses (a pure no-op return) whenever a modal is open
-//     mid-half, and only resumes once the human has dismissed it through the
-//     ordinary `handleEvent` path (exactly the capture's own "the human must
-//     click through mid-enemy-turn").
-//   - **The half-transition handover/arrival modal (class 0/3 territory)**:
-//     stays SILENTLY auto-answered when the INCOMING side is AI-controlled --
-//     `dismissIncomingHandoverModal()` (this file's own renamed, narrowed
-//     `drainModals`) still replays the Enter-key dismiss path, but its ONLY
-//     call site is the top of `planHalf()`, clearing whatever the PRECEDING
-//     transition (`finishEndTurn`'s `beginHalfModalSequence`, or `enter()`'s
-//     own turn-1 opener) just queued for THIS side -- never called after an
-//     attack. This matches the capture's own "NO ... modal appears in AI
-//     mode" finding exactly; it is NOT the same policy as attack-result
-//     modals, and should not be unified with them.
+// BattleScreen filters notices before queuing them (00483e50, combat.md #228).
+// On a computer half the handover is silent. Visible notices, including any
+// preceding human arrival and the combat report, wait for a human dismissal.
+// The driver never supplies that dismissal and never plans through a notice.
 //
 // ================================ CAP ================================
 // `kMaxAiOrders` (MAX_AI_ORDERS, ai.md 0x1450) bounds total order DISPATCHES
@@ -301,9 +271,7 @@ public:
     static constexpr int kMaxAiOrders = 0x1450;
 
     // `screen` is driven headlessly through its own public dev/AI seams --
-    // no SDL, no renderer, no fonts required (NoticeBox's own "event handling
-    // never depends on layout" contract covers dismissIncomingHandoverModal's
-    // handleEvent calls). `roster`/`unitTypes`/`weapons`/`prefs`/`totalTurns` are the
+    // no SDL, renderer or fonts required. The other arguments supply the
     // SAME gamedata `planAiTurn` itself needs (ai_planner.h's own signature)
     // -- supplied by the caller rather than re-read from `screen`'s own
     // private members, keeping this class's own coupling to BattleScreen
@@ -354,8 +322,8 @@ public:
     // (lazily, on the first tick() after construction OR after the PREVIOUS
     // half ended -- this makes the driver naturally re-callable for every
     // subsequent AI half of the same battle, not just once). PAUSES (a pure
-    // no-op, no order consumed) whenever an attack-result modal is open
-    // mid-half -- see this header's own "MODALS (FIX ROUND)" section; the
+    // no-op, no order consumed) whenever a turn or attack notice is open
+    // before planning or mid-half -- see this header's own "MODALS (FIX ROUND)" section; the
     // human dismisses it through the ordinary handleEvent path, and this
     // driver resumes on a later tick() once it's gone. Returns true if more
     // ticks are needed (including every paused tick); false once this half
@@ -418,7 +386,7 @@ public:
     }
 
 private:
-    void planHalf(AppContext& ctx);
+    void planHalf();
     void endHalf(AppContext& ctx);
     void dispatchOrder(AppContext& ctx, const AiOrder& order);
     void dispatchDigIn(AppContext& ctx, const AiOrder& order);
@@ -453,12 +421,6 @@ private:
     // site rather than repeating the hint-set at each of this file's own
     // three devIssueMove() sites.
     OrderResult issueMove(int col, int row);
-    // Auto-dismisses ONLY the incoming half-transition handover/arrival
-    // modal at the top of planHalf() -- see this header's own "MODALS (FIX
-    // ROUND)" section for why this is NOT called anywhere else (attack-
-    // result modals mid-half genuinely pause instead).
-    void dismissIncomingHandoverModal(AppContext& ctx);
-
     BattleScreen& screen_;
     const Roster& roster_;
     const SpreadTable& unitTypes_;

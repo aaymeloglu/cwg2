@@ -692,7 +692,7 @@ TEST_CASE("Stage 11 Task 6: an AI-controlled attacker adjacent to a supply-starv
     m.state.units[1].stat8 = 50;  // troopsInHex nonzero divisor for planCharge's own free-charge shortcuts
 
     BattleScreen s(std::move(m), /*rngSeed=*/11, /*aiRngSeed=*/23);
-    s.enter(h.ctx);
+    selectKeepingStat9(s, [&] { s.enter(h.ctx); });
     selectKeepingStat9(s, [&] { REQUIRE(s.aiSelectUnit(0)); });  // stat9 90 is the knob (#103)
     const AttackResult r = s.devIssueAttack(h.ctx, 5, 6);
     CHECK(r.ok);
@@ -723,7 +723,7 @@ TEST_CASE("Stage 11 Task 6: the SAME fixture with the attacker's supply at 3 mak
     m.state.units[1].stat8 = 50;
 
     BattleScreen s(std::move(m), /*rngSeed=*/11, /*aiRngSeed=*/23);
-    s.enter(h.ctx);
+    selectKeepingStat9(s, [&] { s.enter(h.ctx); });
     selectKeepingStat9(s, [&] { REQUIRE(s.aiSelectUnit(0)); });  // stat9 90 is the knob (#103)
     const AttackResult r = s.devIssueAttack(h.ctx, 5, 6);
     CHECK(r.ok);

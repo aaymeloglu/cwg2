@@ -1166,7 +1166,9 @@ std::string BattleScreen::buildArrivalMessage(const std::vector<ArrivalInfo>& ar
     const int descCol = findColumn(unitTypes_, "Description");
     std::string msg;
     for (const ArrivalInfo& a : arrivals) {
-        if (!model_.state.unitVisible(a.stateIndex)) continue;
+        // These are the acting side's own arrivals (004c0320). For retries the
+        // incoming hotseat player may already have a different fog view.
+        if (a.stateIndex < 0 || size_t(a.stateIndex) >= model_.state.units.size()) continue;
         const BattleUnit& bu = model_.state.units[size_t(a.stateIndex)];
         const UnitRecord* rec = unitRecordOf(bu, model_.set.roster);
         if (!rec) continue;
@@ -1189,23 +1191,17 @@ void BattleScreen::beginHalfModalSequence(AppContext& ctx, const EndHalfResult& 
     // round briefly placed it here as a once-per-battle notice; that too is
     // overruled, not just the original per-AI-half placement).
 
-    // (1) the ENDING side's own same-half retry pass -- round-3 spec
-    // review: genuinely modal-worthy (rules/turn.h's own citation refutes
-    // the earlier "silent by design" reading), shown FIRST since these
-    // units belong to the side about to lose control.
+    // 4c062d: arrival notices use audience 0 on the half that placed the units.
+    // The retry ran before the flip (4bf72d). Its human may still need to click OK.
     if (const std::string msg = buildArrivalMessage(result.endingSideArrivals); !msg.empty())
-        modalQueue_.push_back(msg);
+        queueNotice(0, msg, {}, 1 - model_.state.currentSide);
 
     // (2) the handover modal for the NOW-current side/turn.
     const int totalTurns = battleTurnCount(ctx.paths, model_.set.info);
     turnModalMessage_ = sideName(model_.state.currentSide) +
                         " Commander: Prepare to issue orders.\nTurn " +
                         std::to_string(model_.state.turn) + " out of " + std::to_string(totalTurns);
-    // 004bf710 shows it (4bfe9c) on the human's half vs the AI and on every half in hotseat
-    // (4bfd64..4bfda0); on an AI half the AI driver dismisses it unseen. When the sweep below ends the
-    // battle the driver no longer runs (update's kSweepBattleEnd gate), so it is queued only where shown.
-    const bool sweepEnded = result.battleEnd.over;
-    if (!sweepEnded || !aiControlsCurrentSide()) modalQueue_.push_back(turnModalMessage_);
+    queueNotice(0, turnModalMessage_);  // 4bfe98..4bfe9c
 
     // The new side's rally sweep (00497f60 at 4bfede) runs after the handover (4bfea1) and before (3)'s
     // arrivals (004c02d0), so its flights' camera and Rout voice (presentRoutFlights, 00497760's 004b7660 and
@@ -1220,8 +1216,8 @@ void BattleScreen::beginHalfModalSequence(AppContext& ctx, const EndHalfResult& 
     // 004bf710 ends the battle with no second handover. The state is post-flip, and post-turn++ only when
     // the new side is the first player (the 0x3a0 arm, the recorded deviation: the report then reads the
     // advanced turn). The report opens once the queue is dismissed (onTurnModalDismissed).
-    if (sweepEnded) {
-        runQueuedFlights();  // no handover on an AI half: the flights play now
+    runQueuedFlights();  // an AI half without a preceding box starts its flights immediately
+    if (result.battleEnd.over) {
         if (modalQueue_.empty()) {
             openEndgameReport(ctx, result.battleEnd, totalTurns);
             return;
@@ -1234,7 +1230,7 @@ void BattleScreen::beginHalfModalSequence(AppContext& ctx, const EndHalfResult& 
 
     // (3) the NEW side's own start-half arrivals.
     if (const std::string msg = buildArrivalMessage(result.arrivals); !msg.empty())
-        modalQueue_.push_back(msg);
+        queueNotice(0, msg);
 
     openNextModal();
 }
@@ -1312,20 +1308,19 @@ bool zeroDefenderShot(const AttackResult& r) { return r.ok && r.indirect && r.de
 
 }  // namespace
 
-void BattleScreen::queueNotice(int audience, std::string text, std::string title) {
+void BattleScreen::queueNotice(int audience, std::string text, std::string title, std::optional<int> actingSide) {
     // 483ec9..483fe7: hotseat shows all. Otherwise 1 always shows,
     // 2 shows on a computer half, and 0 and 3 show on a human half.
-    if (!hotseat() && audience != 1 && (audience == 2) != aiControlsCurrentSide()) return;
+    const bool computer = aiControlled(actingSide.value_or(model_.state.currentSide));
+    if (!hotseat() && audience != 1 && (audience == 2) != computer) return;
     modalQueue_.emplace_back(std::move(text), std::move(title));
 }
 
 void BattleScreen::queueRoutNotices(const std::vector<RoutNotice>& notices) {
-    // Shown whatever RoutNotice::audience says: the port shows every notice, and 00483e50's audience
-    // routing is #228.
     for (const RoutNotice& n : notices) {
         const char* title = routNoticeTitle(n.titleStringId);
         const char* body = routNoticeBody(n.bodyStringId);
-        if (title && body) modalQueue_.push_back({body, title});
+        if (title && body) queueNotice(n.audience, body, title);
     }
 }
 
@@ -1435,38 +1430,10 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
     modalQueuePurpose_ = ModalQueuePurpose::kAttackResult;
 
     if (!result.ok) {
-        // gameplay.md §2: the rejection modal (attackRefusalModalText). No
-        // refusal writes the hint strip (presentRefusalCue): 00490330's message
-        // arms call 004b55a0, a dialog only, no sound, no message-bar write.
-        // No clip queue for a rejected attack (av.md: clips only ever queue
-        // inside an ACTIVE attack resolution, g_AttackInProgress's own gate
-        // -- an illegal/rejected attack never reaches the do_the_combat
-        // wrappers at all).
-        //
-        // Codes without a modal (0xb, 0xc, -1 No_sir only; 10
-        // silent) open nothing, which also keeps the AI driver from pausing on
-        // a rejection it can route around.
-        //
-        // Wave 8 Task R fix: also gated on the acting side being HUMAN
-        // (aiControlsCurrentSide()'s own established fresh-per-frame
-        // pattern -- read model_.state.aiControlled[currentSide] every call, not a
-        // cached flag). An AI-issued rejection was surfacing this SAME modal
-        // to the human mid-enemy-turn ("Sir, there is no chance of
-        // attacking..." repeatedly) -- the owner's playtest report. Unlike
-        // the genuine attack-RESULT modals (retreat/leader-death/casualty
-        // table), which this port deliberately keeps blocking even during
-        // the AI's own half (this file's own "MODALS (FIX ROUND)" citation
-        // on ai_turn_driver.h), a REJECTION never reached the original's own
-        // human dialog either way -- FUN_00483e50's own auto-answer branch
-        // covers it (ai_turn_driver.h's own citation) -- so this one modal
-        // stays a complete no-op for the AI, not merely deferred.
-        // The modal half of the ONE 00490330 table (rules/presentation.h);
-        // the sound half already ran in BattleScreenInput::presentRefusalCue.
-        if (!aiControlsCurrentSide()) {
-            if (const auto text = attackRefusalModalText(result.refusal, result.reason)) {
-                modalQueue_.push_back(*text);
-                openNextModal();
-            }
+        // 00490330 routes its message arms through 004b55a0 (audience 0).
+        if (const auto text = attackRefusalModalText(result.refusal, result.reason)) {
+            queueNotice(0, *text);
+            openNextModal();
         }
         return;
     }
@@ -1524,7 +1491,7 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
     // 00497760 notices, then 00498990's for the attacker: the withdrawal (498b21..
     // 498b53, string 29, only when its slot outcome is still 1 = kind kRetreat),
     // or for outcome 2 its 00497760 notice instead (AttackResult::routNotices).
-    if (result.defenderRetreated) modalQueue_.push_back(kDefenderRetreatedText);
+    if (result.defenderRetreated) queueNotice(3, kDefenderRetreatedText);
 
     // 00498be0: casualties alone never take the trapped branch. Surrender
     // always uses 3. Desertion uses 2 for the viewer's unit on the other
@@ -1548,24 +1515,13 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
     // so it follows them all. Port bound: AttackResult keeps 00498be0's notices as flags, so across several
     // defender slots they all come first rather than interleaved per slot.
     queueRoutNotices(result.routNotices);
-    if (result.attackerOutcomeKind == CombatOutcomeKind::kRetreat) modalQueue_.push_back(kAttackersWithdrewText);
+    if (result.attackerOutcomeKind == CombatOutcomeKind::kRetreat) queueNotice(3, kAttackersWithdrewText);
 
-    // Pass-4 item 4: the leader mortal-wound + replacement modal. gameplay.md §2
-    // pins it appearing DURING the battle-animation phase -- i.e. AFTER the
-    // retreat notice (which precedes the animations) and BEFORE the result modal
-    // (which follows). Verbatim strings are string_1 entries 14 (defender) and
-    // 15 (attacker); the two physical lines are joined with a space (NoticeBox
-    // word-wraps the body anyway). The forward round resolves before return
-    // fire, so a defender-leader replacement is queued before an attacker one.
-    // Keyed on REPLACEMENT (not a mere wound): a wound landing in the 61-99
-    // "no effect, no notice" band leaves both flags false (combat.md leader
-    // section). Animation/sound playback itself is Stage-7 deferred (see
-    // combat.md); this modal is the pinned textual half.
+    // 00462cf0 uses audience 1 for both mortal wounds.
     if (result.defenderLeaderReplaced)
-        modalQueue_.push_back(
-            "The defending general received mortal wound, and has been replaced by his second-in-command.");
+        queueNotice(1, "The defending general received mortal wound, and has been replaced by his second-in-command.");
     if (result.attackerLeaderReplaced)
-        modalQueue_.push_back("The attacking general fell to a lucky shot, and was replaced by his aide.");
+        queueNotice(1, "The attacking general fell to a lucky shot, and was replaced by his aide.");
 
     // 0048f7a0 gates only this table. The other notices still run.
     const auto report = ctx.prefs ? ctx.prefs->combatReport : CombatReport::Always;
@@ -2875,34 +2831,6 @@ void BattleScreen::update(AppContext& ctx, double dtSeconds) {
         }
         return;
     }
-    // Stage 7 Task 15 fix round (owner playtest bug: the AI seat never
-    // engaged through the REAL menu flow): the kTurn purpose alone must NOT
-    // gate the AI branch below. beginHalfModalSequence() unconditionally
-    // opens the incoming-side handover modal as kTurn -- including for an
-    // AI-controlled incoming side, where it is supposed to be dismissed
-    // SILENTLY by the driver itself (planHalf()'s own
-    // dismissIncomingHandoverModal(), ai_turn_driver.h's "MODALS (FIX
-    // ROUND)" citation). That dismissal can only run from INSIDE tick(),
-    // which is only reached past this gate -- so gating the AI branch on
-    // kTurn made tick() unreachable while the ONE modal it exists to clear
-    // was open: a genuine chicken-and-egg deadlock, not merely a pacing
-    // quirk. In real interactive play nothing else ever calls handleEvent()
-    // to break it, so the handover modal sat there exactly like an ordinary
-    // hotseat prompt; a human clicking it through (as muscle memory from
-    // every prior human-vs-human turn) then landed on a freshly
-    // auto-selected enemy unit with no guard stopping them from driving it
-    // themselves (see aiControlsCurrentSide()'s own citation on the sibling
-    // fix) -- exactly the reported "I'm still controlling the union". The
-    // other four purposes (kResupply/kConfirm/kStackChoice/kRally) stay
-    // absolute: tick() has no logic to wait on any of those, so a human
-    // opening one of them still genuinely pauses the AI, same as before.
-    // kStackChoice (Wave 5 Task M) and kRally (Stage 10 Task 12) never open
-    // for an AI-controlled side to begin with
-    // (resolveOrDeferStackChoice's/handleManualRallyClick's own !aiTurn
-    // gate), but listed here anyway (via the `else` branch) for the same
-    // "swallows every event" contract every other modal in this list gets.
-    // S10-5 fold: this used to be a 5-member OR-chain plus a special case
-    // for turnModal_; now it's one openModal_ read.
     // Stage 42: an open overlay gets the tick (the Armory's stepper repeat and press flash, AS §6.4; the
     // other overlays' update is a no-op), and a transition its update requested applies here.
     if (overlay_) {
@@ -2922,12 +2850,8 @@ void BattleScreen::update(AppContext& ctx, double dtSeconds) {
     if (!camera_) return;
     unitCycle_.sync(model_, unitTypes_);  // handleEvent's citation
     settleAutoSelect(ctx);
-    if (openModal_ == ModalKind::kTurn) {
-        // A sweep-end queue (the ending side's arrivals, the sweep's notices; #83, #236) opens the endgame
-        // report when dismissed, so the AI driver must not answer it as a handover and go on to plan a
-        // half of an ended battle.
-        if (!aiControlsCurrentSide() || modalQueuePurpose_ == ModalQueuePurpose::kSweepBattleEnd) return;
-    } else if (openModal_ != ModalKind::kNone && !(openModal_ == ModalKind::kBoardExit && moveAnim_)) {
+    // The queue has already filtered silent notices. Every visible box blocks the AI.
+    if (openModal_ != ModalKind::kNone && !(openModal_ == ModalKind::kBoardExit && moveAnim_)) {
         // The board-exit modal opens with the move (the original asks after the last step's relocation)
         // and lets the walk finish under it; opening it at the walk's end instead is QUALITY-LEDGER S38-6.
         return;
@@ -2960,22 +2884,7 @@ void BattleScreen::update(AppContext& ctx, double dtSeconds) {
         return;
     }
 
-    // Stage 7 Task 15: drive the AI, one order per frame, whenever the
-    // CURRENT side is AI-controlled -- checked here (not cached) so this is
-    // the exact per-frame equivalent of ai.md's per-half g_AiAutoPlay
-    // recompute (aiControlled()'s own citation on the equivalence). Placed
-    // AFTER the moveAnim_ guard above (which already returned if one is in
-    // flight) so an AI-issued move's own camera/sprite animation plays out
-    // fully, at the same pace a human's move would, before the NEXT tick()
-    // dispatches another order -- this is what makes the AI's half "play
-    // out visibly" (ai_turn_driver.h's own framing) rather than resolving
-    // instantly. tick() itself further pauses on any open attack-result
-    // modal (its own citation), so a human watching a vs-AI battle sees
-    // exactly the same pacing an AI-vs-AI or human half would show. This is
-    // ALSO the call that, on the first tick() of a fresh AI half, silently
-    // clears whatever handover modal the relaxed gate above just let through
-    // (planHalf()'s dismissIncomingHandoverModal) -- the fix that breaks the
-    // deadlock this function's own top-of-function citation describes.
+    // The computer issues one order per frame after the preceding walk finishes.
     if (aiDriver_ && aiControlsCurrentSide()) {
         aiDriver_->tick(ctx);
         return;

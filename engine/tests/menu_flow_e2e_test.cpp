@@ -9,22 +9,7 @@
 // main.cpp itself uses, consuming ctx.pendingBattle the same way). This file
 // is that walk. It reproduces two independent, compounding root causes:
 //
-//   1) THE DEADLOCK (battle_screen.cpp's update(), fixed alongside this
-//      file): beginHalfModalSequence() unconditionally opens the incoming
-//      side's handover modal as turnModal_ -- including when the incoming
-//      side is AI-controlled, where ai_turn_driver.h's own
-//      dismissIncomingHandoverModal() exists specifically to clear it
-//      SILENTLY. That dismissal only runs from inside AiTurnDriver::tick(),
-//      which was only ever reached AFTER a `turnModal_` gate in update() --
-//      so the ONE modal the driver exists to silently clear was, by
-//      construction, always open at the one moment tick() needed to run.
-//      Every prior e2e test masked this: their own pump helpers dismiss
-//      turnModal_ via handleEvent(Enter) BEFORE calling update(), exactly
-//      standing in for what only a human's own keypress could do in the
-//      real interactive loop -- see pumpAiHalf's own citation in
-//      ai_battle_e2e_test.cpp. Section B below drives update() ALONE, with
-//      no handleEvent call in between, to prove the driver's own silent
-//      dismissal is what runs -- not a test-side workaround.
+//   1) Section B checks that an AI half starts without a human click (#228).
 //
 //   2) THE SIBLING GAP (aiControlsCurrentSide(), also fixed alongside this
 //      file): once the AI seat is genuinely engaged, nothing stopped a
@@ -206,11 +191,7 @@ TEST_CASE("Stage 7 Task 15 fix round: the REAL BATTLES menu walk (main menu -> "
 
 // --- Section B: the deadlock -- update() ALONE must engage the driver ------
 
-TEST_CASE("Stage 7 Task 15 fix round: the AI driver silently clears its own "
-         "incoming handover modal through update() alone -- no handleEvent "
-         "dismiss from the caller, matching the real interactive loop's own "
-         "event-then-update ordering [INV]",
-         "[corpus]") {
+TEST_CASE("An AI half starts issuing orders without a handover click", "[corpus][notice228]") {
     AppContext ctx{};
     ctx.paths = bundledGamePaths();
     ScreenManager screens([&ctx](GamePhase p) { return makeScreen(ctx, p); });
@@ -219,12 +200,7 @@ TEST_CASE("Stage 7 Task 15 fix round: the AI driver silently clears its own "
     BattleScreen* battle = walkToRealBattle(screens, ctx);
     REQUIRE(battle->aiControlled(1));
 
-    // enter() already ran beginHalfModalSequence() for turn 1's opening half
-    // (battle_screen.cpp's own citation) -- whichever side is first, a
-    // handover modal is open right now. If the human's own side (0) opened
-    // first, end that human half through the REAL T-then-Enter event path
-    // (gameplay.md's own accelerator, battle_screen_test.cpp's established
-    // pattern) -- NOT a dev seam -- to reach the AI's own incoming half.
+    // End a human opening half through the real Ctrl+T path.
     if (battle->model().state.currentSide == 0) {
         int guard = 0;
         while (battle->turnModalOpen() && guard++ < 8)
@@ -235,34 +211,12 @@ TEST_CASE("Stage 7 Task 15 fix round: the AI driver silently clears its own "
     }
     REQUIRE(battle->model().state.currentSide == 1);
     REQUIRE(battle->aiControlled(battle->model().state.currentSide));
-    REQUIRE(battle->turnModalOpen());  // the incoming AI handover, freshly queued
-
-    // The DECISIVE step: no handleEvent call anywhere below. Before the fix,
-    // update()'s own top-of-function gate returned immediately every single
-    // call because turnModal_ was open -- aiDriver_->tick() (and therefore
-    // dismissIncomingHandoverModal()) was UNREACHABLE, so turnModal_ would
-    // stay open, and model().selectedUnit would stay whatever the human's
-    // OWN last half left it as, forever. After the fix, the relaxed gate
-    // lets tick() run; planHalf() calls dismissIncomingHandoverModal()
-    // (screen_.handleEvent(Enter) called FROM INSIDE this same update()
-    // call), which drains the handover, and openNextModal()'s own
-    // kHalfTransition tail (selectFirstPlayerUnit/centerCameraOnFirstPlayer-
-    // Unit) then selects a UNION unit -- side 1, never reachable any other
-    // way at this point since no human input drove it.
-    const std::optional<int> beforeSel = battle->model().selectedUnit;
-    if (beforeSel) CHECK(battle->model().state.units[size_t(*beforeSel)].side != 1);
-
-    bool sawUnionSelected = false;
-    for (int i = 0; i < 8 && !sawUnionSelected; ++i) {
-        screens.update(ctx, 1000.0);  // pumpAiHalf's own large-dt convention
-        if (const std::optional<int> sel = battle->model().selectedUnit) {
-            if (*sel >= 0 && size_t(*sel) < battle->model().state.units.size() &&
-                battle->model().state.units[size_t(*sel)].side == 1) {
-                sawUnionSelected = true;
-            }
-        }
-    }
-    CHECK(sawUnionSelected);
+    REQUIRE_FALSE(battle->turnModalOpen());
+    REQUIRE(battle->model().selectedUnit);
+    CHECK(battle->model().state.units[size_t(*battle->model().selectedUnit)].side == 1);
+    screens.update(ctx, 1000.0);
+    const auto status = battle->hud().messageText();
+    CHECK((status == "Opponent Issuing Orders" || status == "Enemy Troops Moving"));
 }
 
 // --- Section C: the sibling gap -- human clicks must not command AI units --

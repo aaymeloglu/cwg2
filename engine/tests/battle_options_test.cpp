@@ -105,8 +105,10 @@ TEST_CASE("Combat report choice filters the final table independently of earlier
             r.defenderIdx = 1;
             r.defenderRetreated = true;
             s.presentAttackResult(h.ctx, r);
-            REQUIRE(s.turnModalOpen());
-            s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+            if (!ai) {  // Only the human attacker sees the retreat (audience 3).
+                REQUIRE(s.turnModalOpen());
+                s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+            }
             const bool show = mode == CombatReport::Always ||
                               mode == (ai ? CombatReport::OnlyDefend : CombatReport::OnlyAttack);
             CHECK(s.turnModalOpen() == show);

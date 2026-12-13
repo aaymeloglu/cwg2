@@ -296,7 +296,7 @@ TEST_CASE("tick() advances exactly one order per call [RE ai.md: 'ONE order per 
     Harness h;
     BattleScreen s(makeCombatModel());
     s.enter(h.ctx);
-    dismissEnterModal(s, h.ctx);  // setPlanForTest below bypasses planHalf()'s own dismissal
+    dismissEnterModal(s, h.ctx);
     Deps deps(h.ctx.paths);
     AiTurnDriver driver = makeDriver(s, deps);
 
@@ -329,11 +329,7 @@ TEST_CASE("terminator ends the half via exactly one finishEndTurn (currentSide f
 
     const int sideBefore = s.model().state.currentSide;
     REQUIRE(sideBefore == 0);
-    runFullHalfSimulatingHuman(driver, s, h.ctx);  // real planAiTurn -- planHalf()'s own
-                                                    // dismissIncomingHandoverModal() drains
-                                                    // whatever enter() left open before planning;
-                                                    // a genuine attack-result modal mid-half can
-                                                    // still pause tick().
+    runFullHalfSimulatingHuman(driver, s, h.ctx);
     // One finishEndTurn -> one endHalf -> currentSide flips 0->1 exactly
     // once. Two calls would flip it back to 0.
     CHECK(s.model().state.currentSide == 1);
@@ -374,7 +370,7 @@ TEST_CASE("the REQUIRED defensive cap: runFullHalf stops at exactly kMaxAiOrders
     Harness h;
     BattleScreen s(makeCombatModel());
     s.enter(h.ctx);
-    dismissEnterModal(s, h.ctx);  // setPlanForTest below bypasses planHalf()'s own dismissal
+    dismissEnterModal(s, h.ctx);
     Deps deps(h.ctx.paths);
     AiTurnDriver driver = makeDriver(s, deps);
 
@@ -483,7 +479,7 @@ TEST_CASE("pause-vs-drain regression tooth: a dispatched attack leaves its resul
     cwg2::rules_test::refreshesGateReady(combat.state.units[0]);  // the driver's selection refreshes stat9 (#103)
     BattleScreen s(std::move(combat));
     s.enter(h.ctx);
-    dismissEnterModal(s, h.ctx);  // setPlanForTest below bypasses planHalf()'s own dismissal
+    dismissEnterModal(s, h.ctx);
     Deps deps(h.ctx.paths);
     AiTurnDriver driver = makeDriver(s, deps);
 
@@ -607,7 +603,7 @@ TEST_CASE("rejection follow-up: 0x72 adjacent-retry attacks a neighbor of an out
     cwg2::rules_test::refreshesGateReady(m.state.units[0]);  // the driver's selection refreshes stat9 (#103)
     BattleScreen s(std::move(m), /*rngSeed=*/12345);  // fixed: determinism, not the casualty roll itself
     s.enter(h.ctx);
-    dismissEnterModal(s, h.ctx);  // setPlanForTest below bypasses planHalf()'s own dismissal
+    dismissEnterModal(s, h.ctx);
     Deps deps(h.ctx.paths);
     AiTurnDriver driver = makeDriver(s, deps);
 
@@ -645,7 +641,7 @@ TEST_CASE("rejection follow-up: an attack with no reachable target relocates or 
     Harness h;
     BattleScreen s(makeCombatModel());
     s.enter(h.ctx);
-    dismissEnterModal(s, h.ctx);  // setPlanForTest below bypasses planHalf()'s own dismissal
+    dismissEnterModal(s, h.ctx);
     Deps deps(h.ctx.paths);
     AiTurnDriver driver = makeDriver(s, deps);
 
@@ -679,7 +675,7 @@ TEST_CASE("rejection follow-up: a second Dig-In order for a dug-in unit is handl
     Harness h;
     BattleScreen s(makeCombatModel());
     s.enter(h.ctx);
-    dismissEnterModal(s, h.ctx);  // setPlanForTest below bypasses planHalf()'s own dismissal
+    dismissEnterModal(s, h.ctx);
     Deps deps(h.ctx.paths);
     AiTurnDriver driver = makeDriver(s, deps);
 
@@ -723,7 +719,7 @@ TEST_CASE("rejection follow-up: a limbered artillery unit's ranged attack order 
     REQUIRE(m.state.units[0].formation == 0);  // limbered -- UnitRecord::formation's own default, unset above
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
-    dismissEnterModal(s, h.ctx);  // setPlanForTest below bypasses planHalf()'s own dismissal
+    dismissEnterModal(s, h.ctx);
     Deps deps(h.ctx.paths);
     AiTurnDriver driver = makeDriver(s, deps);
 
@@ -919,7 +915,7 @@ TEST_CASE("rejection follow-up: an attack refused by the Attack MP cost rung "
     m.state.units[0].formation = 1;  // already deployed -- isolates the Attack-cost gate from the reform gate
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
-    dismissEnterModal(s, h.ctx);  // setPlanForTest below bypasses planHalf()'s own dismissal
+    dismissEnterModal(s, h.ctx);
     Deps deps(h.ctx.paths);
     AiTurnDriver driver = makeDriver(s, deps);
 
@@ -1016,7 +1012,7 @@ TEST_CASE("Wave 8 Task R: the AI driver's pre-filter skips a doomed reform-then-
     REQUIRE(m.state.units[0].formation == 0);  // limbered/march -- the default, unset above
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
-    dismissEnterModal(s, h.ctx);  // setPlanForTest below bypasses planHalf()'s own dismissal
+    dismissEnterModal(s, h.ctx);
     Deps deps(h.ctx.paths);
     AiTurnDriver driver = makeDriver(s, deps);
 
@@ -1063,24 +1059,15 @@ TEST_CASE("Wave 8 Task S: str-656 is NEVER shown -- not at battle start (vs-AI o
           "'str-656 (NEVER SHOWN)' citation. Mutation: re-add ANY str-656 queue, at battle start "
           "or per AI half, and this fails]") {
     // Battle start, vs-AI (makeCombatModel() gives side 0 the AI seat):
-    // enter() must open EXACTLY ONE modal, the ordinary handover text -- a
-    // reintroduced str-656 queue at battle start would leave a SECOND modal
-    // open after this single dismiss.
+    // An AI opening has neither a handover nor str-656.
     {
         Harness h;
         BattleScreen s(makeCombatModel());
         s.enter(h.ctx);
-        REQUIRE(s.turnModalOpen());
-        CHECK(s.turnModalMessage().rfind("Confederate Commander: Prepare to issue orders.", 0) ==
-              0);
-        pressEnter(s, h.ctx);
         CHECK_FALSE(s.turnModalOpen());
     }
 
-    // Battle start, hotseat (no AI seat at all): same one-modal shape --
-    // str-656's own fog-of-war framing never applied here even under the
-    // earlier (now-overruled) battle-start placement, but this pins it
-    // directly rather than by omission.
+    // Hotseat shows just the handover.
     {
         Harness h;
         BattleModel hotseat = makeCombatModel();
@@ -1102,14 +1089,9 @@ TEST_CASE("Wave 8 Task S: str-656 is NEVER shown -- not at battle start (vs-AI o
     Deps deps(h2.ctx.paths);
     AiTurnDriver driver = makeDriver(s, deps);
 
-    // planHalf()'s own dismissIncomingHandoverModal() drains the one modal
-    // enter() left open before planning -- runFullHalfSimulatingHuman's own
-    // generic drain loop handles it exactly like any other modal.
     runFullHalfSimulatingHuman(driver, s, h2.ctx);
     REQUIRE(s.model().state.currentSide == 1);  // now the human's own turn
 
-    // finishEndTurn()'s own beginHalfModalSequence() call queues only the
-    // ordinary handover modal for the AI's SECOND half.
     humanNoopHalf(s, h2.ctx);
     REQUIRE(s.model().state.currentSide == 0);  // the AI's second half is current
     CHECK_FALSE(s.turnModalOpen());              // humanNoopHalf's own drain already emptied it
@@ -1129,7 +1111,7 @@ TEST_CASE("Wave 8 Task S: the message-bar AI status hint shows str-664 'Opponent
     Harness h;
     BattleScreen s(makeCombatModel());
     s.enter(h.ctx);
-    dismissEnterModal(s, h.ctx);  // setPlanForTest below bypasses planHalf()'s own dismissal
+    dismissEnterModal(s, h.ctx);
     Deps deps(h.ctx.paths);
     AiTurnDriver driver = makeDriver(s, deps);
 

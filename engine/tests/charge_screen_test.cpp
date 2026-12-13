@@ -1293,7 +1293,7 @@ TEST_CASE("[RE 004373d0/00476e60] an AI-controlled attacker now makes its OWN ch
                                               /*moralePool=*/1000);
     m.state.aiControlled[0] = true;
     BattleScreen s(std::move(m));
-    s.enter(h.ctx);
+    selectKeepingStat9(s, [&] { s.enter(h.ctx); });
     selectKeepingStat9(s, [&] { s.aiSelectUnit(0); });
 
     const AttackResult r = s.devIssueAttack(h.ctx, 5, 6);
@@ -1319,7 +1319,7 @@ TEST_CASE("[RE 004373d0] the SAME AI fixture with supply==3 makes an ORDINARY at
                                               /*moralePool=*/1000);
     m.state.aiControlled[0] = true;
     BattleScreen s(std::move(m));
-    s.enter(h.ctx);
+    selectKeepingStat9(s, [&] { s.enter(h.ctx); });
     selectKeepingStat9(s, [&] { s.aiSelectUnit(0); });
 
     const AttackResult r = s.devIssueAttack(h.ctx, 5, 6);
@@ -1357,7 +1357,7 @@ TEST_CASE("[RE 00477660 case 0x70] the AI auto-answer says YES when the charge i
                                               /*moralePool=*/1000);
     m.state.aiControlled[0] = true;
     BattleScreen s(std::move(m));
-    s.enter(h.ctx);
+    selectKeepingStat9(s, [&] { s.enter(h.ctx); });
     selectKeepingStat9(s, [&] { s.aiSelectUnit(0); });
 
     const AttackResult r = s.devIssueAttack(h.ctx, 5, 6);
@@ -1445,7 +1445,7 @@ TEST_CASE("#302 DEVIATION [RE 00477660 case 0x70, 4777ab]: the AI auto-answer re
         m.state.moralePool[0] = ownPoolRich ? 100 : 1000;
 
         BattleScreen s(std::move(m));
-        s.enter(h.ctx);
+        selectKeepingStat9(s, [&] { s.enter(h.ctx); });
         selectKeepingStat9(s, [&] { s.aiSelectUnit(0); });
 
         const AttackResult r = s.devIssueAttack(h.ctx, 5, 6);
@@ -1499,7 +1499,7 @@ TEST_CASE("#254 [RE 00476e60:477436, 0049af00, 0048aba0:43]: an executed compute
                                               /*moralePool=*/1000);
     m.state.aiControlled[0] = true;
     BattleScreen s(std::move(m));
-    s.enter(h.ctx);
+    selectKeepingStat9(s, [&] { s.enter(h.ctx); });
     selectKeepingStat9(s, [&] { s.aiSelectUnit(0); });
     IndexedFramebuffer before;
     s.render(h.ctx, before);
@@ -1544,7 +1544,7 @@ TEST_CASE("#254 [RE 00491260 rungs 2/3, code 1 / 491477, code 5]: a computer Cha
         m.state.units[1].hexId = 2020;  // nothing in reach
         m.state.rebuildUnitIndex();
         BattleScreen s(std::move(m));
-        s.enter(h.ctx);
+        selectKeepingStat9(s, [&] { s.enter(h.ctx); });
         selectKeepingStat9(s, [&] { s.aiSelectUnit(0); });
         const AttackResult r = s.devIssueAttack(h.ctx, 20, 20);
         REQUIRE(r.refusal == AttackRefusal::kNoPath);
@@ -1559,7 +1559,7 @@ TEST_CASE("#254 [RE 00491260 rungs 2/3, code 1 / 491477, code 5]: a computer Cha
                                                   /*moralePool=*/200);
         m.state.aiControlled[0] = true;
         BattleScreen s(std::move(m));
-        s.enter(h.ctx);
+        selectKeepingStat9(s, [&] { s.enter(h.ctx); });
         selectKeepingStat9(s, [&] { s.aiSelectUnit(0); });
         const AttackResult r = s.devIssueAttack(h.ctx, 5, 6);
         REQUIRE(r.refusal == AttackRefusal::kChargeRefused);
