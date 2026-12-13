@@ -586,7 +586,10 @@ TEST_CASE("#142 [RE 0048aba0:407,760 / 00490290]: an executed attack resets the 
         s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 6));
         REQUIRE(s.model().state.units[0].fired);
         CHECK_FALSE(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
-        CHECK_FALSE(s.hud().chargeArmed(0));  // the human's Charge is not held as a computer one is (#254)
+        REQUIRE(s.turnModalOpen());
+        CHECK(s.hud().chargeArmed(0));  // the HUD holds the icon beyond the logical reset (#276)
+        while (s.turnModalOpen()) s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        CHECK_FALSE(s.hud().chargeArmed(0));
     }
     SECTION("refused (code 7, kLosingHeart)") {
         BattleScreen s(makeChargeableAttackModel(/*attackerMp=*/10, /*attackerStat9=*/99, /*attackerSupply=*/8,
@@ -1486,11 +1489,35 @@ TEST_CASE("[INV] drawUnitPanel blits the charge-off cell when eligible-but-unarm
     CHECK(sampleConfedModeIcon(fbArmed) == kFillConfedOn);
 }
 
+TEST_CASE("A human Charge stays lit through the result and clears at the melee tail", "[charge276]") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    writeChargeIconSheet(h.dir / "PICS" / "SCRNPART.LBM");
+    installSmallFont(h.ctx);
+    BattleScreen s(makeChargeableAttackModel(10, 90, 8, 1000));
+    enterAndDismissTurnModal(s, h.ctx);
+    clickConfedModeIcon(s, h.ctx);
+    REQUIRE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
+    const auto result = s.devIssueAttack(h.ctx, 5, 6);
+    REQUIRE(result.ok);
+    REQUIRE(result.charged);
+    CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
+    REQUIRE(s.turnModalOpen());
+    IndexedFramebuffer during;
+    s.render(h.ctx, during);
+    CHECK(sampleConfedModeIcon(during) == kFillConfedOn);
+    for (int i = 0; i < 16 && s.turnModalOpen(); ++i) {
+        CHECK(s.hud().chargeArmed(0));
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    }
+    REQUIRE_FALSE(s.turnModalOpen());
+    CHECK_FALSE(s.hud().chargeArmed(0));
+}
+
 // #254: the computer's Charge lights the panel's icon (00476e60 sets the shared flag at 477436; 0049af00
-// draws from it) from the decision through the melee's presentation, until the next selection resets it
+// draws from it) from the decision through the melee's presentation, until the melee tail resets it
 // (0042af20). The attack zeroes the charger's MP, so the icon keeps the decision's mode, not the live one.
 TEST_CASE("#254 [RE 00476e60:477436, 0049af00, 0048aba0:43]: an executed computer Charge lights the icon "
-          "until the computer's next selection", "[charge-254]") {
+          "until presentation ends or another selection resets it", "[charge-254][charge276]") {
     Harness h(kWeaponText, kUnitTypeTextWithCharge);
     writeChargeIconSheet(h.dir / "PICS" / "SCRNPART.LBM");
     installSmallFont(h.ctx);
@@ -1517,8 +1544,16 @@ TEST_CASE("#254 [RE 00476e60:477436, 0049af00, 0048aba0:43]: an executed compute
     s.render(h.ctx, during);
     CHECK(sampleConfedModeIcon(during) == kFillConfedOn);
 
+    SECTION("the melee tail resets the icon without another order") {
+        REQUIRE(s.turnModalOpen());
+        for (int i = 0; i < 16 && s.turnModalOpen(); ++i) {
+            CHECK(s.hud().chargeArmed(0));
+            s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        }
+        REQUIRE_FALSE(s.turnModalOpen());
+    }
     SECTION("the computer's next order selects (4773b1 -> 0042af20)") { s.aiSelectUnit(0); }
-    // The port's choice (BattleHud::endComputerCharge): the original never reaches 0042af20 from the other
+    // The port's choice (BattleHud::releaseChargeIcon): the original never reaches 0042af20 from the other
     // side's selection (00417010:115-124) and takes no selection click during the computer's half.
     SECTION("any selection, the other side's too (the port's choice)") {
         const int defenderHex = s.model().state.units[1].hexId;

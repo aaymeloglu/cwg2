@@ -1243,10 +1243,10 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
     // matching every other best-effort art degrade in this file.
     const Rect modeIconRect = offsetBy(layout.modeIcon, panel.x, panel.y);
     if (sheetLoaded_ && unitTypes_) {
-        const std::optional<ComputerCharge>& computer = computerCharge_[size_t(side)];
-        const bool latched = computer && computer->unitIdx == idx;
-        const UnitPanelMode mode = latched ? computer->mode : selectedUnitMode(model.state, idx, *unitTypes_);
-        const bool armed = computer ? latched : chargeArmed_[size_t(side)];
+        const std::optional<HeldCharge>& held = heldCharge_[size_t(side)];
+        const bool latched = held && held->unitIdx == idx;
+        const UnitPanelMode mode = latched ? held->mode : selectedUnitMode(model.state, idx, *unitTypes_);
+        const bool armed = held ? latched : chargeArmed_[size_t(side)];
         const Rect src = modeIconSrcRect(mode, armed, side);
         blitImageRect(fb, sheet_, src.x, src.y, src.w, src.h, modeIconRect.x, modeIconRect.y);
     } else {

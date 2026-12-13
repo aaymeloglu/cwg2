@@ -1284,6 +1284,9 @@ void BattleScreen::runQueuedFlights() {
 
 void BattleScreen::openNextModal() {
     if (modalQueue_.empty()) {
+        // 0048aba0 -> 004175e0 -> 0042af20, after the last notice, or
+        // immediately after the clips when reports are disabled (#276).
+        if (modalQueuePurpose_ == ModalQueuePurpose::kAttackResult) hud_.releaseChargeIcon();
         // Every modal in this sequence has been shown and dismissed --
         // kHalfTransition resumes normal play for the (possibly new)
         // current side; kAttackResult (Stage 6 Task 10 Commit D) leaves
@@ -1468,7 +1471,7 @@ void BattleScreen::playCombatClips(AppContext& ctx, const AttackResult& result, 
 void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& result) {
     modalQueue_.clear();
     pendingAttackTable_.reset();  // stale-table hardening: the !ok path never sets it below
-    modalQueuePurpose_ = ModalQueuePurpose::kAttackResult;
+    modalQueuePurpose_ = result.ok ? ModalQueuePurpose::kAttackResult : ModalQueuePurpose::kAttackRefusal;
 
     if (!result.ok) {
         // 00490330 routes its message arms through 004b55a0 (audience 0).

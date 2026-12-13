@@ -324,7 +324,7 @@ public:
     // unchanged unit writes the same value (00467860 does not read +0x7c).
     void noteSelection(int side, int unitIdx) {
         hud_.noteSelection(side, unitIdx);
-        hud_.endComputerCharge();
+        hud_.releaseChargeIcon();
         resetCharge(side);
         refreshUnitMorale(model_.state, unitIdx, ruleTables());
     }
