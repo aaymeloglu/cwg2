@@ -1153,13 +1153,9 @@ struct AttackResult {
     // corrected cross-term derivation); both can land positive at once.
     int attackerMoraleChange = 0;
     int defenderMoraleChange = 0;
-    // Stage 11 Task 4: echo of the accepted Charge (`AttackOptions::eligibility.charge ==
-    // ChargeIntent::kAccepted`), but only ever true when the charge actually applied its own
-    // debit -- a ranged/short dispatch clears the flag at wrapper entry (`0048e740:38-39`/
-    // `0048dee0:34-35`, AttackOptions' own Charge citation), so a
-    // charge requested against a Range>1/Range==1 attacker leaves this
-    // false with no side effects, matching the original's own unconditional
-    // zero. `chargeCost` is the POSITIVE magnitude debited from
+    // True for a committed Charge, including a free one. Short and ranged
+    // orders cannot carry the Charge command (orders.md #114).
+    // `chargeCost` is the positive magnitude debited from
     // `moralePool[attacker.side]` this attack (`units[0].men * rolls / 5`,
     // truncating -- the same unit-zero pricing quirk `orders::planCharge`'s
     // own citation documents; the pool write itself is the NEGATIVE
@@ -1245,10 +1241,9 @@ struct AttackTestSeam;  // rules/attack_test_seam.h: the oracle replay's test-on
 // multiplier and the historyStat credit. The Charge's effects apply when the
 // dispatch resolves to melee OR rear-attack (`0048aba0`'s own domain -- it
 // forwards a rear attack to `0048c510` with `param_4` still intact, combat.cpp's
-// own charge-debit citation has the trail) -- a Range>1/Range==1 attacker zeroes
-// the option at wrapper entry in the original (`0048e740:38-39`/`0048dee0:34-35`)
-// and this port matches that: no debit, no historyStat credit,
-// `AttackResult::charged` stays false. See this file's own debit call site and
+// own charge-debit citation has the trail). The order builder emits type 1
+// for Range 1 and type 0 for Range > 1 (orders.md #114), so neither reaches
+// the type 3 debit or credit. See this file's own debit call site and
 // resolveMeleeAttack for the effects (the pool debit + historyStat credit; the
 // melee wrappers' exchange 2 for a held Charge on a still-held hex, spec B10,
 // `g_HthcfMode` = param_4 == 3).
