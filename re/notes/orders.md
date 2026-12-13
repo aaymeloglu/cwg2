@@ -1777,8 +1777,12 @@ this file's §3c already documented from `ui_ConsumeSupplyPool`) taken from
 stashes directly from the player's OWN choice in the "Enter amount to
 resupply all units that did not move this turn" end-turn modal
 (gameplay.md §6). For AI-autoplay non-network sides only, `FUN_004c00b0`
-instead probes `FUN_004bd870` at escalating tiers to pick the richest one
-the side's supply pool can afford. After the per-unit loop, one
+probes `004bd870(-1, tier)` in order Over, Full, Half, Quarter (#221).
+The first cost strictly below the acting side's pool divided by four wins
+(signed truncation, `4c00ea..4c0189`). Equality goes to the next tier.
+If no tier qualifies, the sweep uses No Supply. The cost probe counts
+the same active, on-board, full-MP units as the sweep. Over costs Full for
+each underfilled unit, even though its individual preview disables Over. After the per-unit loop, one
 unconditional tag-`'X'` (`0x58`, `FUN_0044c3a0`) command is submitted —
 an unrelated end-of-pass signal, not itself part of recovery (not chased
 further).

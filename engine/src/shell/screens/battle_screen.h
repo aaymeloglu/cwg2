@@ -327,31 +327,10 @@ public:
     // ladder, which a computer half never opens (FUN_00483e50's silent auto-answer). `tier` is the
     // caller's (kFull for the AI).
     OrderResult devIssueRest(AppContext& ctx, SupplyTier tier) { return input_.issueRest(tier, ctx.holdAudio); }
-    // The bulk end-turn resupply pass, applied DIRECTLY -- the SAME
-    // endTurnBulkResupply call endTurn()'s own modal confirm-handler makes,
-    // without ever building/showing that modal. AiTurnDriver's own
-    // finishEndTurn-not-endTurn citation: "bulk-resupply at AI end-turn
-    // resolves silently" -- this is the "resolves" half (the effect still
-    // happens), devFinishEndTurn below is the "silently" half (no modal
-    // wrapper, no bulk-resupply PREVIEW dialog).
-    BulkResupplyResult devApplyBulkResupply(AppContext& /*ctx*/, SupplyTier tier) {
-        const BulkResupplyResult result =
-            endTurnBulkResupply(model_.state, model_.state.currentSide, model_.set.map, weapons_, tier);
-        // Stage 8 W3 -- the idle-unit auto-rest sweep (orders.md §5d,
-        // ui_SweepIdleUnitsForAutoRest 004c00b0): runs alongside the bulk
-        // resupply pass above (both are the ENDING side's own pre-flip
-        // work, state_AdvanceTurnCampaign's own 004c0070 wrapper), at the
-        // SAME `tier` the bulk pass just used -- orders.md's own citation:
-        // "DAT_005154d4... the player's OWN choice in the... end-turn
-        // resupply modal" is this exact tier for a human side; AI sides
-        // reuse whatever `devApplyBulkResupply` was called with
-        // (AiTurnDriver's own SupplyTier::kFull default). Stage 9 Task 11:
-        // the real Prefs::difficulty + turn-schedule boost
-        // (BattleScreenInput::statRollInputsForRules, the same read devIssueRest
-        // above shares).
+    // 004c00b0 submits one Rest per idle unit, at the tier chosen for the half.
+    void restIdleUnits(SupplyTier tier) {
         sweepIdleUnitsForAutoRest(model_.state, model_.state.currentSide, unitTypes_, weapons_, model_.set.map,
                                   tileInfo_, terrFx_, transFx_, tier, input_.statRollInputsForRules());
-        return result;
     }
     // Clears the undo stack without touching anything else -- AiTurnDriver's
     // own "undo must not span the AI half" seam (Stage 6's existing

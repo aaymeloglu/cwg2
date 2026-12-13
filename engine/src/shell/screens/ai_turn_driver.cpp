@@ -152,10 +152,9 @@ void AiTurnDriver::endHalf(AppContext& ctx) {
     const int side = screen_.model().state.currentSide;
     if (currentPlan_) previousPlan_[size_t(side)] = *currentPlan_;
 
-    // Bulk-resupply "resolves silently" (ai.md) -- apply the SAME
-    // endTurnBulkResupply effect a human's confirmed bulk modal would, with
-    // no widget ever shown.
-    screen_.devApplyBulkResupply(ctx, SupplyTier::kFull);
+    // Price the idle roster, then issue one Rest per qualifying unit (004c00b0, 4c00ea..4c0189).
+    const auto& model = screen_.model();
+    screen_.restIdleUnits(aiEndTurnSupplyTier(model.state, unitTypes_, weapons_, model.set.map));
     // See this header's own "UNDO" citation: cleared again here so none of
     // this half's own AI-authored move/attack undo entries survive into the
     // human's next intervening turn.

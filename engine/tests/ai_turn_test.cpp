@@ -320,6 +320,34 @@ TEST_CASE("tick() advances exactly one order per call [RE ai.md: 'ONE order per 
     CHECK(driver.ordersProcessedThisHalf() == 3);
 }
 
+TEST_CASE("The AI terminator buys Over once per idle unit", "[supply221]") {
+    Harness h;
+    auto m = makeCombatModel();
+    m.state.supplyPool[0] = 1000000;
+    SECTION("an underfull unit pays for Full only") { m.state.units[0].supply = 7; }
+    SECTION("a full unit pays for Over") {}
+    m.state.units[1].mp = 0;
+    m.state.units[1].supply = 3;
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    Deps deps(h.ctx.paths);
+    auto driver = makeDriver(s, deps);
+    AiPlan plan;
+    AiOrder term;
+    term.action = AiAction::kTerminator;
+    plan.orders = {term};
+    driver.setPlanForTest(plan);
+    const auto& model = s.model();
+    const auto& u = model.state.units[0];
+    const auto ladder = resupplyLadder(model.state, u, model.set.map, weaponSupplyInfo(u, deps.weapons));
+    const auto expected = ladder[u.supply == 8 ? 0 : 1];
+    REQUIRE(expected.cost > 0);
+    CHECK_FALSE(driver.tick(h.ctx));
+    CHECK(u.supply == expected.newSupply);
+    CHECK(model.state.units[1].supply == 3);
+    CHECK(model.state.supplyPool[0] == 1000000 - expected.cost);
+}
+
 TEST_CASE("terminator ends the half via exactly one finishEndTurn (currentSide flips once, not twice)") {
     Harness h;
     BattleScreen s(makeCombatModel());

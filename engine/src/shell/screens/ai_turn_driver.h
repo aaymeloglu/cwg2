@@ -114,15 +114,9 @@ std::optional<int> nearestHexInRange(const std::unordered_map<int, int>& range, 
 // "walk toward the target" fallback), then Dig-In as the final fallback.
 //
 // ================================ HALF-END ================================
-// The terminator ends the half: bulk-resupply is applied SILENTLY (
-// `devApplyBulkResupply(kFull)`, ai.md's own "AI halves never block on
-// modals... silently auto-answered" verdict -- FUN_00483e50's own auto-
-// answer dispatcher), undo is cleared a SECOND time (see below), then
-// `devFinishEndTurn` -- NOT `endTurn()`, which always opens the bulk-resupply
-// PREVIEW modal -- runs the SAME checkBattleEnd + endHalf + handover-modal
-// sequence a human's End Turn reaches (the Dawn/Dusk/Night cue, Stage 7 Task
-// 10's own pin, lives there and fires for free).
-//
+// The terminator picks the idle-unit tier (004c00b0), applies it without
+// opening the human preview, clears undo and runs devFinishEndTurn.
+
 // ================================ UNDO ================================
 // Cleared at AI-HALF START (the brief's own literal ask, "Undo must not span
 // the AI half" -- Stage 6's own barrier-order convention: attack/dig-in/rest

@@ -29,6 +29,9 @@ std::optional<int> restDigInCap(const BattleState& state, const BattleUnit& unit
 }
 
 namespace {
+constexpr std::array kSupplyTiers = {SupplyTier::kOver, SupplyTier::kFull, SupplyTier::kHalf, SupplyTier::kQrtr,
+                                     SupplyTier::kNo};
+
 
 // FUN_00415960 (drlform.c-adjacent, this task's own decompile read): walks
 // the unit's own six hex neighbors (movement.h's own hexNeighbors, the SAME
@@ -525,10 +528,8 @@ std::array<SupplyTierOption, 5> resupplyLadder(const BattleState& state, const B
                                                const ScenarioMap& map, const WeaponSupplyInfo& weapon) {
     const int neighbors = friendlyNeighborCount(state, unit, map);
     std::array<SupplyTierOption, 5> options;
-    constexpr std::array<SupplyTier, 5> kTiers = {SupplyTier::kOver, SupplyTier::kFull, SupplyTier::kHalf,
-                                                  SupplyTier::kQrtr, SupplyTier::kNo};
-    for (size_t i = 0; i < kTiers.size(); ++i) {
-        const SupplyTier tier = kTiers[i];
+    for (size_t i = 0; i < kSupplyTiers.size(); ++i) {
+        const SupplyTier tier = kSupplyTiers[i];
         // SupplyTierOption's own citation: Over previews as unavailable
         // (not silently substituted with Full's numbers) when not yet at
         // capacity, a UI-clarity choice distinct from the APPLY-time
@@ -707,24 +708,39 @@ std::array<SupplyTierOption, 5> aggregateResupplyLadder(const BattleState& state
     return totals;
 }
 
+namespace {
+// The bulk cost probe (004bd870 with unit -1) and the sweep (004c00b0) test the same roster.
+bool idleForAutoRest(const BattleUnit& unit, int side, const SpreadTable& unitTypes) {
+    return unit.side == side && unit.outcomeCode == kOutcomeActive && unit.arrivalTurn == 0 &&
+           unit.mp == unitFullMp(unit, unitTypes);
+}
+}  // namespace
+
+SupplyTier aiEndTurnSupplyTier(const BattleState& state, const SpreadTable& unitTypes,
+                               const SpreadTable& weapons, const ScenarioMap& map) {
+    const int side = state.currentSide;
+    const int budget = state.supplyPool[side] / 4;  // signed, truncated toward zero (4c00ea..4c0189)
+    std::array<int, kSupplyTiers.size() - 1> costs{};
+    for (const auto& unit : state.units) {
+        if (!idleForAutoRest(unit, side, unitTypes)) continue;
+        const auto ladder = resupplyLadder(state, unit, map, weaponSupplyInfo(unit, weapons));
+        // The human preview disables Over below capacity. 004bd870 charges Full in that case.
+        costs[0] += ladder[0].available ? ladder[0].cost : ladder[1].cost;
+        for (size_t i = 1; i < costs.size(); ++i) costs[i] += ladder[i].cost;
+    }
+    for (size_t i = 0; i < costs.size(); ++i)
+        if (costs[i] < budget) return kSupplyTiers[i];
+    return SupplyTier::kNo;
+}
+
 IdleAutoRestResult sweepIdleUnitsForAutoRest(BattleState& state, int side, const SpreadTable& unitTypes,
                                              const SpreadTable& weapons, const ScenarioMap& map,
                                              const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
                                              const TransFxTable& transFx, SupplyTier tier,
                                              const StatRollInputs& rolls) {
     IdleAutoRestResult result;
-    // The SAME "MP" column turn.cpp's own resetUnitsForNewTurn reads -- why
-    // this is the real discriminator, not BattleUnit::movedThisHalf (a
-    // coarser, separately-approximated flag the pre-existing
-    // endTurnBulkResupply pass uses). Reads via the shared `unitFullMp`
-    // helper (battle_state.h/.cpp, Stage 10 Task 11 quality fold), not a
-    // third hand-rolled `findColumn`/`cellIntAt` pair.
     for (size_t i = 0; i < state.units.size(); ++i) {
-        BattleUnit& unit = state.units[i];
-        if (unit.side != side) continue;
-        if (unit.outcomeCode != kOutcomeActive) continue;  // active only
-        if (unit.arrivalTurn != 0) continue;               // already on-board
-        if (unit.mp != unitFullMp(unit, unitTypes)) continue;  // untouched this half
+        if (!idleForAutoRest(state.units[i], side, unitTypes)) continue;
 
         const OrderResult r =
             applyRest(state, int(i), unitTypes, map, tileInfo, terrFx, transFx, weapons, tier, rolls, nullptr);
