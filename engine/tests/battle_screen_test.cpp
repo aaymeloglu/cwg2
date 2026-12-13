@@ -3391,7 +3391,7 @@ void mouseDownOn(BattleScreen& s, AppContext& ctx, int button) {
 }  // namespace
 
 TEST_CASE("#255 [RE 00485090, 4c3e02..4c3e23]: End Turn sounds and shows its pressed cut at once, the normal "
-          "cut after 60 ms, and ends the half after 120 ms; input in between waits for it", "[hud-255]") {
+          "cut after 60 ms, and ends the half after 120 ms; input in between waits for it", "[hud-255][drain305]") {
     Harness h;
     BattleScreen s(makeTestModel());
     s.enter(h.ctx);
@@ -3416,6 +3416,8 @@ TEST_CASE("#255 [RE 00485090, 4c3e02..4c3e23]: End Turn sounds and shows its pre
     // flash confirms it.
     REQUIRE(s.resupplyModalOpen());
     CHECK(s.resupplyOkFlashing());
+    // A second Enter during confirmation must leave the handover open.
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
     s.update(h.ctx, 0.13);
     CHECK_FALSE(s.resupplyModalOpen());
     CHECK(s.turnModalOpen());
@@ -3475,7 +3477,7 @@ TEST_CASE("#280 [RE 00485090]: during the ladder OK's flash a menu-bar click wai
 }
 
 TEST_CASE("#255 [RE 00485090]: a click held during one press starts its own press after the first action, "
-          "and a key held behind it reaches the screen that action opened", "[hud-255]") {
+          "and the tent phase drains a key held behind that click", "[hud-255][drain305]") {
     Harness h;
     RecordingScreenManager mgr;
     h.ctx.screens = &mgr;
@@ -3496,10 +3498,10 @@ TEST_CASE("#255 [RE 00485090]: a click held during one press starts its own pres
     CHECK(butpresses(s) == before + 2);
     CHECK_FALSE(s.overlayOpen());
 
-    // The tent opens, then the Escape reaches it and closes it. Had the key gone to the battle first, the
-    // tent would still be open.
     s.update(h.ctx, 0.13);
     CHECK_FALSE(BattleScreenTestApi::buttonPressActive(s));
+    REQUIRE(s.overlayOpen());  // the queued Escape was drained at 0x3d2
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));
     CHECK_FALSE(s.overlayOpen());
     CHECK(s.menuBar().barVisible());
 }
@@ -4897,6 +4899,37 @@ TEST_CASE("Task 13: the tent's casualty and objectives hotspots swap the overlay
     s.handleEvent(h.ctx, UiEvent::mouseDown(obj.x + obj.w / 2, obj.y + obj.h / 2));
     CHECK(s.overlayOpen());
     CHECK_FALSE(mgr.lastRequested.has_value());
+}
+
+TEST_CASE("Battle phase changes drain before and after each transition", "[drain305]") {
+    Harness h;
+    RecordingScreenManager mgr;
+    h.ctx.screens = &mgr;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    std::vector<int> sides;
+    mgr.setInputDrain([&] { sides.push_back(s.model().state.currentSide); });
+    const int side = s.model().state.currentSide;
+    SECTION("half handover brackets the side flip") {
+        s.devFinishEndTurn(h.ctx);
+        CHECK(sides == std::vector<int>{side, 1 - side});
+        return;
+    }
+    SECTION("tent") { s.devOpenCommandTent(h.ctx); }
+    SECTION("casualty report") { s.devOpenCasualtyReport(h.ctx); }
+    SECTION("objectives") { s.devOpenObjectivesReport(h.ctx); }
+    SECTION("result") {
+        s.devOpenEndgameReport(h.ctx);
+        CHECK(sides == std::vector<int>{side, side});
+        return;
+    }
+    REQUIRE(s.overlayOpen());
+    CHECK(sides == std::vector<int>{side, side});
+    sides.clear();
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));
+    REQUIRE_FALSE(s.overlayOpen());
+    CHECK(sides == std::vector<int>{side, side});
 }
 
 TEST_CASE("Stage 46: the tent plays its side's tune and Taps plays over the casualty report; closing "

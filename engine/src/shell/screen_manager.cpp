@@ -117,6 +117,14 @@ void ScreenManager::requestPhase(GamePhase p) {
     hasPending_ = true;  // last request before applyPending() wins
 }
 
+// Options uses DialogBoxParamA (004d6cb0). Load/Save runs its own
+// message loop (004d4f90 -> ui_LoadSaveCreate). Returning to the caller
+// is dialog dismissal. A successful load enters a real battle phase.
+bool ScreenManager::dialogTransition() const {
+    const auto dialog = [](GamePhase p) { return p == GamePhase::Options || p == GamePhase::LoadSaveShell; };
+    return dialog(pending_) || (current_ && dialog(current_->phase()) && pending_ == previous_);
+}
+
 void ScreenManager::applyPending(AppContext& ctx) {
     if (!hasPending_) return;
     const GamePhase p = pending_;
@@ -136,7 +144,8 @@ void ScreenManager::applyPending(AppContext& ctx) {
     // Exit-before-enter, matching state_ChangePhase (0043cce0): the outgoing
     // screen's exit() runs fully before the incoming screen's enter(). The input
     // drain runs first and last (43cce6/43cceb, 43cded/43cdf2; setInputDrain).
-    if (drainInput_) drainInput_();
+    const bool drain = !dialogTransition();
+    if (drain) drainPhaseInput();
     if (current_) {
         previous_ = current_->phase();  // the caller Options returns to
         current_->exit(ctx);
@@ -147,7 +156,7 @@ void ScreenManager::applyPending(AppContext& ctx) {
     // Music trigger fires after enter(): switch only if the phase names a track
     // different from what is already playing (nullptr = keep playing).
     if (const char* track = phaseMusic(p)) playMusic(ctx, track);
-    if (drainInput_) drainInput_();
+    if (drain) drainPhaseInput();
 }
 
 Screen* ScreenManager::current() { return current_.get(); }
@@ -159,6 +168,9 @@ void ScreenManager::showNotice(AppContext&, const std::string& message) {
 bool ScreenManager::noticeOpen() const { return notice_ != nullptr; }
 
 void ScreenManager::handleEvent(AppContext& ctx, const UiEvent& e) {
+    // A second click queued behind the opener belongs to the dialog.
+    // Switch here after the preceding event handler has returned.
+    if (hasPending_ && dialogTransition()) applyPending(ctx);
     // A requested phase change has, in the original, already drained the rest of the queue (setInputDrain).
     if (hasPending_ && e.type != UiEvent::MouseMove && e.type != UiEvent::MouseWheel) return;
     // A modal notice swallows everything until dismissed; the screen never sees
