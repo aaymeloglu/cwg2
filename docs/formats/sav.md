@@ -123,10 +123,10 @@ the file parser still reads it into `SaveGame::night`, but the restore does not 
 the battle takes its art from the saved turn's TURNTIME row, so an older save whose key
 went stale after a crossing loads correctly.
 
-Stack membership excludes destroyed and off-board units. The ordered lists in
-`[stacks]` preserve which living unit arrived first; deriving them from unit
-positions alone would change return-fire selection. The serializer reads this
-order directly from the battle state, and the loader reconstructs it once.
+Stack membership excludes destroyed and off-board units. The serializer
+records the live order in `[stacks]` and the parser reconstructs it for
+validation and file round trips. Loading the battle then sorts every stack
+by roster index (00412b90 at 40c492, #101). Later moves append as usual.
 
 Before entering a loaded battle, the common UI/CLI restore boundary checks
 roster/map/table references and both complete RNG streams. Invalid restoration

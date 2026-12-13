@@ -482,8 +482,7 @@ TEST_CASE("writeSaveFile/loadSaveFile round-trip through the filesystem, Prefs::
     CHECK(writeSaveText(*loaded) == writeSaveText(sg));
 }
 
-TEST_CASE("save/load: a movement-formed (non-ascending) stack survives the FULL load path -- "
-          "parseSaveText -> BattleModel(set, state), exactly as doLoad() performs it [INV]") {
+TEST_CASE("Load validates movement order in the save and restores roster order in battle", "[stack101]") {
     const SaveGame sg = makeFixtureSave();
     REQUIRE(sg.state.unitsAt(606) == std::vector<int>{2, 0});  // [INV] fixture precondition
 
@@ -493,8 +492,9 @@ TEST_CASE("save/load: a movement-formed (non-ascending) stack survives the FULL 
     REQUIRE(parsed.has_value());
 
     ScenarioSet set = makeFixtureScenarioSet();
+    CHECK(parsed->state.unitsAt(606) == std::vector<int>{2, 0});
     const BattleModel restored(std::move(set), parsed->state);
-    CHECK(restored.state.unitsAt(606) == std::vector<int>{2, 0});
+    CHECK(restored.state.unitsAt(606) == std::vector<int>{0, 2});
 }
 
 TEST_CASE("loadSaveFile on a missing path fails without throwing") {
@@ -844,6 +844,7 @@ TEST_CASE("version 4: the stripped Abatis hexes round-trip and restoreBattle str
         return scenario;
     };
     const RestoredBattle restored = restoreBattle(*parsed, abatisScenario(), abatisTileInfo());
+    sg.state.sortStacksByRoster();
     CHECK(restored.model.state == sg.state);
     ScenarioMap map = restored.model.set.map;
     for (int hex : {303, 505}) {
@@ -918,6 +919,7 @@ TEST_CASE("#77 restore: owner = field 7, overlaid by the saved entries, then eac
         const auto parsed = parseSaveText(writeSaveText(save), &err);
         INFO(err);
         REQUIRE(parsed);
+        save.state.sortStacksByRoster();
         CHECK(restoreBattle(*parsed, scenario, kFixtureTileInfo).model.state == save.state);
     }
 }
@@ -939,6 +941,7 @@ TEST_CASE("version 5: hex VP pairs, melee VP counters and pts_from_VPs round-tri
     REQUIRE(parsed);
     CHECK(*parsed == sg);
     const RestoredBattle restored = restoreBattle(*parsed, makeFixtureScenarioSet(), kFixtureTileInfo);
+    sg.state.sortStacksByRoster();
     CHECK(restored.model.state == sg.state);
     CHECK(restored.model.state.vpPairAt(restored.model.set.map, 303) == std::array<int, 2>{18, 8});
     CHECK(restored.model.state.meleeVpCountAt(restored.model.set.map, 404) == 2);

@@ -329,7 +329,7 @@ TEST_CASE("corpus: Load drives the real hand-off -- a valid save resolves its sc
     CHECK_FALSE(h.ctx.pendingBattle->night);  // not read back: BattleScreen::enter() takes it from the turn (#146)
     CHECK(h.ctx.pendingBattle->selectedUnit == 0);
     CHECK(h.ctx.pendingBattle->state.aiControlled == std::array<bool, 2>{false, true});
-    CHECK(h.ctx.pendingBattle->state.unitsAt(targetHex) == std::vector<int>{1, 0});
+    CHECK(h.ctx.pendingBattle->state.unitsAt(targetHex) == std::vector<int>{0, 1});
 
     REQUIRE(h.ctx.pendingRestore.has_value());
     CHECK(h.ctx.pendingRestore->rngState == sg.rngState);

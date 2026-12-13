@@ -400,7 +400,7 @@ TEST_CASE("BattleModel's restore constructor splices a BattleState in place of "
     CHECK(m.state.unitsAt(808) == restored.unitsAt(808));
 }
 
-TEST_CASE("BattleModel restoration preserves stack order without rebuilding") {
+TEST_CASE("BattleModel load restores roster order across the board (#101)") {
     ScenarioSet set = makeSet({
         makeUnitWithStats(1000, 0, 101, 0, 50, 50),
         makeUnitWithStats(1001, 0, 202, 0, 50, 50),
@@ -408,9 +408,11 @@ TEST_CASE("BattleModel restoration preserves stack order without rebuilding") {
     });
     BattleState state = buildBattleState(set);
     state.moveUnit(0, 303);
+    REQUIRE(state.unitsAt(303) == std::vector<int>{2, 0});
     const BattleModel model(set, state);
+    CHECK(model.state.unitsAt(303) == std::vector<int>{0, 2});
+    REQUIRE(state.applyHexOrder(303, {0, 2}));
     CHECK(model.state == state);
-    CHECK(model.state.unitsAt(303) == std::vector<int>{2, 0});
 }
 
 TEST_CASE("full state equality observes future-gameplay fields and ignores vacated hex history") {

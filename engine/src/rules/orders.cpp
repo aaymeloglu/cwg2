@@ -837,6 +837,7 @@ RoutedRallyResult sweepRoutedUnitsForRally(BattleState& state, int side, const S
             // here (497fd5: v == 0 and +0x8c == -1 after its lift).
             if (flight.record.exit != RoutExit::kFled) {
                 ++result.destroyed;
+                state.sortStacksByRoster();  // 497832 / 497fd5 -> 46c7d0
                 // #84: a deleted unit shifts every later record down one slot, and the loop still steps
                 // `add esi, 0xf8; inc ebx` (497fdd..497fe3), so the next record is never visited:
                 // no settle, no rally roll, none of its draws.

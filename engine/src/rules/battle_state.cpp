@@ -213,10 +213,18 @@ void BattleState::placeUnitInRosterOrder(int unitIdx, int toHexId) {
     moveUnit(unitIdx, toHexId);
     if (occupiesBoard(units[size_t(unitIdx)])) vpOwner[toHexId] = units[size_t(unitIdx)].side;  // 412b1d
     const auto it = unitsByHex_.find(toHexId);
-    // Roster order, not vector order: an arrived reinforcement is appended to `units` (addUnit).
-    if (it != unitsByHex_.end())
-        std::sort(it->second.begin(), it->second.end(),
-                  [this](int a, int b) { return units[size_t(a)].rosterIndex < units[size_t(b)].rosterIndex; });
+    if (it != unitsByHex_.end()) sortStackByRoster(it->second);
+}
+
+void BattleState::sortStackByRoster(std::vector<int>& stack) const {
+    // Reinforcements join units at the end, regardless of their roster slot.
+    if (stack.size() < 2) return;
+    std::sort(stack.begin(), stack.end(),
+              [this](int a, int b) { return units[size_t(a)].rosterIndex < units[size_t(b)].rosterIndex; });
+}
+
+void BattleState::sortStacksByRoster() {
+    for (auto& [hex, stack] : unitsByHex_) sortStackByRoster(stack);
 }
 
 void BattleState::evictUnit(int unitIdx) {

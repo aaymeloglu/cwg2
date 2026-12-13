@@ -9469,8 +9469,10 @@ seeded 2) moves to #45 with the flee.
   `45d492..45d4b6`, ported as `BattleState::stepUnit` in Stage 49, #234), and the re-place rebuilds in roster
   order, so a stacked Specialist's hex is re-sorted by a short-range attack. The port re-places in roster order too (`placeUnitInRosterOrder`), after each
   defender rather than once (DEVIATION #51). A non-roster order only lasts until the next rebuild of that cell:
-  `00412b90` redoes every cell on each unit deletion (`46c7d0`), Undo and load (Stage 26 pins); the port does
-  not (#101).
+  `00412b90` calls `00412950` for every cell on deletion (`46c7d0`), Undo (`4d1d84`) and load
+  (`40c492`). The occupant store at `412af8` follows roster order (Stage 27 pins §1).
+  `sortStacksByRoster` applies this to all stacks, including reinforcements appended out of order
+  (#101). In-attack deletions use the wrapper tail, after temporary lifts and re-placements.
 - **Seed** (`496024`/`49602a`, bytes): unchanged from Q14/Q17. An attacker entering with `+0xac` 1 or 2 takes
   the matching `00498990` tail even though step 1 admits; whether such a unit can attack is still U.
 - **Port change (not written):** in `resolveFireExchange` (`rules/combat.cpp`), `kShortNoReturn` only: rout
