@@ -341,7 +341,21 @@ uint32_t resolveGrindSeedArg(int argc, char** argv) {
     return 1;
 }
 
-// --grind-charge: read with hasFlag; see GrindRequest::charge (shell/attack_grind.h).
+// --grind-charge-rolls N supplies planCharge's roll count for each forced Charge.
+std::optional<int> resolveGrindChargeRollsArg(int argc, char** argv, bool charge) {
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--grind-charge-rolls") != 0) continue;
+        if (!charge || i + 1 >= argc) return std::nullopt;
+        try {
+            const int rolls = cwg2::parseInt(argv[i + 1], "--grind-charge-rolls");
+            if (rolls >= 0 && rolls <= 5) return rolls;
+        } catch (const std::exception&) {
+            return std::nullopt;
+        }
+        return std::nullopt;
+    }
+    return 0;
+}
 
 // --end-turn N: dev-only override for --screenshot mode (Stage 6 Task 7's
 // own self-verification need, same class of flag as --scroll) -- drives
@@ -861,6 +875,12 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "cwg2: --grind-unit requires --scenario <stem>\n");
             return 2;
         }
+        const bool charge = hasFlag(argc, argv, "--grind-charge");
+        const auto rolls = resolveGrindChargeRollsArg(argc, argv, charge);
+        if (!rolls) {
+            std::fprintf(stderr, "cwg2: --grind-charge-rolls requires --grind-charge and an integer from 0 to 5\n");
+            return 2;
+        }
         try {
             const cwg2::SpreadTable unitTypes = cwg2::loadSpreadTable(gamePaths.spreadDir() / "UNITTYPE.TXT");
             const cwg2::SpreadTable weapons = cwg2::loadSpreadTable(gamePaths.spreadDir() / "WEAPON.TXT");
@@ -871,7 +891,8 @@ int main(int argc, char** argv) {
                                        .attackerRosterId = resolveGrindAttackerArg(argc, argv),
                                        .attacks = resolveGrindAttacksArg(argc, argv),
                                        .seed = resolveGrindSeedArg(argc, argv),
-                                       .charge = hasFlag(argc, argv, "--grind-charge")};
+                                       .charge = charge,
+                                       .chargeRolls = *rolls};
             const GrindRunResult gr = runAttackGrind(std::move(*pendingBattle), unitTypes, weapons, terrFx,
                                                      transFx, tileInfo, request);
             if (!gr.ok) {

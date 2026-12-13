@@ -515,7 +515,19 @@ TEST_CASE("GrindRequest::charge (--grind-charge) reaches resolveAttack as a Char
             CHECK(l.find(charge ? "|exch=2|" : "|exch=1|") != std::string::npos);
         }
         CHECK(meleeLines == 2);
+        CHECK(linesWithPrefix(r.lines, "GRIND-CHARGE|").empty());
     }
+}
+
+TEST_CASE("A seeded paid Charge grind prices each attack from unit zero", "[log][charge]") {
+    const GrindRunResult r = MeleeGrind().run(GrindRequest{
+        .defenderRosterId = 38, .attackerRosterId = 9, .attacks = 2, .seed = 1, .charge = true, .chargeRolls = 3});
+    REQUIRE(r.ok);
+    // Price the first attack at 2000 * 3 / 5 and the second from the survivors of the first.
+    const auto prices = linesWithPrefix(r.lines, "GRIND-CHARGE|");
+    REQUIRE(prices.size() == 2);
+    CHECK(prices[0] == "GRIND-CHARGE|i=1|rolls=3|cost=1200");
+    CHECK(prices[1] == "GRIND-CHARGE|i=2|rolls=3|cost=1198");
 }
 
 TEST_CASE("CombatLog and the grind print DEC| and GRIND-DEC| lines field for field, after MELEE| and before BRK|",
