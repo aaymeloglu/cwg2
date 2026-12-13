@@ -207,7 +207,21 @@ void leaveArmory(AppContext& ctx) {
 
 void continueCampaign(AppContext& ctx, int column) {
     if (!ctx.campaign) return;
-    routeCampaignAdvance(ctx, advanceCampaign(*ctx.campaign, column));
+    const CampaignAdvance advance = advanceCampaign(*ctx.campaign, column);
+    // 0042d020 waits for 0x66 before any of the choice, interlude or end routes.
+    if (advance.textId != 99999 && ctx.screens) {
+        std::string text;
+        try {
+            text = campaignOutcomeText(ctx.paths.campaignDir(), ctx.campaign->info.database, advance.textId);
+        } catch (const std::exception& e) {
+            text = e.what();
+        }
+        if (!text.empty()) {
+            ctx.screens->showNoticeThen(ctx, text, [advance](AppContext& c) { routeCampaignAdvance(c, advance); });
+            return;
+        }
+    }
+    routeCampaignAdvance(ctx, advance);
 }
 
 }  // namespace cwg2

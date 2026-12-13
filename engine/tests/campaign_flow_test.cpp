@@ -3,6 +3,7 @@
 // CampaignAdvance values by hand, so they hold whatever lane A's advance returns; the end-to-end
 // walk over the real advance is the menu-flow e2e.
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
 #include <array>
@@ -21,7 +22,9 @@
 #include "rules/campaign_interlude.h"
 #include "rules/campaign_run.h"
 #include "rules/rng.h"
+#include "rules_test_util.h"
 #include "shell/campaign_flow.h"
+#include "shell/screen_manager.h"
 #include "shell/screens/main_menu_screen.h"
 #include "shell_test_util.h"
 
@@ -518,4 +521,64 @@ TEST_CASE("campaign flow: the battle end, then growth at the done, then the relo
     growEndedBattle(twice);
     (void)loadNextCampaignBattle(paths, next, twice);
     CHECK_FALSE(twice.army == grown.army);
+}
+
+TEST_CASE("Campaign advance selects a text ID by outcome and by side", "[text186]") {
+    const int side = GENERATE(0, 1);
+    auto run = parkedRun(side, "First");
+    run.table.markers.push_back({"#Battle1", 0});
+    BattleRow row;
+    row.current = "First";
+    row.outcome[1] = {"EC", "1001"};
+    row.outcome[2] = {"EC", "1101 1202"};
+    row.outcome[3] = {"EC", "99999"};
+    row.outcome[4] = {"EC", "103  301"};
+    run.table.rows.push_back(row);
+    SECTION("one text serves both sides") { CHECK(advanceCampaign(run, 2).textId == 1001); }
+    SECTION("two texts are side-specific") { CHECK(advanceCampaign(run, 3).textId == (side ? 1202 : 1101)); }
+    SECTION("no message") { CHECK(advanceCampaign(run, 4).textId == 99999); }
+    SECTION("adjacent delimiters count") { CHECK(advanceCampaign(run, 5).textId == (side ? 0 : 103)); }
+}
+
+TEST_CASE("Campaign end waits for the selected BTL text to be dismissed once", "[text186]") {
+    rules_test::TempDir dir("outcome");
+    AppContext ctx{};
+    ctx.paths.root = dir.path();
+    fs::create_directories(ctx.paths.campaignDir());
+    rules_test::writeTextFile(ctx.paths.campaignDir() / "STORY.TXT",
+                              "8\tOther\r\n 42\t\tLast battle|Well done!\r\n42\tDuplicate\r\n");
+    REQUIRE(campaignOutcomeText(ctx.paths.campaignDir(), "story.btl", 42) == "Last battle\nWell done!");
+    CHECK(campaignOutcomeText(ctx.paths.campaignDir(), "story.btl", 1).empty());
+    std::vector<GamePhase> entered;
+    ScreenManager screens([&](GamePhase phase) {
+        entered.push_back(phase);
+        return std::unique_ptr<Screen>{};
+    });
+    ctx.screens = &screens;
+    ctx.campaign = parkedRun(1, "First");
+    ctx.campaign->info.database = "story.btl";
+    ctx.campaign->table.markers.push_back({"#Battle1", 0});
+    BattleRow row;
+    row.current = "First";
+    row.outcome[2] = {"EC", "99999 42"};
+    bool notice = true;
+    SECTION("side one sees the text") {}
+    SECTION("side zero skips it") {
+        ctx.campaign->side = 0;
+        notice = false;
+    }
+    ctx.campaign->table.rows.push_back(row);
+    continueCampaign(ctx, 3);
+    REQUIRE(screens.noticeOpen() == notice);
+    if (notice) {
+        screens.applyPending(ctx);
+        CHECK(entered.empty());
+        CHECK(ctx.campaign->endedBattle.has_value());
+        screens.handleEvent(ctx, UiEvent::key(UiKey::Enter));
+        CHECK_FALSE(screens.noticeOpen());
+    }
+    screens.applyPending(ctx);
+    CHECK(entered == std::vector<GamePhase>{GamePhase::CampaignEnd});
+    CHECK_FALSE(ctx.campaign->endedBattle.has_value());
+    CHECK(ctx.campaign->battleNum == 1);
 }

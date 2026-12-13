@@ -1,6 +1,7 @@
 #include "shell/screen_manager.h"
 
 #include <iterator>
+#include <utility>
 
 #include "shell/music_player.h"
 #include "shell/notice.h"
@@ -163,6 +164,13 @@ Screen* ScreenManager::current() { return current_.get(); }
 
 void ScreenManager::showNotice(AppContext&, const std::string& message) {
     notice_ = std::make_unique<NoticeBox>(message);
+    noticeDismissed_ = {};
+}
+
+void ScreenManager::showNoticeThen(AppContext& ctx, const std::string& message,
+                                    std::function<void(AppContext&)> onDismiss) {
+    showNotice(ctx, message);
+    noticeDismissed_ = std::move(onDismiss);
 }
 
 bool ScreenManager::noticeOpen() const { return notice_ != nullptr; }
@@ -177,7 +185,10 @@ void ScreenManager::handleEvent(AppContext& ctx, const UiEvent& e) {
     // the event.
     if (notice_) {
         notice_->handleEvent(ctx, e);
-        if (notice_->dismissed()) notice_.reset();
+        if (notice_->dismissed()) {
+            notice_.reset();
+            if (auto done = std::exchange(noticeDismissed_, {})) done(ctx);
+        }
         return;
     }
     if (current_) current_->handleEvent(ctx, e);

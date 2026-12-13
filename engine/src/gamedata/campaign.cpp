@@ -1,5 +1,6 @@
 #include "gamedata/campaign.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <stdexcept>
 #include <string_view>
@@ -47,7 +48,6 @@ CampaignInfo parseCampaignInfo(const uint8_t* data, size_t size, const std::stri
     // 004a6980 strcats each description= line verbatim (4a6b6a..4a6bbf; pins-s52-text.md §1).
     c.description = doc.concatenated("description");
     c.text = doc.lastRaw("text");
-    c.endBattleText = doc.joined("End_battle_text");
     return c;
 }
 
@@ -91,6 +91,26 @@ BattleTable parseBattleTable(const uint8_t* data, size_t size, const std::string
 BattleTable loadBattleTable(const std::filesystem::path& path) {
     const std::vector<uint8_t> bytes = readFileBytes(path);
     return parseBattleTable(bytes.data(), bytes.size(), path.string());
+}
+
+std::string campaignOutcomeText(const std::filesystem::path& dir, const std::string& database, int id) {
+    const auto name = std::filesystem::path(database).stem().string() + ".txt";
+    const auto table = loadTable(resolveSiblingCaseInsensitive(dir, name), '\t');
+    for (const auto& row : table.rows) {
+        // strtok skips adjacent tabs. atoi accepts leading whitespace.
+        const auto nonempty = [](const std::string& part) { return !part.empty(); };
+        auto key = std::find_if(row.begin(), row.end(), nonempty);
+        if (key == row.end()) continue;
+        std::string_view number(*key);
+        number.remove_prefix(std::min(number.size(), number.find_first_not_of(" \v\f")));
+        if (parseIntLenient(number) != id) continue;
+        const auto value = std::find_if(++key, row.end(), nonempty);
+        if (value == row.end()) return {};
+        std::string text = *value;
+        std::replace(text.begin(), text.end(), '|', '\n');  // 00474430 at 004aa44b's tail
+        return text;
+    }
+    return {};
 }
 
 CampaignFiles loadCampaignFiles(const std::filesystem::path& cmpPath) {

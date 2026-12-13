@@ -17,7 +17,7 @@ i.e. one `current` battle column plus 5 outcome pairs (`next`, `value`) for the 
 |---|---|---|---|---|
 | 0 | `current` | string | the battle (scenario stem) this row branches from; blank on the vestigial legend rows (see below) | resolves against `.NSC` stems case-insensitively |
 | 1,3,5,7,9 | `outcome[i].next` | string | the next battle's scenario stem, the `EC` ("End Campaign") sentinel, or (rarely) more than one stem separated by whitespace | see below |
-| 2,4,6,8,10 | `outcome[i].value` | string | **resolved Stage 3:** an id into the campaign's `End_battle_text` `.TXT` (the `id\ttext` table named by `.CMP`'s `End_battle_text` key, cmp.md); **`99999` = no end-battle text**. Shipped campaigns almost never populate it — hence the all-`99999` corpus | `Cwg2.exe` `004a6590` reads the token after each `next` stem; the victory-screen advance (`0042d020`, Pc_gener.c) shows the matching `.TXT` row in dialog 0x66 via `campaign_ReadEndBattleText` (`004aa330`, `"%s.txt"`) when the value ≠ 99999. `63_TENN.TXT`'s two real rows (cmp.md) are the one shipped use of the mechanism |
+| 2,4,6,8,10 | `outcome[i].value` | string | ID in `<BTL stem>.TXT`, or one ID per side separated by a space. 99999 skips the message. |
 
 Rows beginning with `#BattleN` are **not** merely skipped comments — they are the reader's **seek markers**: the engine seeks `"#Battle%d"` for the current battle number before matching a row (see "Engine consumption" below). The parser keeps them: `BattleTable::markers` holds each marker's text and the index of the first data row below it, in file order, and each `BattleRow::section` is the `N` of the marker above it. The advance (`rules/campaign_run.cpp`, `advanceCampaign`) seeks the marker and scans the rows below it to the end of the file, as the original does.
 
@@ -43,7 +43,7 @@ The `.BTL` (named by `.CMP`'s `database` key) is read at two points in the campa
 
 ## Open questions
 
-- ~~The `99999` value in every real (non-legend) outcome's second column is unexplained~~ — **resolved Stage 3** (see the `value` row and "Engine consumption" above): an `End_battle_text` `.TXT` id, `99999` = none.
+- ~~The `99999` value in every real (non-legend) outcome's second column is unexplained~~ — **resolved Stage 3** (see the `value` row and "Engine consumption" above): a `<BTL stem>.TXT` id, `99999` = none.
 - What the vestigial 5-row legend block was for *at authoring time* (an editor artifact? a campaign-creation template?) is still not established — but it is confirmed dead data at runtime (never reached by the seek-then-match reader).
 
 **Status:** parsed ✓, semantics: **full** — structure/branching (`current`, `next`, `EC`/multi-scenario quirks) from Stage 2, the `value` column and `#BattleN` marker semantics code-confirmed Stage 3 (`004a6590`/`004a6810`/`0042d020`).

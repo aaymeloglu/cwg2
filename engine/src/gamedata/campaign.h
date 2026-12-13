@@ -26,16 +26,11 @@ struct CampaignInfo {
     int unionLeaderGfxId = 0;
     std::string description;    // description= lines, concatenated verbatim (004a6980)
     std::string text;           // single value in shipped data (.FTD reference)
-    // End_battle_text (.TXT reference). Empty in 16 of 17 shipped campaigns;
-    // CAMPAIGN/63_TENN.TXT is the one exception — two tab-separated
-    // "id\ttext" rows of end-of-campaign flavor text (docs/formats/cmp.md).
-    std::string endBattleText;
 };
 
 // .BTL: campaign battle-outcome branching. Header row is fixed (validated);
 // each data row maps a battle to the next battle per outcome, with an
-// associated value column (observed always 99999 in shipped data; meaning
-// recorded as unknown in docs/formats/btl.md).
+// associated text ID column (99999 skips the end-battle message).
 //
 // `next` is stored as the raw field text, not pre-split, because it carries
 // several real quirks (corpus finding, 2026-07-05, all 17 files):
@@ -81,6 +76,8 @@ CampaignInfo parseCampaignInfo(const uint8_t* data, size_t size, const std::stri
 CampaignInfo loadCampaignInfo(const std::filesystem::path& path);
 BattleTable parseBattleTable(const uint8_t* data, size_t size, const std::string& name);
 BattleTable loadBattleTable(const std::filesystem::path& path);
+// 004aa330 looks up an ID in the text file beside the battle table.
+std::string campaignOutcomeText(const std::filesystem::path& dir, const std::string& database, int id);
 CampaignFiles loadCampaignFiles(const std::filesystem::path& cmpPath);
 
 }  // namespace cwg2

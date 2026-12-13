@@ -14,6 +14,18 @@ int parseInt(std::string_view s, const std::string& context) {
     return value;
 }
 
+int numericSubfield(std::string_view field, char delimiter, size_t index) {
+    for (size_t i = 0; i < index; ++i) {
+        const size_t end = field.find(delimiter);
+        if (end == std::string_view::npos) return 0;
+        field.remove_prefix(end + 1);
+    }
+    std::string kept;
+    for (char c : field.substr(0, field.find(delimiter)))
+        if ((c >= '0' && c <= '9') || c == '-') kept += c;
+    return parseIntLenient(kept);
+}
+
 int parseIntLenient(std::string_view s) {
     // atoi() accepts a leading '+' but from_chars does not, so strip it before
     // parsing; a leading '-' is already accepted by from_chars.

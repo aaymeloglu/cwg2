@@ -29,14 +29,7 @@ int atoiField(const Table& t, size_t row, size_t col) { return parseIntLenient(f
 // row has at least four parts (pins-reload §11).
 std::array<int, 4> parseLeaderPool(const std::string& field) {
     std::array<int, 4> out{};
-    size_t pos = 0;
-    for (int& slot : out) {
-        std::string kept;
-        for (; pos < field.size() && field[pos] != ','; ++pos)
-            if ((field[pos] >= '0' && field[pos] <= '9') || field[pos] == '-') kept += field[pos];
-        if (pos < field.size()) ++pos;  // past the ','
-        slot = parseIntLenient(kept);
-    }
+    for (size_t i = 0; i < out.size(); ++i) out[i] = numericSubfield(field, ',', i);
     return out;
 }
 
