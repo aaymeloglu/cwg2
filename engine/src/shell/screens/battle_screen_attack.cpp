@@ -110,18 +110,17 @@ AttackResult BattleScreenInput::finalizeAttack(int unitIdx, int toHexId, AttackO
     const ChargeIntent charge = opts.eligibility.charge;
     opts.eligibility = eligibilityOptionsForRules();
     opts.eligibility.charge = charge;
-    // #254: a computer Charge keeps its icon through the melee's presentation (showComputerCharge), which
-    // the port plays after resolving; the AI's next selection clears it.
+    // 0048aba0 paints the pre-combat mode before spending MP (#276).
     const int attackerSide = model_.state.units[size_t(unitIdx)].side;
-    const bool computerCharge = charge == ChargeIntent::kAccepted && model_.state.aiControlled[size_t(attackerSide)];
+    const bool accepted = charge == ChargeIntent::kAccepted;
     const UnitPanelMode modeBefore =
-        computerCharge ? selectedUnitMode(model_.state, unitIdx, unitTypes_) : UnitPanelMode::kNone;
+        accepted ? selectedUnitMode(model_.state, unitIdx, unitTypes_) : UnitPanelMode::kNone;
     const AttackResult result = resolveAttack(model_.state, unitIdx, toHexId, liveRuleTables(), rng_, &undo_, opts);
     if (result.ok) {
         // The wrappers' 00490290 and input_SelectUnitAndSync (0048aba0:407,760)
         // reset the attacker's panel after every executed attack.
         resetCharge(attackerSide);
-        if (computerCharge) hud_.showComputerCharge(attackerSide, unitIdx, modeBefore);
+        if (result.charged) hud_.holdChargeIcon(attackerSide, unitIdx, modeBefore);
         hud_.setUndoEnabled(!undo_.empty());  // resolveAttack CLEARS undo_ on success (gameplay.md §5)
         recomputeMoveRange();  // the attacker's MP/fired state changed -- shading follows
         // av.md's combat-sound-timing citation: sound plays BEFORE the result
@@ -348,7 +347,7 @@ AttackResult BattleScreenInput::issueAttackOrderWithChoice(int unitIdx, int toHe
     const bool charge = (armed || aiWantsCharge) && melee;
     // The shared flag is what the panel's icon draws from (0049af00), so the computer's decision lights it
     // (#254). The refusal rungs below then clear it or keep it as they do the human's.
-    if (aiWantsCharge) hud_.showComputerCharge(side, unitIdx, selectedUnitMode(model_.state, unitIdx, unitTypes_));
+    if (aiWantsCharge) hud_.holdChargeIcon(side, unitIdx, selectedUnitMode(model_.state, unitIdx, unitTypes_));
 
     // The armed Charge is a ladder input: rung 6 (00464a70, codes 7/5) and rung 8 (code 6)
     // sit at their 00491260 positions, so a Charge refusal refuses the attack -- for the

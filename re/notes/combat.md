@@ -9620,3 +9620,18 @@ Andy ruled the lifted read (Q15) an original defect for melee too, after the #51
   defender holding against 4000. Against the real hex it breaks, so it now has 2500.
 - Mutation check: `re/export/stage32-evidence/mutate_s32.py` (3 of 3 killed). A non-corpus case in
   `melee_volley_test.cpp` pins the deviation without game data.
+
+### Charge icon lifetime (#276)
+
+0048aba0 writes 4f4924 and repaints via 00490290 before the melee.
+The selection at the wrapper tail (004175e0 → 0042af20) clears it after
+the clips and notices. The port resolves first, so the HUD retains the
+attacker's panel mode through presentation. Both human and computer
+melees release it after the final notice. A refusal has no melee tail.
+
+In 00476e60 the only input_HandleAttackClick call is in the common attack
+arm. Selection at 4773b1 always precedes the Charge decision and possible
+store at 477436. Case 8 calls 00435700, then builds a move (477238).
+Case 0x49 appends a deferred end order or advances the turn (477373,
+47737a). Neither skips selection to issue an attack. A refusal that keeps
+the icon lit cannot arm a subsequent AI attack.

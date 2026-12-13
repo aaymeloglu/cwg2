@@ -519,32 +519,33 @@ public:
     // "push, don't pull" convention setUndoEnabled() already establishes for
     // UndoStack's own emptiness. Per side (the arm gesture is scoped to
     // whichever unit that side's own panel currently shows).
-    // Any set ends that side's latched computer Charge (showComputerCharge).
+    // Any set ends that side's held Charge icon (holdChargeIcon).
     void setChargeArmed(int side, bool armed) {
         if (side != 0 && side != 1) return;
         chargeArmed_[size_t(side)] = armed;
-        computerCharge_[size_t(side)].reset();
+        heldCharge_[size_t(side)].reset();
     }
     bool chargeArmed(int side) const {
         return (side == 0 || side == 1) && chargeArmed_[size_t(side)];
     }
-    // #254: the computer's Charge. 00476e60 sets the shared flag at 477436 before the attack order, so the
-    // icon lights as the human's arm does, without the human's arm (BattleScreenInput's flag stays clear).
+    // 00476e60 sets the computer's Charge before the attack (477436).
+    // 0048aba0 paints either side's Charge for the duration of combat.
     // `mode` is the charger's panel mode at the decision, held while the flag is: the original paints the
     // panel at 0048aba0:58 before the combat zeroes the attacker's MP, while the port resolves the melee
     // first and presents it after. It shows only while that side's panel shows `unitIdx`.
-    void showComputerCharge(int side, int unitIdx, UnitPanelMode mode) {
+    void holdChargeIcon(int side, int unitIdx, UnitPanelMode mode) {
         if (side != 0 && side != 1) return;
         chargeArmed_[size_t(side)] = true;
-        computerCharge_[size_t(side)] = ComputerCharge{unitIdx, mode};
+        heldCharge_[size_t(side)] = HeldCharge{unitIdx, mode};
     }
-    // The port ends it on any selection, of either side. That is the port's choice: the original clears the
+    // Presentation releases the icon after the final notice. Any selection
+    // also releases it, including the computer's (#254). The original clears the
     // flag only on the playing side's selection (00417010:141 -> 004175e0 -> 0042af20); the other side's
     // (00417010:115-124, 0044a790) leaves it, and during the computer's half the original takes no
     // selection click at all (ai_IsCurrentOrderUnitSelectable). The port does take right-clicks then.
-    void endComputerCharge() {
+    void releaseChargeIcon() {
         for (size_t side = 0; side < 2; ++side)
-            if (computerCharge_[side]) setChargeArmed(int(side), false);
+            if (heldCharge_[side]) setChargeArmed(int(side), false);
     }
 
 private:
@@ -622,11 +623,11 @@ private:
     std::array<std::optional<int>, 2> lastSelected_{};
     // See setChargeArmed()'s own citation -- pushed render-state, not truth.
     std::array<bool, 2> chargeArmed_{};
-    struct ComputerCharge {
+    struct HeldCharge {
         int unitIdx;
         UnitPanelMode mode;
     };
-    std::array<std::optional<ComputerCharge>, 2> computerCharge_{};  // see showComputerCharge()
+    std::array<std::optional<HeldCharge>, 2> heldCharge_{};  // see holdChargeIcon()
     // See rowExpanded()'s citation: [side][row], true = row state 2.
     std::array<std::array<bool, kPanelRows>, 2> rowExpanded_{};
     std::string mapHint_;

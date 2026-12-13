@@ -1029,7 +1029,7 @@ private:
     // kSweepBattleEnd: the half start whose rally sweep emptied the new side (#83): the ending side's
     // arrivals, the handover (#236) and the sweep's 00497760 notices, which the original shows before the
     // delete ends the battle, so their dismissal opens the endgame report (pendingSweepBattleEnd_).
-    enum class ModalQueuePurpose { kHalfTransition, kAttackResult, kOrderNotice, kSweepBattleEnd };
+    enum class ModalQueuePurpose { kHalfTransition, kAttackResult, kAttackRefusal, kOrderNotice, kSweepBattleEnd };
     ModalQueuePurpose modalQueuePurpose_ = ModalQueuePurpose::kHalfTransition;
     // The half-start rally sweep's 00497760 notices (RoutedRallyResult::routNotices), captured by
     // finishEndTurn's sweep hook for the half's modal sequence.
