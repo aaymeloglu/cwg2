@@ -328,3 +328,47 @@ TEST_CASE("corpus: the reload's counts over every campaign edge match reload_cor
     CHECK(maxOrgIds == 3147);
     CHECK(maxLeaderIds == 6397);
 }
+
+TEST_CASE("All_War retains every organization beyond the original 3000 slots", "[campaign][org195]") {
+    const GameDataPaths paths = cwg2::test::bundledGamePaths();
+    const CampaignFiles files = loadCampaignFiles(paths.campaignDir() / "ALL_WAR.CMP");
+    CampaignRun run = startCampaign(files.info, files.table, 1);
+    const ArmyTables tables = loadArmyTables(paths);
+    RosterCache rosters(paths);
+    const auto& first = rosters.get(run.currentStem);
+    run.army = CampaignArmy{first.orgs, first.leaders};
+    CrtRng rng(1);
+    std::set<int> expected;
+    for (const auto& org : first.orgs) expected.insert(org.id);
+
+    // One legal path, including each choice offered to side 1 along the way.
+    struct Step {
+        int column;
+        std::string choice = {};
+    };
+    const Step route[] = {
+        {1}, {1}, {3, "7Pines"}, {1}, {2}, {1}, {1}, {3}, {2}, {2}, {1}, {3, "VNav3h"},
+        {1}, {1}, {2}, {1}, {2}, {4}, {5, "Chick3h"}, {1}, {1}, {1}, {2}, {1}, {2},
+        {1}, {2}, {1}, {2}, {1},
+    };
+    for (const auto& [column, choice] : route) {
+        CAPTURE(run.currentStem, column, choice);
+        const CampaignAdvance next = advanceCampaign(run, column);
+        if (choice.empty()) {
+            REQUIRE(next.step == CampaignStep::kNextBattle);
+        } else {
+            REQUIRE(next.step == CampaignStep::kChoice);
+            REQUIRE(std::find(next.choices.begin(), next.choices.end(), choice) != next.choices.end());
+            commitBattleChoice(run, choice);
+        }
+        const auto& roster = rosters.get(run.currentStem);
+        for (const auto& org : roster.orgs) expected.insert(org.id);
+        reloadRoster(run.army, roster, run.side, tables, rng);
+        REQUIRE(run.army.orgs.size() == expected.size());
+        std::set<int> actual;
+        for (const auto& org : run.army.orgs) actual.insert(org.id);
+        REQUIRE(actual == expected);
+    }
+    CHECK(run.army.orgs.size() == 3146);
+    CHECK(advanceCampaign(run, 1).step == CampaignStep::kCampaignEnd);
+}

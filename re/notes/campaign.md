@@ -87,6 +87,14 @@ plays no part (it is the overview image, mrt.md). Money does not carry: both
 battle loaders zero 0x14 dwords from `0x7d0f70`, which holds the Armory funds
 `[0x7d0fa8]` (`4054fc..405510`, `4059b4..4059c8`).
 
+**Deviation #195.** The original allocates 3,000 org records (`004052ea`) and
+3,000 org deltas. The append in `004ad770` (`004ada1b..004adbbb`) has no
+capacity check. A single side 1 route through All_War reaches 2,232 distinct
+orgs at VNAV3H, 3,113 at GGULF1 (battle 14) and 3,146 at HARDEE2 (battle 28).
+The port grows the army and continues silently. The #195 regression in
+`engine/tests/campaign_corpus_test.cpp` follows the battle table through
+JONES1 and checks the accumulated IDs after every reload.
+
 Evidence: `re/export/stage39-evidence/pins-army.md` (where the army lives),
 `re/export/stage40-evidence/pins-writeback.md`, `pins-interlude.md` and
 `pins-reload.md` (each step, from the bytes). Where pins-army and the Stage 40
