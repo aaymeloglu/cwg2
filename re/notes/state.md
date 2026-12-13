@@ -121,10 +121,18 @@ copied from skeleton.md:
 0x100..0x108 (keys and WM_CHAR), at most 51 each. The wheel (0x20a) survives. The net packet paths
 `0047d650` and `0047e270` drain the same way. Port: `ScreenManager` drops buttons, keys and text while a
 phase request is pending and calls `discardQueuedInput` before `exit()` and after `enter()`; motion is
-kept so the cursor stays current. The port drains on every switch, including Options (a dialog box in
-the original, `004d6cb0` 0x508 case 1) and the shell load screen (`004dd9f0`/`004d4f90`, no `0043cce0`).
-In-battle phases that the port runs as BattleScreen overlays (the turn
-halves 0x3a0/0x3a1, the tent, the reports) are not covered. Pins:
+kept so the cursor stays current. BattleScreen uses the same hook for internal phases (#305).
+004bf710 and 004c4050 change halves (0x3a0/0x3a1). The tent (0x3d2)
+routes through 004caeb0 to reinforcements (0x3dd), objectives (0x3e0),
+casualties (0x3dc) and the Armory (0x3da). 004ddd40 returns to battle.
+The hospital report (4d238f..4d2399, 0x3d8) and result (4c0895,
+0x3d7) also enter phases.
+
+Options uses DialogBoxParamA (004d6cb0, 0x508 case 1). Load/Save
+(004dd9f0 → 004d4f90 → 004d51d0) creates a child window and runs its
+own PeekMessage/DispatchMessage loop. Entering these dialogs and returning
+to the caller preserves queued presses. Loading into a battle changes
+phase and drains. See also
 `re/export/stage55-evidence/pins-s55-shell.md` §3.
 
 **ADDED (Stage 6 Task 2) — end-turn is order-queue-dispatched, not a direct

@@ -33,7 +33,8 @@ void playMusicList(AppContext& ctx, const std::vector<std::string>& tracks);
 void continueMusicList(AppContext& ctx, const std::vector<std::string>& tracks);
 
 // Owns the single active screen plus an optional modal notice box. Phase
-// transitions are deferred to applyPending() (called once per frame) so a
+// transitions wait for applyPending() at the frame boundary (or before the
+// next event for dialog entry and dismissal, #305) so a
 // button callback can requestPhase() without destroying the widgets running
 // under its own feet.
 //
@@ -74,6 +75,8 @@ public:
     // Motion and the wheel are kept so the cursor stays current. 0x20a is outside 00486e70's range, so the
     // original leaves a queued wheel for the new screen; a wheel in the click's own batch here still
     // reaches the outgoing screen.
+    // Battle phases hosted inside one screen use this same hook (#305).
+    void drainPhaseInput() const { if (drainInput_) drainInput_(); }
     void setInputDrain(std::function<void()> drain) { drainInput_ = std::move(drain); }
 
     void handleEvent(AppContext&, const UiEvent&);
@@ -81,6 +84,7 @@ public:
     void render(AppContext&, IndexedFramebuffer&);
 
 private:
+    bool dialogTransition() const;
     Factory factory_;
     std::unique_ptr<Screen> current_;
     GamePhase pending_ = GamePhase::Intro;

@@ -469,6 +469,10 @@ private:
     void commanderMapClick(const UiEvent& e);
     double commanderHoldMs_ = 0;  // 0044d610, after selection
     std::vector<UiEvent> commanderHeldInput_;
+    // Buffered input has already left SDL. Stop replaying its presses
+    // when a phase change drains the rest of that batch (#305).
+    unsigned inputPhase_ = 0;
+    void replayHeldInput(AppContext& ctx, const std::vector<UiEvent>& held, unsigned phase);
     void dispatchMenuCommand(AppContext& ctx, int command);
     // The HUD's buttons (#255). Each caller's gate first, then audio_PlayButtonFeedback (00485090):
     // Butpress (not for Formation, zone 0x357), the pressed sprite, and the action 120 ms later

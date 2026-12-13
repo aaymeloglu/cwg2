@@ -42,6 +42,23 @@ namespace cwg2 {
 
 namespace {
 
+// 0043cce0 drains before exit and after setup, including phases the shell
+// hosts within BattleScreen. Use the same queue as ScreenManager (#305).
+class BattlePhaseChange {
+public:
+    BattlePhaseChange(ScreenManager* screens, unsigned& phase, bool changing = true)
+        : screens_(changing ? screens : nullptr) {
+        if (changing) ++phase;
+        drain();
+    }
+    ~BattlePhaseChange() { drain(); }
+
+private:
+    void drain() const { if (screens_) screens_->drainPhaseInput(); }
+    ScreenManager* screens_;
+};
+
+
 // String 651 (00483e50(0x66, 3, 4, "", id 651) at 004c0849..4c086e, pins-screens.md §2.11).
 constexpr const char* kCampaignSavePromptText =
     "The smoke has cleared, General.\nDo you wish to save the game\nbefore proceeding to the campaign "
@@ -298,6 +315,7 @@ void BattleScreen::finishEndTurn(AppContext& ctx) {
     // Prefs::difficulty + turn-schedule day-phase boost, BattleScreenInput::statRollInputsForRules).
     sweepRoutNotices_.clear();
     sweepRoutFlights_.clear();
+    const BattlePhaseChange phase(ctx.screens, inputPhase_);  // 0x3a0 / 0x3a1
     const EndHalfResult result = TurnController::startNextHalf(
         model_.state, input_.ruleTables(), std::move(endingSideArrivals),
         [this](BattleState& state) {
@@ -526,6 +544,7 @@ EndedBattle BattleScreen::endedBattle() const {
 }
 
 void BattleScreen::openResultScreen(AppContext& ctx) {
+    const BattlePhaseChange phase(ctx.screens, inputPhase_);
     // 0042d020 WM_CREATE runs 00430da0. Its tail settles the captured weapon cost, campaign or not, before
     // its campaign branch and before WM_PAINT's 004306e0 draws the pair (pins-armory-logic §1.3). Once
     // per battle, and after the 651 save, so a resume at the result screen settles once.
@@ -565,6 +584,7 @@ void BattleScreen::openResultScreen(AppContext& ctx) {
 }
 
 void BattleScreen::openCommandTent(AppContext& ctx) {
+    const BattlePhaseChange phase(ctx.screens, inputPhase_);
     // The tent's art (004caeb0:62) and tune (0043cce0 case 0x3d2) key on g_CurrentPlayer. Both
     // entries open it only on a half the flag allows, so in hotseat that is either side.
     auto tent = std::make_unique<CommandTentScreen>(model_.state.currentSide);
@@ -581,6 +601,7 @@ void BattleScreen::openCommandTent(AppContext& ctx) {
 }
 
 void BattleScreen::openReinforcements(AppContext& ctx, OverlayTransition returnTo) {
+    const BattlePhaseChange phase(ctx.screens, inputPhase_);
     auto report = std::make_unique<ReinforcementsReport>(
         model_, unitTypes_, hud_, reinforcementOffset_,
         [this] { input_.playRow(kSoundFxButpressRow); },
@@ -590,6 +611,7 @@ void BattleScreen::openReinforcements(AppContext& ctx, OverlayTransition returnT
 }
 
 void BattleScreen::openCasualtyReport(AppContext& ctx, OverlayTransition returnTo) {
+    const BattlePhaseChange phase(ctx.screens, inputPhase_);
     const int totalTurns = battleTurnCount(ctx.paths, model_.set.info);
     ReportInputs in = buildReportInputs(ReportMode::kMidBattle, totalTurns);
     const TurnDateText ending = turnDateText(ctx.paths, model_.set.info, totalTurns);
@@ -605,6 +627,7 @@ void BattleScreen::openCasualtyReport(AppContext& ctx, OverlayTransition returnT
 }
 
 void BattleScreen::openObjectivesReport(AppContext& ctx, OverlayTransition returnTo) {
+    const BattlePhaseChange phase(ctx.screens, inputPhase_);
     // gameplay.md §4: the tent's "objectives report" REUSES the pre-battle
     // briefing screen. It gets a COPY of the model (a read-only view) and its
     // objectives-report mode redirects done/Escape back to whichever route
@@ -624,6 +647,7 @@ void BattleScreen::openObjectivesReport(AppContext& ctx, OverlayTransition retur
 }
 
 void BattleScreen::openArmory(AppContext& ctx, OverlayTransition returnTo) {
+    const BattlePhaseChange phase(ctx.screens, inputPhase_);
     // AL §11: the lists come from 004ae240's marks over every unit slot (rebuildFightFlags) and the
     // delete-time stores since (recordMidBattleDeletes), the money is this battle's 7d0fa8, and the
     // stock's year is the current turn's. Side and money key on g_CampaignSideFlag (4cc30c, 4cdf71,
@@ -653,6 +677,7 @@ void BattleScreen::openArmory(AppContext& ctx, OverlayTransition returnTo) {
 }
 
 void BattleScreen::openHospitalReport(AppContext& ctx) {
+    const BattlePhaseChange phase(ctx.screens, inputPhase_);
     // 0x9cd9 sets [0x4fe538] = 1 and enters 0x3d8 (4d238f..4d2399). 004013b0 reads g_CampaignSideFlag's
     // "%s%d.txt", the file the last interlude's 004ab480 wrote. DEVIATION (#287, deviations.md row 31):
     // that file is outside the original's save, so it can be another playthrough's report; the port keeps
@@ -811,11 +836,17 @@ void BattleScreen::finishPress(AppContext& ctx, const ButtonPressFlash::Effect& 
                                const std::vector<UiEvent>& held) {
     // The action, wrapped as handleEvent wraps an event (the unit queue, then Auto-Select's Skip).
     unitCycle_.sync(model_, unitTypes_);
+    const unsigned phase = inputPhase_;
     action(ctx);
     settleAutoSelect(ctx);
-    // What arrived during the flash, now (the original's queued messages). A replayed click that
-    // starts another press queues the rest behind it again.
-    for (const UiEvent& q : held) handleEvent(ctx, q);
+    replayHeldInput(ctx, held, phase);
+}
+
+void BattleScreen::replayHeldInput(AppContext& ctx, const std::vector<UiEvent>& held, unsigned phase) {
+    for (const UiEvent& event : held) {
+        if (phase != inputPhase_ && event.type != UiEvent::MouseMove && event.type != UiEvent::MouseWheel) continue;
+        handleEvent(ctx, event);
+    }
 }
 
 void BattleScreen::undoLastOrder() {
@@ -1125,7 +1156,10 @@ void BattleScreen::applyOverlayTransition(AppContext& ctx) {
             overlay_.reset();
             updateCursor(ctx, false);
             return;
-        case OverlayTransition::kClose:
+        case OverlayTransition::kClose: {
+            // The Load/Save window has its own message loop (004d4f90).
+            const BattlePhaseChange phase(ctx.screens, inputPhase_,
+                                           overlay_->phase() != GamePhase::LoadSaveShell);
             // Back to the battle: drop the overlay and restore the battle's
             // own palette (the overlay installed its backdrop's). The original
             // leaves the tent and the reports through 004ddd40, which re-enters
@@ -1137,6 +1171,7 @@ void BattleScreen::applyOverlayTransition(AppContext& ctx) {
             ctx.style.resolve(ctx.palette.master());
             playBattleMusic(ctx, model_.night);
             return;
+        }
         case OverlayTransition::kOpenTent:
             openCommandTent(ctx);
             return;
@@ -2831,7 +2866,7 @@ void BattleScreen::update(AppContext& ctx, double dtSeconds) {
         commanderHoldMs_ -= dtSeconds * 1000;
         if (commanderHoldMs_ <= 0) {
             model_.placingCommanderOrg.reset();
-            for (const auto& event : std::exchange(commanderHeldInput_, {})) handleEvent(ctx, event);
+            replayHeldInput(ctx, std::exchange(commanderHeldInput_, {}), inputPhase_);
         }
         return;
     }

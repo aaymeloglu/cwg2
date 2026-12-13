@@ -273,6 +273,29 @@ TEST_CASE("Stage 46: No Music stops instead of starting, for every phase track a
     playMusicList(ctx, {"TAPS.WAV"});
 }
 
+TEST_CASE("Options and Load deliver queued input to the dialog and back to its caller", "[drain305]") {
+    for (const auto dialog : {GamePhase::Options, GamePhase::LoadSaveShell}) {
+        AppContext ctx{};
+        ScreenManager sm = makeStubManager();
+        sm.setInputDrain([] { calls.push_back("drain"); });
+        sm.requestPhase(GamePhase::MainMenu);
+        sm.applyPending(ctx);
+        for (const auto to : {dialog, GamePhase::MainMenu}) {
+            calls.clear();
+            sm.requestPhase(to);
+            sm.handleEvent(ctx, UiEvent::mouseDown(7, 8));
+            REQUIRE(sm.current()->phase() == to);
+            CHECK(calls == std::vector<std::string>{"exit", "enter", "event"});
+        }
+        sm.requestPhase(dialog);
+        sm.applyPending(ctx);
+        calls.clear();
+        sm.requestPhase(GamePhase::Battle);
+        sm.applyPending(ctx);
+        CHECK(calls == std::vector<std::string>{"drain", "exit", "enter", "drain"});
+    }
+}
+
 TEST_CASE("Stage 55 #294: a press or key queued behind a phase change is discarded; motion and the wheel are not",
           "[stage55]") {
     calls.clear();
