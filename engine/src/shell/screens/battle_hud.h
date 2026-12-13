@@ -463,11 +463,8 @@ public:
     // using the same terrain and Display highlights as the battle map.
     void drawOverviewContent(IndexedFramebuffer& fb, const BattleModel& model, Rect content,
                              std::optional<int> arrivalTurn = {}) const;
-    // The camera's visible-hex window, converted to minimap pixels and CLAMPED
-    // fully inside minimapContentRect() -- battlefield.md's documented,
-    // deliberate divergence from the original's own edge-scroll minimap bug
-    // (14-battle-edge-scroll-minimap.png; Andy's explicit call not to
-    // replicate it).
+    // 00432050 frames the camera scroll and current zoom span at three pixels
+    // per hex. Keep the frame inside the minimap content (deviations row 1).
     Rect minimapViewportRect(const Camera& cam) const;
     bool minimapFocused() const { return minimapFocused_; }
 

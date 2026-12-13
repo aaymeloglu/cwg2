@@ -1437,9 +1437,38 @@ sheets) is confirmed as the unit panel's **terrain-thumbnail** art source
 (`0x47×0x1e`) cells. Per-unit cell selection (which of the grid's cells a
 given hex's terrain maps to) wasn't traced this pass.
 
-### Camera-after-OK mystery — SETTLED with `23-oracle-post-ok-confederate.png`
+### Minimap viewport and the BULL2H opening (#155)
 
-> **Wrong (Stage 35, #147):** shots 13-23 are **BULL2H**, not BULL1 (`re/notes/unit-panel-strip.md` "Oracle shots with a thumbnail"). The selected Potomac Army is BULL2H unit 1015, whose `.UDT` start hex is 6946 = (69,46), one column from Lookout Hill's anchor 6846 (the anchor is the same in `BULL1.MHX` and `BULL2H.MHX`). The measured viewport stands. It fits the pinned formula centred on the selected unit: `scrollTo(69-6, 46-3)` = (63,43). The columns match the measurement (63-76; Round-4 measured 63.5-76.3 on shot 13). The rows do not match exactly: the measured top row is ~44 on shot 23 and 44.7 on shot 13, against scroll row 43, a gap of 1 to 1.7 rows that this pass did not explain (the port draws its minimap rect from `Camera::visibleHexRange`, not from a pinned original routine). The BULL1 reading's 12-row gap does not arise. There is no scenario-authored default viewpoint. The corpus test "the Confederate opening auto-selects Potomac Army" checks (63,43) for BULL2H and (55,31) for BULL1.
+The original paints the white frame in `00432050` after the overview blit
+in `004317e0`. It reads the scroll column and row at `43207d..432097`,
+bounding the near corner at zero. It adds the active zoom's span to the
+scroll at `432099..4320c4` (13 × 7 or 24 × 12, see [map-zoom.md](map-zoom.md)).
+The far corner is limited to the last map indices at `4320c6..4320ee`.
+Both corners pass through `00432190` at `43211a` and `432146` with zero
+offsets. It splits each hex ID and triples each coordinate (`4321a2..4321ca`).
+`SetRect` and `FrameRect` at `432171` and `432182` use exclusive right and
+bottom bounds. The port keeps the final content clamp in deviations row 1.
+
+Both captures are at 2×. Measure from the first terrain pixel, excluding
+the grey client border. The frame coordinates below include both endpoints.
+
+| BULL2H capture in `re/oracle` | Terrain origin | White frame | Native offset | Native size |
+|---|---|---|---|---|
+| `13-battle-hud-selected-unit.png` | (790,418) | (1168,676)–(1245,717) | (189,129) | 39 × 21 |
+| `23-oracle-post-ok-confederate.png` | (788,414) | (1166,672)–(1243,713) | (189,129) | 39 × 21 |
+
+Dividing the native offset by three gives scroll (63,43) in both shots.
+The earlier row estimates used the wrong origin. At the same scroll the
+old port drew (186,126) at 42 × 33 because it included the renderer's extra
+scan cells. The corrected frame starts at (189,129) and measures 39 × 21.
+Opening the menu leaves the scroll and span unchanged.
+
+The selected Potomac Army is BULL2H unit 1015 at hex 6946. Centring on
+(69,46) gives (63,43). The BULL1 identification and scenario-authored
+viewpoint in the historical analysis below were superseded in Stage 35
+(#147). See [unit-panel-strip.md](unit-panel-strip.md).
+
+#### Historical measurement (superseded by #147 and #155)
 
 Measured the true camera viewport directly from this capture's own minimap
 sub-image, self-calibrated against the minimap's own panel bounds (oracle

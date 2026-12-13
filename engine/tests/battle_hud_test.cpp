@@ -967,10 +967,7 @@ TEST_CASE("minimap unit dots draw at map-proportional positions", "[battle_hud]"
     hud.resetMinimap(10, 10);  // lower-right default; content derived below
     Camera cam(10, 10);
 
-    // col2,row2 and col7,row7 -- kept off the map's own edge because a 10x10
-    // map is small enough that the camera's visible-hex window covers the
-    // WHOLE map, so the viewport-rect outline (drawn on top, at the content
-    // rect's own border) would otherwise coincide with an edge dot.
+    // Probe dots away from the white viewport frame, which draws last.
     UnitRecord confed = makeUnit(1, /*side=*/0, 99999, 99999, /*hexId=*/202, 0, 0);
     UnitRecord unionU = makeUnit(2, /*side=*/1, 99999, 99999, /*hexId=*/707, 0, 0);
     BattleModel m = makeModel(0, {confed, unionU});
@@ -1037,9 +1034,7 @@ TEST_CASE("minimap terrain: attachTileSet draws real per-hex art instead of the 
          "[battle_hud]") {
     // Promoted from battlefield.md's deferred "flat placeholder fill" note --
     // tile_set.h's minimapCellForTileId citation. hex (col5,row5) -- kept off
-    // the map's own edge, same reasoning as the unit-dot tests above (a
-    // full-map camera's viewport-rect OUTLINE sits right at the content
-    // rect's own border and would otherwise coincide with an edge hex) --
+    // the viewport frame, as in the unit-dot tests above --
     // gets tileId 5, whose TILEINFO row resolves to page 0's cell (0,0),
     // filled uniformly here so any nearest-sample formula still lands on it.
     Harness h;
@@ -1093,24 +1088,38 @@ TEST_CASE("minimap terrain: no attachTileSet -> the flat placeholder fill still 
     CHECK(fb.pixel(px, py) == 80);  // kTerrainFillIndex
 }
 
-TEST_CASE("minimap viewport rect stays fully inside the content rect at an edge camera",
-         "[battle_hud]") {
-    Harness h;
+TEST_CASE("minimap viewport matches the BULL2H frame in oracle shots 13 and 23", "[battle_hud]") {
     BattleHud hud;
-    hud.load(h.ctx.paths);
-    // A map bigger than the minimap's own hex scale would suggest, so a
-    // wrong (unclamped) viewport rect would visibly spill past the window --
-    // battlefield.md's documented divergence from the original's own
-    // edge-scroll minimap bug (14-battle-edge-scroll-minimap.png).
-    hud.resetMinimap(100, 100);
-    Camera cam(100, 100);  // starts at the (0,0) edge -- no scroll yet
-
+    hud.resetMinimap(80, 55);
+    Camera cam(80, 55);
+    cam.scrollTo(63, 43);
     const Rect content = hud.minimapContentRect();
-    const Rect vp = hud.minimapViewportRect(cam);
-    CHECK(vp.x >= content.x);
-    CHECK(vp.y >= content.y);
-    CHECK(vp.x + vp.w <= content.x + content.w);
-    CHECK(vp.y + vp.h <= content.y + content.h);
+    for (int top : {0, 18}) {
+        CAPTURE(top);
+        cam.setContentTopY(top);
+        const Rect vp = hud.minimapViewportRect(cam);
+        CHECK(vp.x - content.x == 189);
+        CHECK(vp.y - content.y == 129);
+        CHECK(vp.w == 39);
+        CHECK(vp.h == 21);
+    }
+}
+
+TEST_CASE("minimap viewport clips the far corner to the last map indices at either zoom", "[battle_hud]") {
+    BattleHud hud;
+    hud.resetMinimap(80, 55);
+    Camera cam(80, 55);
+    const Rect content = hud.minimapContentRect();
+    for (bool half : {false, true}) {
+        CAPTURE(half);
+        if (half) cam.toggleZoom();
+        cam.scrollTo(79, 54);
+        const Rect vp = hud.minimapViewportRect(cam);
+        CHECK(vp.x - content.x == cam.scrollCol() * 3);
+        CHECK(vp.y - content.y == cam.scrollRow() * 3);
+        CHECK(vp.x + vp.w == content.x + 79 * 3);
+        CHECK(vp.y + vp.h == content.y + 54 * 3);
+    }
 }
 
 TEST_CASE("minimap: drag by the title bar moves the window; click inside recenters the camera",
