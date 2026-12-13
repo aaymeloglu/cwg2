@@ -56,12 +56,14 @@ stem, and no `.scn` ships (pins-army finding 3).
 
 ### btl.md cross-checks (two open questions resolved)
 
-- **Value column (btl.md "meaning of 99999 unresolved"):** resolved. 99999 =
-  "no end-battle text". Any other value is an **id into the campaign's
-  `End_battle_text` `.TXT`** (`id\ttext` rows — exactly 63_TENN.TXT's shape,
-  cmp.md): the advance (0042d020) calls campaign_ReadEndBattleText 004aa330
-  ("%s.txt") and shows the row in dialog 0x66. Shipped campaigns almost never
-  use it, which is why the corpus only shows 99999.
+- **Outcome text (#186).** 004a6590 reads the token after the chosen name.
+  One value uses atoi. With a literal space, 00475560 picks field 0 for the
+  Confederate side and 1 for Union. The number of scenario names is independent.
+  99999 skips the text in every shipped branch. Otherwise 0042d020 calls
+  004aa330 on the BTL filename. The first matching tab-separated ID in
+  `<BTL stem>.txt` supplies the message, with bars converted to newlines by
+  00474430. Dialog 0x66 precedes all three routes (choice, interlude, end).
+  The CMP key `End_battle_text` has no reader.
 - **`#BattleN` rows:** not merely skipped comments — they are the **seek
   markers**: campaign_ReadBtlNextBattle seeks "#Battle%d" for the current
   battle number before matching the row, 004a6810 seeks the first "#Battle".

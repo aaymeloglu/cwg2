@@ -63,6 +63,7 @@ public:
     // or Escape closes it. Screens wrap risky asset loads in try/catch and call
     // showNotice(ctx, e.what()) instead of crashing (spec Error handling).
     virtual void showNotice(AppContext&, const std::string& message);
+    void showNoticeThen(AppContext&, const std::string& message, std::function<void(AppContext&)> onDismiss);
     bool noticeOpen() const;
 
     // The phase change's input drain (#294). state_ChangePhase (0043cce0) discards queued mouse messages
@@ -91,6 +92,7 @@ private:
     GamePhase previous_ = GamePhase::MainMenu;
     bool hasPending_ = false;
     std::unique_ptr<NoticeBox> notice_;
+    std::function<void(AppContext&)> noticeDismissed_;
     std::function<void()> drainInput_;
 };
 

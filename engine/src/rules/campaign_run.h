@@ -82,6 +82,7 @@ struct CampaignAdvance {
     CampaignStep step = CampaignStep::kNotFound;
     std::string nextStem;              // kNextBattle
     std::vector<std::string> choices;  // kChoice: the space tokens, in field order
+    int textId = 99999;               // 004a6590, 99999 skips the notice
 };
 
 // The first battle's stem: the data row after the first "#Battle" marker (004a6810, pins-flow §1).

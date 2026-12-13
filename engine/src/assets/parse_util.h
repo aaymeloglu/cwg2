@@ -22,6 +22,9 @@ int parseInt(std::string_view s, const std::string& context);
 // stray-header row, tileinfo.md).
 int parseIntLenient(std::string_view s);
 
+// 00475560 keeps digits and '-' in the indexed field. Missing parts read as zero.
+int numericSubfield(std::string_view field, char delimiter, size_t index);
+
 // ASCII case-insensitive equality — replaces ini keyEquals / spread
 // headerEquals / game_set extension folding.
 bool equalsIgnoreCase(std::string_view a, std::string_view b);

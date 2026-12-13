@@ -116,10 +116,14 @@ CampaignAdvance advanceCampaign(CampaignRun& run, int column) {
         if (startsWithNoCase(run.table.rows[r].current, run.currentStem)) row = &run.table.rows[r];
     if (!row) return out;
 
-    // The corpus has no empty field, so the parser's field index is strtok's token (i-1)*2+1. The value
-    // token after it, and 004aa330's end-battle text it selects, are not modelled: every shipped value
-    // is 99999 (no text) (#186).
-    const std::string name = pickNextName(row->outcome[size_t(column - 1)].next, column, run.side);
+    const BattleOutcome& outcome = row->outcome[size_t(column - 1)];
+    // 004a6590 counts literal spaces in the value token independently
+    // of the scenario names. Side 0 takes the first part, side 1 the second.
+    if (!outcome.value.empty())
+        out.textId = outcome.value.find(' ') == std::string::npos
+                         ? parseIntLenient(outcome.value)
+                         : numericSubfield(outcome.value, ' ', run.side != 0);
+    const std::string name = pickNextName(outcome.next, column, run.side);
     if (name.empty()) return out;
     // 0042d020: an exact "WC"/"LC"/"EC" ends the campaign (0x3db, 42d62e); more than one token is the
     // choice (0x3e3, 42d5eb).

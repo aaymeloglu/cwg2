@@ -15,14 +15,15 @@
 | `u_leader_gfx_id` | `unionLeaderGfxId` | int | Union commander's portrait/graphic id | same convention as `.SCF` |
 | `description` (repeated) | `description` | string | campaign synopsis, wrapped; concatenated verbatim (`004a6980` strcats each line) | same convention as `.SCF`'s `description` |
 | `text` | `text` | string | single value in shipped data — points at the sibling `.FTD` (long-form campaign text) | see ftd.md |
-| `End_battle_text` | `endBattleText` | string | points at a sibling `.TXT` in `CAMPAIGN/` | see below — **not always empty** |
+| `End_battle_text` | ignored | string | unused by the original | The battle table selects the message file. |
 
 ## The misleading key names
 
 Both `database` and `portrait` are true, confirmed findings from this stage's corpus check, not guesses: every one of the 17 `.CMP` files' `database` value is a `.BTL` filename and every `portrait` value is a `.MRT` filename (`engine/tests/corpus_gamedata_test.cpp`, "corpus: campaigns"). Neither key name describes its target's actual role — `database` doesn't hold a database, and `portrait` doesn't hold a portrait (or even a portrait id; it's a filename, and the target is a full-screen campaign-overview image, not a face). `CampaignInfo` keeps the original field names (`database`, `portrait`) to match the file format rather than renaming them to their true roles, per this stage's naming convention (surface names follow the source key, semantics documented separately).
 
-## `CAMPAIGN/*.TXT` is not always empty
+## End-battle messages
 
-The Stage 2 plan's measured facts recorded all 17 `CAMPAIGN/*.TXT` files (the `End_battle_text` targets) as empty placeholders. This is **true for 16 of the 17**, but `63_TENN.TXT` (646 bytes) is a genuine exception: two tab-separated `id\ttext` rows of end-of-campaign flavor text, e.g. row `1001`: `"You have performed far worse than General Braxton Bragg, the historical army commander..."`. The other 16 campaigns' `.TXT` targets are confirmed empty. `CampaignInfo::endBattleText` parses whichever is present (empty string for the 16, joined text for `63_TENN`) — no special-casing needed since `IniDoc::joined` on an empty file naturally yields an empty string.
-
-**Status:** parsed ✓, semantics: full (11 of 11 keys, including the two misleadingly-named ones and the one non-empty `End_battle_text` target).
+The engine derives the text filename from the `.BTL` name in `database`.
+The `End_battle_text` key has no reader. Sixteen shipped files are empty.
+`63_TENN.TXT` has two tab-separated ID and text rows, but every shipped
+outcome uses 99999 and skips the message. See [the battle table](btl.md).
