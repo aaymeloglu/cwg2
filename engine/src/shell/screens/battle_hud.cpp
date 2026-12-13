@@ -697,10 +697,12 @@ Rect BattleHud::minimapContentRect() const {
 Rect BattleHud::minimapViewportRect(const Camera& cam) const {
     if (!overviewVisible_) return {};
     const Rect content = minimapContentRect();
-    const VisibleHexRange vis = cam.visibleHexRange();
-    if (vis.colHi < vis.colLo || vis.rowHi < vis.rowLo) return content;
-    const Rect raw{content.x + vis.colLo * kMinimapHexPx, content.y + vis.rowLo * kMinimapHexPx,
-                   (vis.colHi - vis.colLo + 1) * kMinimapHexPx, (vis.rowHi - vis.rowLo + 1) * kMinimapHexPx};
+    // 00432050 uses the scroll and zoom span. FrameRect excludes the far
+    // corner, which 4320c6..4320ee caps at the last map indices (#155).
+    const int cols = std::clamp(mapCols_ - 1 - cam.scrollCol(), 0, cam.spanX());
+    const int rows = std::clamp(mapRows_ - 1 - cam.scrollRow(), 0, cam.spanY());
+    const Rect raw{content.x + cam.scrollCol() * kMinimapHexPx, content.y + cam.scrollRow() * kMinimapHexPx,
+                   cols * kMinimapHexPx, rows * kMinimapHexPx};
     return clampInside(content, raw);
 }
 
