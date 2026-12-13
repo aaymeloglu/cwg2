@@ -64,6 +64,15 @@ struct ExitFixture {
 
 }  // namespace
 
+TEST_CASE("Board exit restores roster order on a different hex", "[stack101]") {
+    ExitFixture f(202, {10, 0}, {101, 303, 202});
+    f.state.moveUnit(0, 303);
+    REQUIRE(f.state.unitsAt(303) == std::vector<int>{1, 0});
+    applyBoardExit(f.state, 2, f.set.map, nullptr);
+    CHECK(f.state.unitsAt(303) == std::vector<int>{0, 1});
+    CHECK(f.state.hasValidUnitIndex());
+}
+
 TEST_CASE("#76 the exit is offered on the mover's own supply hex for its live list8[side]", "[stage38-c]") {
     ExitFixture f(/*exitHex=*/303, {40, 25}, {301});
     CHECK(f.moveAndOffer(0, 303) == 40);  // side 0's value, not side 1's 25

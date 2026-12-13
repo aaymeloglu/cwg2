@@ -956,6 +956,9 @@ bool fork(std::unique_ptr<Proc>& live, std::unique_ptr<Proc>& shadow, const std:
         return false;
     }
     if (shadow && shadow->battle()) gVeteran = std::move(shadow);  // the outgoing saver, mid-battle
+    // The unsaved shadow needs the same load-time ordering as the fresh game
+    // before the lockstep comparison. Saving itself must leave it alone (above).
+    BattleScreenTestApi::modelForTest(*live->battle()).state.sortStacksByRoster();
     compareBattle(*live, *fresh, "right after loading " + name);
     checkPurchases(*fresh, "after loading " + name);
     shadow = std::move(live);

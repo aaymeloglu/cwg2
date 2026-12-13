@@ -2117,7 +2117,12 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // The same tails' +0xd4 step (#140), over the same slots: L18 is 0048e740's, friendly fire [0x4f9ef8].
     stepCombatCounters(state, attackerIdx, tailDefenders, result.dispatch, broken ? broken->attackerOpponentIdx : -1,
                        result.friendlyFire);
-    state.removalsPendingThisAttack.clear();  // the wrapper tail's 0046c670 deletions
+    // 0046c670 -> 00412b90 at 46c7d0. Several pending deletes share the
+    // same tail, with no intervening stack reads. A lift alone is local.
+    if (!state.removalsPendingThisAttack.empty()) {
+        state.removalsPendingThisAttack.clear();
+        state.sortStacksByRoster();
+    }
     // #103: every wrapper tail selects its attacker (DAT_005e1730 = A0, then 004175e0(-1, A0): 48b8f7, 48c4f0,
     // 48d298, 48deae, 48e722, 48f738), and the selection's panel draw stores a refreshed stat9 (0044a790 ->
     // 0049de60 -> 0049d120 49d31b), after the deletions. A removed attacker always has 0 men in the port

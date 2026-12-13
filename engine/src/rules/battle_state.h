@@ -405,6 +405,10 @@ struct BattleState {
     // its stable slot/last hex for reports but excludes it from occupancy.
     void evictUnit(int unitIdx);
 
+    // 00412b90 visits every cell after roster deletion, Undo and load.
+    // Membership is already current, so only stacked hexes need work.
+    void sortStacksByRoster();
+
     // Rebuilds membership in slot order; cannot recover the move order.
     // Save parsing applies explicit stack orders after this operation.
     void rebuildUnitIndex();
@@ -419,6 +423,7 @@ struct BattleState {
     bool operator==(const BattleState&) const = default;
 
 private:
+    void sortStackByRoster(std::vector<int>& stack) const;
     std::unordered_map<int, std::vector<int>> unitsByHex_;
 };
 

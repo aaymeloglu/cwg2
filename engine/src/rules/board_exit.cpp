@@ -32,6 +32,7 @@ BoardExitResult applyBoardExit(BattleState& state, int unitIdx, const ScenarioMa
     // shift; the port zeroes men instead, so it keeps them here for the battle-end write-back.
     unit.menAtRemoval = unit.men;
     unit.men = 0;
+    state.sortStacksByRoster();  // 44d075 -> 46c7d0
     if (undo) undo->clear();
     result.sideEliminated = !sideHasLivingUnits(state, side);
     return result;

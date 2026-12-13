@@ -3381,12 +3381,18 @@ TEST_CASE("resolveAttack: 0048e740 never lifts its attacker, so a routed defende
 
 TEST_CASE("resolveAttack: a seeded-2 0048dee0 attacker at its flee target is early-deleted at the attack's tail; "
           "the roster keeps its indices (DEVIATION #224)",
-          "[stage44][seed]") {
+          "[stage44][seed][stack101]") {
     const auto duel = [](int fleeMode) {
         RangedDuel f(4, 5, 101, 102, /*partnerHex=*/301, /*Range 1=*/502);
         passDifficultyGate(f.st.units[0]);
         f.st.units[0].outcomeCode = kOutcomeRouted;
         f.st.units[0].supply = 5;
+        BattleUnit extra = f.st.units[2];
+        extra.rosterIndex = 3;
+        f.st.addUnit(extra);
+        f.st.moveUnit(2, 302);
+        f.st.moveUnit(2, 301);
+        REQUIRE(f.st.unitsAt(301) == std::vector<int>{3, 2});
         f.st.units[0].fleeMode = fleeMode;
         f.st.units[0].fleeTargetHexId = 101;  // 00497eb0: with mode 2, the target is its own hex
         return f;
@@ -3406,6 +3412,7 @@ TEST_CASE("resolveAttack: a seeded-2 0048dee0 attacker at its flee target is ear
     CHECK(f.st.units[1].hexId == 102);
     CHECK(f.st.units[2].hexId == 301);
     CHECK(f.st.removalsPendingThisAttack.empty());  // resolveAttack's tail cleared it
+    CHECK(f.st.unitsAt(301) == std::vector<int>{2, 3});
     // 497829 takes no supply: the unit leaves with what the flat cost left it.
     CHECK(r.supplyCaptured[1] == 0);
     CHECK(f.st.units[0].supply == 5 - r.supplyCost);
@@ -3415,6 +3422,7 @@ TEST_CASE("resolveAttack: a seeded-2 0048dee0 attacker at its flee target is ear
     const AttackResult rs = stayed.attack(102);
     REQUIRE(rs.routFlights.size() == 1);
     REQUIRE(rs.routFlights[0].exit == RoutExit::kFled);
+    CHECK(stayed.st.unitsAt(301) == std::vector<int>{3, 2});
     CHECK(r.attackerMoraleChange == rs.attackerMoraleChange);
     CHECK(r.defenderMoraleChange == rs.defenderMoraleChange);
 }

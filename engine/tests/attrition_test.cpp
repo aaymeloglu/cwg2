@@ -1261,6 +1261,14 @@ struct SweepBoard {
 
 }  // namespace
 
+TEST_CASE("A rally sweep deletion reorders the other side's stacks", "[stack101]") {
+    SweepBoard b({{0, true}, {1, false, 0, 404}, {1, false}});
+    b.st.moveUnit(1, 303);
+    REQUIRE(b.st.unitsAt(303) == std::vector<int>{2, 1});
+    REQUIRE(b.sweep().destroyed == 1);
+    CHECK(b.st.unitsAt(303) == std::vector<int>{1, 2});
+}
+
 TEST_CASE("sweepRoutedUnitsForRally: the unit after a destroyed one is not visited (#84)") {
     SweepBoard b({{0, true}, {0, false}});
     const RoutedRallyResult result = b.sweep();

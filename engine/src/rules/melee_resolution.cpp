@@ -483,6 +483,7 @@ void resolveMeleeAttack(MeleeContext& ctx) {
         attacker.menAtRemoval = attacker.men;
         state.evictUnit(att);
         attacker.men = 0;
+        state.sortStacksByRoster();  // 48d1fa / 48d20a -> 46c7d0
         result.attackerOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
     }
 }

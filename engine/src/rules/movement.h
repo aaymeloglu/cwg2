@@ -529,8 +529,6 @@ std::vector<int> computeMovePath(const BattleState& state, int unitIdx, const Sp
 struct UndoEntry {
     int unitIdx = -1;
     BattleUnit before;
-    // Moving out of a stack and back must restore its stored occupant order.
-    std::vector<int> originOrderBefore;
     // hexId -> the owner it had BEFORE this action (nullopt = unowned
     // before). Replayed in order at undo time.
     std::vector<std::pair<int, std::optional<int>>> vpOwnerBefore;

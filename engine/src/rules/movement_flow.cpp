@@ -303,8 +303,7 @@ bool UndoStack::undoLast(BattleState& state) {
     if (state.units[size_t(entry.unitIdx)].hexId != entry.before.hexId)
         state.moveUnit(entry.unitIdx, entry.before.hexId);
     state.units[size_t(entry.unitIdx)] = entry.before;
-    if (!entry.originOrderBefore.empty())
-        state.applyHexOrder(entry.before.hexId, entry.originOrderBefore);
+    state.sortStacksByRoster();  // 4d1d84, including stacks untouched by this order
 
     for (const auto& [hexId, prevOwner] : entry.vpOwnerBefore) {
         if (prevOwner)
@@ -347,7 +346,6 @@ OrderResult executeMovePath(BattleState& state, int unitIdx, std::span<const int
     UndoEntry entry;
     entry.unitIdx = unitIdx;
     entry.before = state.units[size_t(unitIdx)];
-    entry.originOrderBefore = state.unitsAt(entry.before.hexId);
 
     BattleUnit& unit = state.units[size_t(unitIdx)];
     // The flood can reach a hidden opponent. Even with a malformed zero spotting range, never

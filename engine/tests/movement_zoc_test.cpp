@@ -418,6 +418,21 @@ TEST_CASE("Exact path honors supplied route and transit admission", "[stage13][z
     CHECK_FALSE(previewMovePath(f.state, 0, supplied, f.types, f.map, f.tiles, f.terrain, f.trans).result.ok);
 }
 
+TEST_CASE("Undo reorders even an unrelated stack by roster index", "[stack101]") {
+    ZocFixture f;
+    const int first = f.add(404);
+    const int arrived = f.add(404);
+    std::swap(f.state.units[first].rosterIndex, f.state.units[arrived].rosterIndex);
+    REQUIRE(f.state.unitsAt(404) == std::vector<int>{first, arrived});
+    UndoStack undo;
+    const RuleTables tables{f.types, rules_test::emptyWeaponTable(), f.map, f.tiles, f.terrain, f.trans};
+    REQUIRE(executeMovePath(f.state, 0, std::vector<int>{102}, tables, &undo).ok);
+    CHECK(f.state.unitsAt(404).front() == first);
+    REQUIRE(undo.undoLast(f.state));
+    CHECK(f.state.unitsAt(404) == std::vector<int>{arrived, first});
+    CHECK(f.state.hasValidUnitIndex());
+}
+
 TEST_CASE("Movement preserves ordered origin stack on undo and validates terrain", "[stage13][zoc]") {
     ZocFixture f;
     f.add(101, 0, 0);
