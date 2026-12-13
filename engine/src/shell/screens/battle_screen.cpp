@@ -1312,6 +1312,13 @@ bool zeroDefenderShot(const AttackResult& r) { return r.ok && r.indirect && r.de
 
 }  // namespace
 
+void BattleScreen::queueNotice(int audience, std::string text, std::string title) {
+    // 483ec9..483fe7: hotseat shows all. Otherwise 1 always shows,
+    // 2 shows on a computer half, and 0 and 3 show on a human half.
+    if (!hotseat() && audience != 1 && (audience == 2) != aiControlsCurrentSide()) return;
+    modalQueue_.emplace_back(std::move(text), std::move(title));
+}
+
 void BattleScreen::queueRoutNotices(const std::vector<RoutNotice>& notices) {
     // Shown whatever RoutNotice::audience says: the port shows every notice, and 00483e50's audience
     // routing is #228.
@@ -1519,16 +1526,19 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
     // or for outcome 2 its 00497760 notice instead (AttackResult::routNotices).
     if (result.defenderRetreated) modalQueue_.push_back(kDefenderRetreatedText);
 
-    // The trapped-destroy NOTICE: `combat_DrlResolveRetreatOrDestroy` (`00498be0`)
-    // on its "no legal retreat hex" branch always shows a modal, picking the
-    // text by an adjacency test on the attacker/defender hexes (`FUN_004748a0`):
-    // adjacent -> string 31, otherwise string 33. Not gated on an AI half
-    // (attack-result modals stay visible). Gated on `defenderTrappedDestroyed`,
-    // not on `kSurrenderDestroy`: that kind also covers a unit zeroed by
-    // casualties alone (`00462a60`, no modal).
+    // 00498be0: casualties alone never take the trapped branch. Surrender
+    // always uses 3. Desertion uses 2 for the viewer's unit on the other
+    // side's half (498d54..498d9b), including in a standalone battle.
     if (result.defenderTrappedDestroyed) {
-        const bool adjacentAttack = hexDistance(result.attackerHexIdAtStart, result.defenderHexIdAtStart) == 1;
-        modalQueue_.push_back(adjacentAttack ? kTrappedSurrenderedText : kTrappedDesertedText);
+        if (hexDistance(result.attackerHexIdAtStart, result.defenderHexIdAtStart) == 1) {
+            queueNotice(3, kTrappedSurrenderedText);
+        } else {
+            const auto& state = model_.state;
+            const int viewer = campaignSideFlag();
+            const bool ownDefender = result.defenderIdx >= 0 && size_t(result.defenderIdx) < state.units.size() &&
+                                     state.units[size_t(result.defenderIdx)].side == viewer;
+            queueNotice(ownDefender && viewer != state.currentSide ? 2 : 3, kTrappedDesertedText);
+        }
     }
 
     // 00497760's notices (Stage 44), in call order: the wrappers run it per routed defender slot, after that

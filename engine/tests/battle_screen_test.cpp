@@ -2010,6 +2010,46 @@ TEST_CASE("Stage 8 [RE combat_DrlResolveRetreatOrDestroy/00498be0]: a trapped, n
     CHECK(s.lastQueuedModalMessage() == kSurrenderText);
 }
 
+TEST_CASE("Trapped notices distinguish the viewer and acting side in standalone battles", "[notice181]") {
+    Harness h;
+    for (int ai : {0, 1}) {
+        CAPTURE(ai);
+        BattleModel model = makeTestModel();
+        model.playerSide = 1 - ai;
+        model.state.aiControlled[size_t(ai)] = true;
+        BattleScreen s(std::move(model));
+        s.enter(h.ctx);
+        pressEnter(s, h.ctx);
+        REQUIRE(s.model().state.currentSide == 0);
+        const auto trapped = [&](int side, int hex) {
+            AttackResult r;
+            r.ok = true;
+            const auto idx = s.model().state.stateIndexForRoster(side);
+            REQUIRE(idx);
+            r.defenderIdx = *idx;
+            REQUIRE(s.model().state.units[size_t(r.defenderIdx)].side == side);
+            r.defenderTrappedDestroyed = true;
+            r.attackerHexIdAtStart = 1010;
+            r.defenderHexIdAtStart = hex;
+            s.presentAttackResult(h.ctx, r);
+            auto messages = drainAllModals(h, s);
+            REQUIRE_FALSE(messages.empty());
+            CHECK(messages.back() == BattleScreen::formatAttackResultModal(r));
+            messages.pop_back();
+            return messages;
+        };
+        const std::vector<std::string> deserted{kTrappedDesertedText};
+        CHECK(trapped(1, 2020) == deserted);
+        if (ai == 0) {
+            CHECK(trapped(1, 1011).empty());  // adjacent surrender
+            CHECK(trapped(0, 2020).empty());  // computer hit its own unit
+        } else {
+            CHECK(trapped(1, 1011) == std::vector<std::string>{kTrappedSurrenderedText});
+            CHECK(trapped(0, 2020) == deserted);  // human hit their own unit
+        }
+    }
+}
+
 TEST_CASE("Stage 8 [INV]: the trapped-destroy notice does NOT fire on an ordinary retreat/rout, a "
           "plain survivable attack, or a casualties-alone destroy -- real queue-depth mutation "
           "tooth (review round: the FIRST-modal-only check let a bare `!=kNone`/`kSurrenderDestroy` "
