@@ -3127,11 +3127,26 @@ Oracle 29 additionally settles the "does selecting swap art" question the
 prior Task 9 pass had guessed wrong on: the SAME small star is present
 before and after selecting the org-attached unit — no swap to
 `MapBitsSet::orgMarkerSelected()`'s big cell, and no star ever grows on
-select or after issuing a move/attack order. **This corrects the
-004d9180:74-77 gate Task 9 had dropped** (no `g_CampaignSideFlag` equivalent
-existed) — `model.playerSide` turns out to be exactly that concept for
-Stage 5 (no AI turn yet, so "current player" and "player side" coincide,
-matching this doc's own Task 11 pin on `DAT_005f4de8`).
+select or after issuing a move/attack order. The viewer flag now resolves as follows.
+
+#### Viewer-side readers (#297)
+
+At 4bf856..4bf864 hotseat copies the active side to 4ed15c. Against the
+computer the viewer keeps the chosen army. `BattleScreen::campaignSideFlag`
+delegates to `BattleState::viewerSide`, also available to renderers and rules.
+
+- 004b7a40 checks current player against the flag before range shading.
+  BattleScreen already gates the range overlays that way.
+- 004d9180 tests the attached unit's side against the flag for the commander
+  star. The separate commander +0x8c exception starts clear in every shipped
+  roster (unit-panel-strip.md, #368). The 004b9990 outline follows the active side.
+- 004342e0 invokes 00434300 for each side. Outside autoplay both sides spot
+  normally. In autoplay the flag side runs the normal scan and its opponent
+  sees all flag-side units. See `refreshSpotting` and `initiallySpotted`.
+- 00432570 tests the flag for Ready and Commanders on the minimap. Both
+  already use `viewerSide` in `highlightUnit`.
+- 00461c30 on Enter calls 0044c7e0 to pack a type 0x4b network text record,
+  copying the flag's low byte to 502b14. There is no network chat in the port.
 
 **CORRECTED (Stage 6 Task 2) — the "big star" verdict is TRIGGER FOUND, not
 closed-no-trigger.** This item's own negative live probe was accurate as far
@@ -3164,19 +3179,10 @@ both updated to the PINNED reading above (no longer "unpinned"), closing
 this item as "trigger found, documented, correctly out of this stage's
 scope" rather than leaving the stale "unpinned" framing in place.
 
-Implemented in
-`MapRenderer::drawOccupant` (`engine/src/battle/map_renderer.cpp`): gate
-`u.side == model.playerSide`, always the plain `orgMarker(side, stackPos)`
-cell, no selected-variant branch. `MapBitsSet::orgMarkerSelected()` and its
-own unit test are UNCHANGED (the cell's metadata is still shard-exact); its
-header comment now flags the display trigger as unpinned since nothing in
-any capture this stage ever showed it firing. Regression + mutation tests:
-`map_renderer_test.cpp` ("...draws the SAME plain org marker, not a giant
-selected variant" and "...gated on the unit's side matching
-model.playerSide", the latter filling BOTH candidate cells with sentinels
-and asserting zero draw for a selected enemy). Self-verified: both
-`--screenshot` captures below show a small gold star on the current
-player's own HQ unit and none on enemy units.
+`MapRenderer::drawOccupant` uses the viewer test above and draws the
+enlarged cell only for commander placement. The `[viewer297]` tests in
+`map_renderer_test.cpp` check both star cells on a selected opponent and
+distinguish the outline and star during hotseat, computer and spectator turns.
 
 ### Item 2 — hex-outline chrome: IMPLEMENTED (procedurally generated, not loaded)
 
