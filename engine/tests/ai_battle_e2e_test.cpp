@@ -529,6 +529,59 @@ TEST_CASE("Stage 7 Task 15: corpus -- BULL1 alternates human-noop and AI "
     }
 }
 
+// #121. A single --ai-ticks pass stops making progress when the human regains control.
+// Alternate the same two half-turn drivers as the BULL1 grind, using the bundled aiprefs.
+TEST_CASE("HARDEE2 revises a persisted AI strategy and only some group orders", "[ai-grind]") {
+    AppContext ctx;
+    ctx.paths = test::bundledGamePaths();
+    BattleModel m(loadScenarioSet(ctx.paths, findScenarioManifestByStem(ctx.paths, "HARDEE2")));
+    m.playerSide = 0;
+    m.state.aiControlled = {false, true};
+    BattleScreen s(std::move(m), /*rngSeed=*/11, /*aiRngSeed=*/23);
+    s.enter(ctx);
+
+    for (int turn = 1; turn <= 5; ++turn) {
+        CAPTURE(turn);
+        REQUIRE(s.model().state.currentSide == 0);
+        humanNoopHalf(s, ctx);
+        REQUIRE(s.model().state.currentSide == 1);
+        REQUIRE(pumpAiHalf(s, ctx));
+        const auto save = s.buildSaveGame();
+        REQUIRE(save.aiPlans[1]);
+        const AiPlan& plan = *save.aiPlans[1];
+        int attack = 0, defend = 0;
+        for (const auto& group : plan.groups) {
+            if (group.order == AiGroupOrder::kAttack) ++attack;
+            if (group.order == AiGroupOrder::kDefend) ++defend;
+        }
+        // A fresh plan on turn five would give every group the new order.
+        CHECK(plan.globalStrategy == (turn < 5 ? 0 : 1));
+        CHECK(attack == (turn < 5 ? 24 : 12));
+        CHECK(defend == (turn < 5 ? 0 : 12));
+    }
+}
+
+TEST_CASE("3VICKS2 starts planning for side one only after the opening human half", "[ai-grind]") {
+    AppContext ctx;
+    ctx.paths = test::bundledGamePaths();
+    BattleModel m(loadScenarioSet(ctx.paths, findScenarioManifestByStem(ctx.paths, "3VICKS2")));
+    m.playerSide = 0;
+    m.state.aiControlled = {false, true};
+    BattleScreen s(std::move(m), /*rngSeed=*/1, /*aiRngSeed=*/1);
+    s.enter(ctx);
+
+    REQUIRE(s.model().state.currentSide == 0);
+    test::dismissEnterModal(s, ctx);
+    REQUIRE_FALSE(s.turnModalOpen());
+    for (int i = 0; i < 400; ++i) s.update(ctx, 1.0 / 30.0);
+    CHECK(s.model().state.currentSide == 0);
+    CHECK_FALSE(s.buildSaveGame().aiPlans[1]);
+    humanNoopHalf(s, ctx);
+    REQUIRE(s.model().state.currentSide == 1);
+    REQUIRE(pumpAiHalf(s, ctx));
+    CHECK(s.buildSaveGame().aiPlans[1].has_value());
+}
+
 // --- Stage 9 save/load Task 3: BattleScreen::buildSaveGame()'s aiPlans field ---
 
 TEST_CASE("BattleScreen::buildSaveGame() populates aiPlans from the screen's OWN "
