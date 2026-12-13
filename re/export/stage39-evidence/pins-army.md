@@ -105,7 +105,7 @@ The binary-family "carry" set (`g_CarryUnit/Leader/WeaponTable`), `campaign_Carr
    | Phase | Window |
    |---|---|
    | 0x3d7 | `0042d020`, the advance |
-   | 0x3d8 | `state_BuildCasualtyReport` 00401000 |
+   | 0x3d8 | `ui_HospitalReportWndProc` 00401000 |
    | 0x3d9 | `0042d6a0`, armopart.lbm |
    | 0x3da | `ui_WeaponsWndProc` 004cb650, the Armory purchase window |
 
@@ -131,10 +131,10 @@ The binary-family "carry" set (`g_CarryUnit/Leader/WeaponTable`), `campaign_Carr
    - None ship. `CAMPAIGN/` holds only `<stem>.TXT`, the `End_battle_text` id tables such as `62_EAST.TXT`, which has
      no digit suffix (corpus).
    - (inferred) Their content is leader report lines, one header string per category (`[0x5e11e0]`, `[0x5e11e4]`,
-     `[0x5e12f4..fc]`, not resolved). Each line is `"%s %s %s"` at `004fb8f4` = leader name, org name, rank name. The 0x3d8 screen displays them (`state_WriteReportFile` 004013b0).
+     `[0x5e12f4..fc]`, not resolved). Each line is `"%s %s %s"` at `004fb8f4` = leader name, org name, rank name. The 0x3d8 screen displays them (`state_ReadHospitalReportFile` 004013b0).
    - Read only in part this pass. Its helpers `004acac0` and `004ac990` (the latter draws `rng_RandCrt`) were not
      read, and could hold further leader writes. Roll detail is for the carryover pass.
-6b. **Experience growth is `004aab80`** (decomp). It runs on `state_BuildCasualtyReport` command 3, when
+6b. **Experience growth is `004aab80`** (decomp). It runs on `ui_HospitalReportWndProc` command 3, when
    `[0x4fe538] == 0`, then goes to phase 0x3da. That is after `004adf70`, so it sees the written-back men and counter.
    - First it adds each org's f23 counter into its ancestors:
      - brigade scale (`[0x4ec18c] == 2`): a brigade's counter goes into its division (`+0x9c` index) and its corps
@@ -334,7 +334,7 @@ unused by the shipped campaigns (findings 1 and 3).
   ├─ 004adf70   battle-end write-back into g_OrgTable (finding 5)
   ├─ 004ab480   zero delta tables; leader heal/out-of-action roll; write "%s%d.txt" (finding 6)
   └─ phase 0x3d8
-state_BuildCasualtyReport 00401000 (0x3d8), command 3, [0x4fe538] == 0
+ui_HospitalReportWndProc 00401000 (0x3d8), command 3, [0x4fe538] == 0
   ├─ 004aab80   f23 propagation; org growth 004aae70; leader growth 004ab0f0 (finding 6b)
   └─ phase 0x3da
 ui_WeaponsWndProc 004cb650 (0x3da, the Armory: purchases 004cf560, dismissals 004cea00), command 0, [0x4fe538] == 0

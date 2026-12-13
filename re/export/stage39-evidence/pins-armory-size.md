@@ -40,7 +40,7 @@ The full Armory exists only in a campaign. Outside one, the same screen opens mi
 | Command Tent "weapons report" hotspot | `ui_CommandTentIdleHandler` `004caeb0`, case `0x69`; push at `004cb27e` | `DAT_004fe46c=1`, `DAT_004fe538=1`, phase `0x3da` | (decomp, bytes). Capture 47 shows this path in a standalone battle (Bull Run) (oracle capture). |
 | Menu "Weapon Purchase Screen", Ctrl-W, cmd `0x9cd8` | `state_ProcessMenuCommand` `004d03b0`; push at `004d2332` | `DAT_004fe538=1`, phase `0x3da` | (bytes). Gate: `g_EditorMode==0` and `FUN_00486980`, which refuses a single-player game when `g_CampaignSideFlag != g_CurrentPlayer` (decomp). Correction to `menu.md:170`: the argument there is unknown; it is `0x3da` (bytes). |
 | Menu "Hospital Report", Ctrl-H, `0x9cd9`, campaign only | `004d2399` | `DAT_004fe538=1`, phase `0x3d8` | (bytes). Recorded here only to correct `menu.md:171`, which also lacks the argument. |
-| Between battles (campaign) | casualty/hospital report wndproc `state_BuildCasualtyReport` `00401000`, done button (`param_3==3`) with `DAT_004fe538==0` | calls `FUN_004aab80`, then phase `0x3da` (push at `00401239`) | (decomp, bytes). `0x3d8` is entered from the victory screen (`0042d613`) and from `0045a6fd`. |
+| Between battles (campaign) | casualty/hospital report wndproc `ui_HospitalReportWndProc` `00401000`, done button (`param_3==3`) with `DAT_004fe538==0` | calls `loader_ApplyCampaignGrowth`, then phase `0x3da` (push at `00401239`) | (decomp, bytes). `0x3d8` is entered from the victory screen (`0042d613`) and from `0045a6fd`. |
 
 The flag `DAT_004fe538` means "opened mid-battle":
 - The tent and both menu items set it. The between-battles path leaves it at 0.
@@ -57,7 +57,7 @@ The flag `DAT_004fe538` means "opened mid-battle":
 
 **Live campaign chain** (decomp and bytes, for pins-flow):
 ```
-0x3d7 victory screen (0042d020) → 0x3d8 casualty/hospital report → FUN_004aab80
+0x3d7 victory screen (0042d020) → 0x3d8 casualty/hospital report → loader_ApplyCampaignGrowth
   → 0x3da Armory → 004aa7d0 → 0x3e2
 ```
 
@@ -175,7 +175,7 @@ listed. (decomp)
 
 **Dismissal, `004cea00`:** calls `combat_DrlSelectAndReplaceLeader(org, -1)` `00462e60`, then sets
 the org's dismiss record `DAT_00516f40[org].+8 = 1`. `DAT_00516f40` is a 3000 × 12-byte block that
-`004ab480` allocates (roster merge, called from the victory screen) (decomp).
+`loader_UpdateLeadersAndWriteHospitalReports` (`004ab480`) allocates before the hospital screen.
 - The port has the routine as `selectAndReplaceLeader` in `rules/leader_replacement.*`, but it is
   keyed by unit.
 - The Armory calls it with an org and unit `-1`, so the port needs an org-keyed entry point.
@@ -183,9 +183,10 @@ the org's dismiss record `DAT_00516f40[org].+8 = 1`. `DAT_00516f40` is a 3000 ×
 **Weapon portraits:** `ui_LoadWeaponPortraits` `0049a820` (`weap_sml.lbm`/`weap_big.lbm`) and
 `00479340`. (decomp)
 
-**Before the Armory:** `FUN_004aab80` (742 B) and its callee `004aae70` (636 B) roll org and leader
-data up, and `004aae70` writes `DAT_00516f40`. This is campaign carry work, not Armory UI. It is
-listed in the dependencies, not sized here. (decomp)
+**Before the Armory:** `loader_ApplyCampaignGrowth` (`004aab80`) rolls up the combat
+counters and calls `loader_GrowCommanderRatings` (`004ab0f0`) before
+`loader_GrowOrgRatings` (`004aae70`). The latter writes `DAT_00516f40`.
+These steps belong to campaign carryover (pins-interlude §3).
 
 ### Coupling checks
 
@@ -218,7 +219,7 @@ listed in the dependencies, not sized here. (decomp)
    Owner: pins-flow and pins-army.
 2. **Purchases have to survive the roster reload.** The Armory writes `g_OrgTable +0x5c/+0x60`, and
    the done button immediately calls `loader_ReloadRosterDatabase(next battle)`. How the new weapon
-   reaches the next battle (carry tables, roster merge `004ab480`, or the campaign save) is pins-army's
+   reaches the next battle (carry tables, org merge `004ad770`, or the campaign save) is pins-army's
    question and is not answered here.
 3. **Org roster model.** The Armory needs these runtime org fields: side +0x84, echelon +0xd4,
    on-board flag +0xe4, men +0x88, weapon +0x5c/+0x60, chain links (+0x94/+0x9c are used by

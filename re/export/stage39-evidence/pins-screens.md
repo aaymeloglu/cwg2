@@ -15,7 +15,7 @@ phase is (bytes: `phase_sites.py`; decomp for the router's case bodies).
 | phase | wndproc | what it is | brief / notes said |
 |---|---|---|---|
 | `0x3d7` | `0042d020` | the **per-battle result** screen (standalone and campaign alike), two stages, then the campaign advance | "campaign summary" |
-| `0x3d8` | `00401000` (named `state_BuildCasualtyReport`) | the **Field Hospital Recovery Report** (`hospital.lbm`). In a campaign it is the next-battle interlude. | "interlude, driver `0042d6a0`" |
+| `0x3d8` | `00401000` (named `ui_HospitalReportWndProc`) | the **Field Hospital Recovery Report** (`hospital.lbm`). In a campaign it is the next-battle interlude. | "interlude, driver `0042d6a0`" |
 | `0x3d9` | `0042d6a0` (`armopart.lbm`) | Armory unit screen. **Unreachable** (§2.10). | `0042d6a0` = interlude driver |
 | `0x3da` | `004cb650` `ui_WeaponsWndProc` | weapon purchase (Armory, pins-armory-size) | — |
 | `0x3db` | `004015f0` (named `state_ShowAfterActionReport`) | the **campaign end**, which is also the **campaign summary** ("Battles Fought", `00401c40`, `*3.lbm` art) | two screens |

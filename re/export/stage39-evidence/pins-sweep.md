@@ -290,7 +290,7 @@ Class key:
 | `004493b0`, `00449550`, `00449750` (briefing panels) | Camp, BNum, CInfo +0x9c/+0xb0/+0xc4 | first campaign battle shows the campaign's name and text instead of the scenario's | (c), briefing screen |
 | `004496e0`, `004497e0`, `004498b0`, `00449950`, `00449a10` | `0x5811b8` | selected entry only | (c) |
 | `ai_FormatGameDate` 004c4860 | Camp, Side, CInfo +0xc4 | phase-0x3da (Armory) caption: campaign fullname vs `004eb96c` | (c) |
-| `state_WriteReportFile` 004013b0 | CInfo +0x44, Side | report file name from the `.BTL` stem | (c) |
+| `state_ReadHospitalReportFile` 004013b0 | CInfo +0x44, Side | report file name from the `.BTL` stem | (c) |
 | `state_ShowAfterActionReport` 004015f0, `state_ShowBattleResultScreen` 004019b0, `004306e0`, `00430fc0` | Side | win/defeat art from the human side | (h) |
 | `save_WriteSafState` 00408fd0, `save_ReadSafState` 0040a990, `save_ReadGameIniSet` 0040bfa0 | Camp, BNum, Side, GType, CInfo +0x44/+0x9c | `campaigngame=`, `battlenum=`, `campaign_name=`; capacity | (b), pins-army §5 |
 | `save_Read/WriteScnFile`, `0041f0b0`, `0041f1e0`, `0041f280`, `0049f370`, `004a0490`, `save_Read/WriteSessionBlock`, `0041ea90` | UDb, NUDb, GType | binary container only | (b)(v) |

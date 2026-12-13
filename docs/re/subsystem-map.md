@@ -21,7 +21,7 @@ address ranges, and the game/runtime boundary is the exact address
 `004dde96` (first import thunk, `GetOpenFileNameA`) — everything from
 `00402050` up to that boundary is game code in a named module span; below
 `00402050` sits a 19-function head module (base `00401000`) with its source
-path stripped (the after-action report writer, §3); and the 244-function
+path stripped (campaign summary and hospital report, §3); and the 244-function
 tail at/after `004dde96` is import thunks plus statically linked MSVC CRT
 ([clusters.md](../../re/notes/clusters.md)).
 
@@ -147,17 +147,16 @@ invokes the turn advance when none remain). Companion globals:
 `g_LocalPlayerSide` `005f3de4` (tentative — the former gates the DRL-twin
 question in §6).
 
-The 19-function head module (base `00401000`, §1) is the **after-action /
-battle report writer** (state-tagged): formatter `state_FormatBattleReport`
-`00401c40`, result screen `004019b0`, report-file reader `004013b0`, driver
-`state_ShowAfterActionReport` `004015f0`. Its two top-level entries
-(`state_BuildCasualtyReport` `00401000` and `state_ShowAfterActionReport`
-`004015f0`) have no direct call edge — reached through phase click-area
-function pointers.
+The 19-function head module (base `00401000`, §1) handles the campaign
+summary and the Field Hospital Recovery Report. `ui_GenericPanelWndProc`
+(`0042c660`) dispatches 0x3d8 to `ui_HospitalReportWndProc` (`00401000`)
+and 0x3db to `state_ShowAfterActionReport` (`004015f0`). The former uses
+`state_ReadHospitalReportFile` (`004013b0`). The latter uses the result
+screen (`004019b0`) and `state_FormatBattleReport` (`00401c40`).
 
 ## 4. Subsystem inventory
 
-Per-tag function counts and confidence profiles computed fresh from
+Stage 3 snapshot of per-tag function counts and confidence profiles from
 `re/annotations/functions.d/*.tsv` (`awk -F'\t' 'FNR>1 {n[$3]++} END {…}'`);
 named = rows with a non-empty name. Tag vocabulary:
 `re/annotations/subsystems.txt` (frozen since Task 9; `unknown` is reserved
