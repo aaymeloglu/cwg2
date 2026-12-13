@@ -7,51 +7,19 @@
 #include "gamedata/spread.h"
 #include "gamedata/terrfx.h"
 #include "gamedata/tileinfo.h"
+#include "rules/combat_types.h"
 #include "rules/battle_state.h"
 #include "rules/movement.h"
 
 namespace cwg2 {
 
-// The attack-eligibility ladders 00490430 (ranged) and 00491260 (melee) and their
-// helpers. combat.h includes this header, so every includer of combat.h sees these
-// declarations.
+// The attack-eligibility ladders 00490430 (ranged) and 00491260 (melee) and their helpers.
 
 // Bounds guard shared by every function taking a raw `attackerIdx` into
 // `state.units`.
 inline bool attackerIndexValid(const BattleState& state, int attackerIdx) {
     return attackerIdx >= 0 && size_t(attackerIdx) < state.units.size();
 }
-
-// DAT_004f4924 (the armed Charge) as the melee ladder sees it (00491260 rungs 6 and 8, combat.md Q1).
-enum class ChargeIntent {
-    kNone,      // ordinary attack
-    kArmed,     // armed, 00464a70 not yet run: rung 6 runs planCharge (codes 7/5), then rung 8
-    kAccepted,  // 00464a70 already returned 0 for this order (resolveAttack replaying an accepted or
-                // free Charge): rung 6 is not re-run, rung 8 still demands the extra supply point
-};
-
-// The eligibility inputs that are not unit or table state. The shell fills EVERY field
-// through its one builder
-// (eligibilityOptionsForRules); resolveAttack reads AttackOptions::eligibility; rules tests
-// that mean "rules defaults" pass `AttackEligibilityOptions{}` explicitly.
-struct AttackEligibilityOptions {
-    // The Line of Fire preference (prefs.ini; rules default off; Prefs default on). Code 0xc.
-    // The shell passes Prefs::lineOfFire (the headless --ai-side runner sets it on);
-    // attack_grind passes false.
-    bool lineOfFire = false;
-    // Night: TURNTIME column 2 == 1 at the current schedule row (combat.md Q11).
-    // Both ladders refuse code 0xd first. The shell, headless runner included, passes
-    // TurnController::isNight; attack_grind passes false.
-    bool night = false;
-    // Prefs::difficulty (DAT_005f3df8: 0 Beginner, 1 Intermediate, 2 Advanced; other values
-    // refuse): the melee ladder's 004651c0 rung (combat.md Q3). The shell passes
-    // difficultyForRules() (the headless runner sets Beginner); attack_grind passes 0.
-    int difficulty = 0;
-    // The armed Charge (melee only; 00490430 never reads DAT_004f4924). The shell plans with
-    // kArmed from the arm gesture or the AI's own decision; shading leaves kNone. resolveAttack
-    // takes kAccepted (a charged attack) or kNone, and refuses kArmed (AttackOptions).
-    ChargeIntent charge = ChargeIntent::kNone;
-};
 
 // 00416c10 (raw 416c48..416c52, combat.md Q13): weapon Range >= 2 takes the ranged
 // ladder 00490430, everything else the melee ladder 00491260 -- on Range, not distance.

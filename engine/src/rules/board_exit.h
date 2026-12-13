@@ -13,10 +13,6 @@ namespace cwg2 {
 // (modal 0x76, string 406, kBoardExitPromptFormat); Yes submits the non-undoable 'E' command,
 // whose handler 0044cfa0 adds the value and deletes the unit.
 
-// String 406 (cache slot 0x1b2, filled at 41c101), sprintf'd with the value at 45ca1a..45ca2d. Empty
-// title, Yes/No (00483e50(0x76, 3, 4, "", buf), 45ca3f..45ca4f).
-inline constexpr const char* kBoardExitPromptFormat = "Do you wish to exit the board for %d victory points?";
-
 // The offer test of 0045c1e0 (45c960..45c9d1), for a move that has just completed along `path` (the
 // hexes stepped into, path.back() the destination). Returns the live list8[side] of the destination
 // when every gate holds, else nullopt:

@@ -11,6 +11,7 @@
 #include "corpus_util.h"
 #include "gamedata/gamedata_paths.h"
 #include "rules/combat.h"
+#include "rules/combat_eligibility.h"
 #include "rules/indirect_fire.h"
 
 using namespace cwg2;

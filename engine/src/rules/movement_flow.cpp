@@ -8,7 +8,6 @@
 
 #include "rules/combat.h"         // refreshUnitMorale (00467860)
 #include "rules/combat_basics.h"  // unitClassOf
-#include "rules/indirect_fire.h"  // originalHexOnMap (00475620)
 
 namespace cwg2 {
 

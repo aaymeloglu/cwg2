@@ -21,6 +21,12 @@ int hexDistance(int fromHexId, int toHexId) {
 }
 
 // Promoted to movement.h (Stage 7 Task 9) -- see that header's own citation.
+bool originalHexOnMap(const ScenarioMap& map, int col, int row) {
+    if (col < 0 || row < 0) return false;
+    if (row > map.info.ysize - 2 || col > map.info.xsize - 2) return false;
+    return !((col & 1) != 0 && row < 1);
+}
+
 const MapHex* hexAt(const ScenarioMap& map, int hexId) {
     const auto [col, row] = hexColRow(hexId);
     if (!inMapBounds(map, col, row)) return nullptr;

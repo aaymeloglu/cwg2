@@ -158,13 +158,13 @@ std::vector<PresentationStep> buildCombatPresentation(const CombatPresentationIn
             break;
     }
 
-    // Coda: defender's outcome resolves before the attacker's, matching the
-    // port's own resolveAttack order (combat.h: "for EACH defender... a
-    // RETURN-FIRE round" -- defender processing comes first structurally).
-    if (input.defenderRetreatBeforeRout)
-        tryAddClip(steps, video, variantRng, input.defenderSide, input.defenderUnitType,
-                   VideoAction::kRetreat, input.defenderOutcome.ownHexTerrain);
-    appendOutcome(steps, video, variantRng, input.defenderSide, input.defenderUnitType, input.defenderOutcome);
+    // Each 00498be0 and its optional 00497760 run together, before 00498990.
+    for (const auto& defender : input.defenderOutcomes) {
+        if (defender.retreatBeforeRout)
+            tryAddClip(steps, video, variantRng, defender.side, defender.unitType,
+                       VideoAction::kRetreat, defender.outcome.ownHexTerrain);
+        appendOutcome(steps, video, variantRng, defender.side, defender.unitType, defender.outcome);
+    }
     appendOutcome(steps, video, variantRng, input.attackerSide, input.attackerUnitType, input.attackerOutcome);
 
     steps.push_back(PresentationStep{PresentationStepKind::kModal, {}});

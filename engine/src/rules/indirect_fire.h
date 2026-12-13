@@ -5,6 +5,7 @@
 #include "gamedata/game_set.h"
 #include "gamedata/spread.h"
 #include "gamedata/terrfx.h"
+#include "rules/combat_types.h"
 #include "rules/battle_state.h"
 #include "rules/rng.h"
 
@@ -14,18 +15,6 @@ namespace cwg2 {
 // The indirect predicate itself is rules/combat_basics.h's weaponIsIndirect (WEAPON
 // "Indirect?" != 0).
 
-// The outcome of 00490430:90-108 for one indirect order.
-struct IndirectShot {
-    int aimedHexId = -1;
-    bool hit = false;       // DAT_004f9ef4
-    int finalHexId = -1;    // aimed hex, or the 00461ed0 scatter hex on a miss
-    bool los = false;       // 00433350(attacker, aimed) used for the column choice
-    int draws = 0;          // CRT-stream draws consumed (1 or 2)
-    bool operator==(const IndirectShot&) const = default;
-};
-
-// 00475620: the original's playable test (row <= H-2, col <= W-2, odd column row >= 1).
-bool originalHexOnMap(const ScenarioMap& map, int col, int row);
 // 00461ed0's candidate list in 004747e0 direction order 0..5: on the original map,
 // within weapon Range of the attacker's hex, not the attacker's hex; occupancy and
 // passability are never checked.

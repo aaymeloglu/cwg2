@@ -1982,7 +1982,7 @@ TEST_CASE("Stage 8 [RE combat_DrlResolveRetreatOrDestroy/00498be0]: a trapped, n
 
     // Non-adjacent (ranged/artillery) trapped destroy -> the "deserted"
     // flavor (string_3.txt id 33), the g_BattleDestroyedBySide branch.
-    // defenderTrappedDestroyed=true is the review-round narrowing signal --
+    // trapped=true is the review-round narrowing signal --
     // resolveMoraleOutcome's own 00498be0 trapped arm actually fired
     // (not just the coarser kSurrenderDestroy outcome kind, which the
     // casualties-alone site below ALSO sets).
@@ -1990,7 +1990,7 @@ TEST_CASE("Stage 8 [RE combat_DrlResolveRetreatOrDestroy/00498be0]: a trapped, n
     ranged.ok = true;
     ranged.defenderCasualties = 40;
     ranged.defenderOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
-    ranged.defenderTrappedDestroyed = true;
+    ranged.defenderBreaks = {{1, CombatOutcomeKind::kSurrenderDestroy, -1, true}};
     ranged.attackerHexIdAtStart = 1010;
     ranged.defenderHexIdAtStart = 2020;  // hexDistance == 15, not adjacent
     s.presentAttackResult(h.ctx, ranged);
@@ -2028,7 +2028,7 @@ TEST_CASE("Trapped notices distinguish the viewer and acting side in standalone 
             REQUIRE(idx);
             r.defenderIdx = *idx;
             REQUIRE(s.model().state.units[size_t(r.defenderIdx)].side == side);
-            r.defenderTrappedDestroyed = true;
+            r.defenderBreaks = {{*idx, CombatOutcomeKind::kSurrenderDestroy, -1, true}};
             r.attackerHexIdAtStart = 1010;
             r.defenderHexIdAtStart = hex;
             s.presentAttackResult(h.ctx, r);
@@ -2100,7 +2100,7 @@ TEST_CASE("Stage 8 [INV]: the trapped-destroy notice does NOT fire on an ordinar
     CHECK(plainModals[0] == BattleScreen::formatAttackResultModal(plain));
 
     // Narrowing tooth (review round): a defender wiped to 0 men by
-    // casualties ALONE (kSurrenderDestroy set, but defenderTrappedDestroyed
+    // casualties ALONE (kSurrenderDestroy set, but trapped
     // left at its default false -- 00498be0 never ran, per
     // combat.cpp's own men<=0 short-circuit) stays SILENT -- no RE evidence
     // the original announces that case (combat_DrlApplyCasualtySeverity has
@@ -2110,7 +2110,7 @@ TEST_CASE("Stage 8 [INV]: the trapped-destroy notice does NOT fire on an ordinar
     casualtiesAlone.ok = true;
     casualtiesAlone.defenderCasualties = 40;
     casualtiesAlone.defenderOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
-    // defenderTrappedDestroyed left false (default) -- deliberate.
+    casualtiesAlone.defenderBreaks = {{1, CombatOutcomeKind::kSurrenderDestroy}};
     casualtiesAlone.attackerHexIdAtStart = 1010;
     casualtiesAlone.defenderHexIdAtStart = 1011;
     s.presentAttackResult(h.ctx, casualtiesAlone);
@@ -2215,7 +2215,7 @@ TEST_CASE("Stage 44: an attack's 00497760 notices show with their titles, in cal
     AttackResult r;
     r.ok = true;
     r.defenderCasualties = 30;
-    r.defenderTrappedDestroyed = true;  // 00498be0's 31/33 for one slot
+    r.defenderBreaks = {{1, CombatOutcomeKind::kSurrenderDestroy, -1, true}};  // 00498be0's 31/33 for one slot
     r.attackerHexIdAtStart = 1010;
     r.defenderHexIdAtStart = 1011;
     // Call order: two defender slots, then the routed attacker (498bc6 runs after the defender loop).
@@ -2259,7 +2259,7 @@ TEST_CASE("Stage 44: the withdrawal (29) follows the trapped notice (31/33): 004
     AttackResult r;
     r.ok = true;
     r.defenderCasualties = 30;
-    r.defenderTrappedDestroyed = true;
+    r.defenderBreaks = {{1, CombatOutcomeKind::kSurrenderDestroy, -1, true}};
     r.attackerOutcomeKind = CombatOutcomeKind::kRetreat;
     r.attackerHexIdAtStart = 1010;
     r.defenderHexIdAtStart = 2020;  // not adjacent: 33
@@ -2444,10 +2444,10 @@ TEST_CASE("Stage 44: a routed attacker's Rout clip takes the defender hex's terr
     r.attackerHexIdAtStart = 101;
     r.defenderHexIdAtStart = 102;
     r.attackerOutcomeKind = CombatOutcomeKind::kRout;
-    r.defenderOutcomeKind = CombatOutcomeKind::kRout;
+    r.defenderBreaks = {{1, CombatOutcomeKind::kRout}};
     const CombatPresentationInput rout = BattleScreenTestApi::combatPresentationInputForTest(s, h.ctx, r);
     CHECK(rout.attackerOutcome.ownHexTerrain == VideoTerrain::kWoods);
-    CHECK(rout.defenderOutcome.ownHexTerrain == VideoTerrain::kWoods);
+    CHECK(rout.defenderOutcomes.at(0).outcome.ownHexTerrain == VideoTerrain::kWoods);
 
     r.attackerOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
     CHECK(BattleScreenTestApi::combatPresentationInputForTest(s, h.ctx, r).attackerOutcome.ownHexTerrain ==
@@ -2473,17 +2473,59 @@ TEST_CASE("Stage 52 #279: a defender's Retreat clip takes the terrain of the hex
     r.ok = true;
     r.attackerHexIdAtStart = 101;
     r.defenderHexIdAtStart = 102;
-    r.defenderOutcomeKind = CombatOutcomeKind::kRetreat;
-    r.defenderRetreatHexId = 103;  // the search found an open hex behind it
-    CHECK(BattleScreenTestApi::combatPresentationInputForTest(s, h.ctx, r).defenderOutcome.retreatHexTerrain ==
+    r.defenderBreaks = {{1, CombatOutcomeKind::kRetreat}};
+    r.defenderBreaks.front().retreatHexId = 103;  // the search found an open hex behind it
+    CHECK(BattleScreenTestApi::combatPresentationInputForTest(s, h.ctx, r).defenderOutcomes.at(0).outcome.retreatHexTerrain ==
           VideoTerrain::kWoods);
 
     // The attacker's clip is not symmetric: it reads the hex it was placed on, not its start hex.
-    r.defenderOutcomeKind = CombatOutcomeKind::kNone;
+    r.defenderBreaks.clear();
     r.attackerOutcomeKind = CombatOutcomeKind::kRetreat;
     r.attackerRetreatHexId = 102;
     CHECK(BattleScreenTestApi::combatPresentationInputForTest(s, h.ctx, r).attackerOutcome.retreatHexTerrain ==
           VideoTerrain::kWoods);
+}
+
+TEST_CASE("A secondary defender uses its own video type and flight exit", "[stack328]") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    pressEnter(s, h.ctx);
+    auto& units = BattleScreenTestApi::modelForTest(s).state.units;
+    auto second = units.at(1);
+    second.unitTypeIdx = 2;  // 9003, artillery
+    units.push_back(second);
+    AttackResult r;
+    r.ok = true;
+    r.attackerIdx = 0;
+    r.defenderIdx = 1;
+    r.defenderBreaks = {{2, CombatOutcomeKind::kRout, 103, false, true}};
+    r.routFlights = {{2, RoutExit::kFled, 103, 104, 104}};
+    const auto input = [&] { return BattleScreenTestApi::combatPresentationInputForTest(s, h.ctx, r); };
+    const auto in = input();
+    REQUIRE(in.defenderOutcomes.size() == 1);
+    const auto& outcome = in.defenderOutcomes.front();
+    CHECK(outcome.unitType == int(VideoUnitType::kArtyHvyArty));
+    CHECK(outcome.side == VideoSide::kUnion);
+    CHECK(outcome.retreatBeforeRout);
+    CHECK(outcome.outcome.kind == CombatOutcomeKind::kRout);
+    // The same slot can break again after an unflagged exchange-1 rout.
+    r.defenderBreaks.push_back({2, CombatOutcomeKind::kRout, 105});
+    r.routFlights.push_back({2, RoutExit::kEarlyDelete, 105});
+    const auto twice = input();
+    REQUIRE(twice.defenderOutcomes.size() == 2);
+    CHECK(twice.defenderOutcomes[0].outcome.kind == CombatOutcomeKind::kRout);
+    CHECK(twice.defenderOutcomes[1].outcome.kind == CombatOutcomeKind::kNone);
+    CHECK(twice.defenderOutcomes[1].retreatBeforeRout);
+
+    r.defenderBreaks = {{2, CombatOutcomeKind::kSurrenderDestroy, -1, true}};
+    r.routFlights.clear();
+    r.attackerHexIdAtStart = 101;
+    r.defenderHexIdAtStart = 102;
+    s.presentAttackResult(h.ctx, r);
+    const auto seen = drainTitledModals(h, s);
+    REQUIRE(seen.size() == 2);
+    CHECK(seen.front().second == kTrappedSurrenderedText);
 }
 
 TEST_CASE("Stage 44: the Rout clip is queued only for a role whose rout took the flight exit inside the attack "
@@ -2498,22 +2540,24 @@ TEST_CASE("Stage 44: the Rout clip is queued only for a role whose rout took the
     r.attackerIdx = 0;
     r.defenderIdx = 1;
     r.attackerOutcomeKind = CombatOutcomeKind::kRout;
-    r.defenderOutcomeKind = CombatOutcomeKind::kRout;
+    r.defenderBreaks = {{1, CombatOutcomeKind::kRout}};
     const auto kinds = [&](const AttackResult& a) {
         const CombatPresentationInput in = BattleScreenTestApi::combatPresentationInputForTest(s, h.ctx, a);
-        return std::pair{in.attackerOutcome.kind, in.defenderOutcome.kind};
+        return std::pair{in.attackerOutcome.kind, in.defenderOutcomes.at(0).outcome.kind};
     };
     // No flight recorded: neither role queues the clip.
     CHECK(kinds(r) == std::pair{CombatOutcomeKind::kNone, CombatOutcomeKind::kNone});
     const auto retreatFirst = [&] {
-        return BattleScreenTestApi::combatPresentationInputForTest(s, h.ctx, r).defenderRetreatBeforeRout;
+        return BattleScreenTestApi::combatPresentationInputForTest(s, h.ctx, r).defenderOutcomes.at(0).retreatBeforeRout;
     };
     CHECK_FALSE(retreatFirst());
-    r.defenderRetreatHexId = 103;
+    r.defenderBreaks.front().retreatHexId = 103;
     // The defender fled, the attacker was deleted early: only the defender's clip.
+    r.defenderBreaks.front().fled = true;
     r.routFlights = {RoutFlight{1, RoutExit::kFled, 102, 104, 104}, RoutFlight{0, RoutExit::kEarlyDelete, 101}};
     CHECK(kinds(r) == std::pair{CombatOutcomeKind::kNone, CombatOutcomeKind::kRout});
     CHECK(retreatFirst());
+    r.defenderBreaks.front().fled = false;
     r.routFlights = {RoutFlight{1, RoutExit::kEarlyDelete, 103}};
     CHECK(retreatFirst());
     CHECK(kinds(r).second == CombatOutcomeKind::kNone);
@@ -2522,7 +2566,7 @@ TEST_CASE("Stage 44: the Rout clip is queued only for a role whose rout took the
     CHECK(kinds(r) == std::pair{CombatOutcomeKind::kRout, CombatOutcomeKind::kNone});
     // Other outcome kinds are left alone.
     r.routFlights.clear();
-    r.defenderOutcomeKind = CombatOutcomeKind::kRetreat;
+    r.defenderBreaks = {{1, CombatOutcomeKind::kRetreat}};
     CHECK(kinds(r).second == CombatOutcomeKind::kRetreat);
     CHECK_FALSE(retreatFirst());
 }

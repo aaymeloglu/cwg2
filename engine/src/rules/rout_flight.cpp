@@ -5,8 +5,8 @@
 #include "gamedata/map.h"
 #include "rules/combat.h"         // captureSupply, captureWeaponCost (00494750)
 #include "rules/combat_basics.h"  // roundHalfAway (00475250)
-#include "rules/indirect_fire.h"  // originalHexOnMap (00475620)
 #include "rules/org_chart.h"      // commandingHqUnit (0044acf0)
+#include "rules/movement.h"
 #include "rules/presentation.h"   // the notices' string ids (pins-rout-body.md §5)
 #include "rules/retreat.h"        // admitsAt (004dca30), removeFromField
 

@@ -467,6 +467,14 @@ defenders).
 > The port keys the defender's clip on `AttackResult::defenderHexIdAtStart` and the attacker's on
 > `attackerRetreatHexId`.
 
+**Stacked defenders (#328).** Each of those six defender sites checks the same
+slot for a follow-up flight (respectively `48b598`, `48c1a6`, `48cf2f`, `48db47`,
+`48e531`, `48f402`, Stage 44 flight pins §7). A standing primary contributes
+no outcome clip. A second defender that finds a retreat hex queues its own
+Retreat at `498f61` and, on flight, its own Rout at `497cdc`. The port records
+breaks in resolution order across exchanges, maps each unit to its own
+VIDEO.TXT bucket and terrain e70, then appends the attacker’s outcome.
+
 This confirms gameplay.md §2's observed order (sound → **defender** animation
 → **attacker** animation → result modal) for the common melee case, and
 VIDEO.TXT's own legend narrative for the two special cases: a **rear attack**

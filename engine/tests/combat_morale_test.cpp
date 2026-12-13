@@ -1447,6 +1447,21 @@ struct TwoDefenderVolley {
 };
 }  // namespace
 
+TEST_CASE("Ranged fire records a break by the second defender alone", "[stack328]") {
+    TwoDefenderVolley v(502, 506, 200, 200);
+    auto& second = v.f.st.units[2];
+    second.stat7 = second.stat8 = second.stat9 = 1;
+    const auto r = v.f.attack(104);
+    REQUIRE(r.ok);
+    REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kNone);
+    REQUIRE(r.defenderBreaks.size() == 1);
+    CHECK(r.defenderBreaks.front().unitIdx == 2);
+    CHECK(r.defenderBreaks.front().kind == CombatOutcomeKind::kRout);
+    CHECK(r.defenderBreaks.front().retreatHexId >= 0);
+    REQUIRE_FALSE(r.routFlights.empty());
+    CHECK(r.defenderBreaks.front().fled == (r.routFlights.front().exit == RoutExit::kFled));
+}
+
 TEST_CASE("resolveAttack: the kRangedMutual attacker check runs against the last standing Range > 1 "
           "defender (#53: 48f22c..48f275)", "[stage17][attacker-check]") {
     SECTION("D0 Range 1, D1 Range 5: checked against D1 (full strength), so routCheck routs it. D0 is out of "

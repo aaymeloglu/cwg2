@@ -877,8 +877,8 @@ int p)` counts the successes over the first n values of the MSVC LCG seeded 0
 and direction. Every caller uses it: the attack decrements (`applyTerrainStatDamage`,
 `applyHotLeadStatDamage`, melee and ranged), the found branch
 (`rollFoundBranchStats`), the Rest / Dig In / settle recovery in `orders.cpp`
-(`statFieldRecovery`, then the existing `00466640` cap `applyRestDigInCap`), the formation fatigue (`kFormFatigue`), the
-kind-6 roll when it lands (B6), and anything else that calls `rollStatDamage`.
+(`statFieldRecovery`, then the existing `00466640` cap `applyRestDigInCap`), the formation fatigue (`kFormFatigue`),
+and anything else that calls `rollStatDamage`. Kind 6 uses the live roller (R5).
 No second copy, no per-caller variant. The `Rng&` parameter is removed from
 `rollStatDamage` and from every call path where it then carries nothing
 (`applyTerrainStatDamage`, `applyHotLeadStatDamage`, `RetreatRollInputs::rng`
@@ -999,11 +999,10 @@ touch points (writer, reader, validator, restore, fixture, equality helper).
 
 ## RNG draw order
 
-The port's gameplay stream stands for the original's CRT `rand()`. **From T2b
-on, no stat decrement draws from it**: the fixed roller (owner ruling 7) is a
-pure function, so the hot-lead, terrain, found-branch, kind-6 and rest/dig-in
-rolls below are listed for the original's order and the call order only. In the
-original each of those calls reseeds the CRT stream to 0 and leaves it at
+The port's gameplay stream stands for the original's CRT `rand()`. **Kind 6
+draws N times from the live stream** (`00466cf0`, combat.md R5). The hot-lead,
+terrain, found-branch and rest/dig-in rolls use the fixed roller (owner ruling 7).
+In the original each of those calls reseeds the CRT stream to 0 and leaves it at
 S[N], so the draw that follows (for example AF after the defenders' terrain
 pair, factor 1.18 when that pair's org N is 2) is a fixed value; the port keeps
 drawing those from its own stream (port bound). The clip calls `00403650` also
@@ -1027,7 +1026,7 @@ draw on a hit, then the replacement chain's draws, Stage 15 Q9); "hot-lead" =
 7. Attacker's volley, per slot: leader roll on D[i], hot-lead on D[i].
 8. Terrain on the attacker.
 9. If the attacker slot outcome is 0: `00463df0` per defender, none; on a rout,
-   `004671a0(D, 0, 6)` → `00466cf0` draws (T-pin).
+   `004671a0(D, 0, 6)` → `00466cf0` draws N times for H-Defend (R5).
 10. Defender resolution per slot: `00463f20` none (its F call has the RNG flag
     off); `00498be0` found branch: `004671a0(·, 0, 5)` then `00467340(·, 0, 5)`
     draws (Stage 15); `00497760` not reproduced (port bound).

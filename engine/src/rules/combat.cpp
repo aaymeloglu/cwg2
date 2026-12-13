@@ -8,6 +8,8 @@
 #include "gamedata/roster.h"
 #include "rules/abatis_strip.h"
 #include "rules/attack_steps.h"
+#include "rules/combat_eligibility.h"
+#include "rules/indirect_fire.h"
 #include "rules/defenses_this_turn.h"
 #include "rules/fire_terms.h"
 #include "rules/leader_replacement.h"  // rollLeaderCasualty
@@ -1649,8 +1651,7 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
     int& attackerOpponentIdx = broken.attackerOpponentIdx;  // L18
     for (int defenderIdx : defenders) {
         const CombatOutcomeKind kind = resolveDefenderMorale(in, result, defenderIdx, attackerIdx, attackerHexAtStart,
-                                                             /*coverRearState=*/false, primaryDefenderIdx,
-                                                             routCheckRuns);
+                                                             /*coverRearState=*/false, routCheckRuns);
         if (kind == CombatOutcomeKind::kNone) broken.defenders = false;
         if (kind == CombatOutcomeKind::kNone && weaponIntCol(state.units[size_t(defenderIdx)], t.weapons, "Range", 0) > 1)
             attackerOpponentIdx = defenderIdx;

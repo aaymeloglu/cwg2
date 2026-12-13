@@ -251,8 +251,7 @@ TEST_CASE("buildCombatPresentation: outcome coda -- retreat uses destination ter
     const VideoTable video = makeFullVideoTable();
     CombatPresentationInput in = baseInput();
     in.dispatch = CombatDispatch::kShortNoReturn;  // simplest wrapper, isolates the coda
-    in.defenderOutcome.kind = CombatOutcomeKind::kRetreat;
-    in.defenderOutcome.retreatHexTerrain = VideoTerrain::kWoods;
+    in.defenderOutcomes = {{kDef, 0, {CombatOutcomeKind::kRetreat, VideoTerrain::kWoods, VideoTerrain::kWoods}}};
     in.attackerOutcome.kind = CombatOutcomeKind::kSurrenderDestroy;
     in.attackerOutcome.ownHexTerrain = VideoTerrain::kGrass;
     FixedVariantRng rng(0);
@@ -272,9 +271,7 @@ TEST_CASE("buildCombatPresentation queues Retreat before a routed defender flees
     addRow(video, kDef, VideoAction::kRout, VideoTerrain::kWoods);
     auto in = baseInput();
     in.dispatch = CombatDispatch::kShortNoReturn;
-    in.defenderOutcome.ownHexTerrain = VideoTerrain::kWoods;
-    in.defenderOutcome.kind = CombatOutcomeKind::kRout;
-    in.defenderRetreatBeforeRout = true;
+    in.defenderOutcomes = {{kDef, 0, {CombatOutcomeKind::kRout, VideoTerrain::kWoods}, true}};
     FixedVariantRng rng(0);
     auto clips = [&] { return clipsOnly(buildCombatPresentation(in, video, rng)); };
     std::vector<std::string> want{
@@ -282,11 +279,35 @@ TEST_CASE("buildCombatPresentation queues Retreat before a routed defender flees
         clipName(kDef, VideoAction::kRetreat, VideoTerrain::kWoods),
         clipName(kDef, VideoAction::kRout, VideoTerrain::kWoods)};
     CHECK(clips() == want);
-    in.defenderOutcome.kind = CombatOutcomeKind::kNone;  // early deletion
+    in.defenderOutcomes.front().outcome.kind = CombatOutcomeKind::kNone;  // early deletion
     want.pop_back();
     CHECK(clips() == want);
     in.enabled = false;
     CHECK(clips().empty());
+}
+
+TEST_CASE("Each defender keeps its own clip pair before the attacker", "[stack328]") {
+    VideoTable video = makeFullVideoTable();
+    addRow(video, kDef, VideoAction::kRetreat, VideoTerrain::kGrass);
+    for (auto action : {VideoAction::kSurrender, VideoAction::kDestroyEnemyUnit}) {
+        addRow(video, kDef, action, VideoTerrain::kGrass);
+        video.rows.back().unitType = 4;
+    }
+    auto in = baseInput();
+    in.dispatch = CombatDispatch::kShortNoReturn;
+    in.defenderOutcomes = {{kDef, 4, {CombatOutcomeKind::kSurrenderDestroy}},
+                           {kDef, 0, {CombatOutcomeKind::kRout}, true}};
+    in.attackerOutcome.kind = CombatOutcomeKind::kSurrenderDestroy;
+    FixedVariantRng rng(0);
+    const std::vector<std::string> want{
+        clipName(kAtk, VideoAction::kAttackerFires, VideoTerrain::kWoods),
+        clipName(kDef, VideoAction::kSurrender, VideoTerrain::kGrass),
+        clipName(kDef, VideoAction::kDestroyEnemyUnit, VideoTerrain::kGrass),
+        clipName(kDef, VideoAction::kRetreat, VideoTerrain::kGrass),
+        clipName(kDef, VideoAction::kRout, VideoTerrain::kGrass),
+        clipName(kAtk, VideoAction::kSurrender, VideoTerrain::kGrass),
+        clipName(kAtk, VideoAction::kDestroyEnemyUnit, VideoTerrain::kGrass)};
+    CHECK(clipsOnly(buildCombatPresentation(in, video, rng)) == want);
 }
 
 TEST_CASE("buildCombatPresentation: kNone outcome queues nothing for that role") {

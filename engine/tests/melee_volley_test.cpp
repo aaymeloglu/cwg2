@@ -18,6 +18,7 @@
 #include "rules/combat.h"
 #include "rules/movement.h"
 #include "rules/orders.h"  // weaponSupplyInfo
+#include "rules/presentation.h"
 #include "rules/retreat.h"
 #include "rules/stat_roller.h"
 #include "rules/rng.h"
@@ -707,7 +708,7 @@ TEST_CASE("Two-defender exchange 2: D1 gets its own fraction in both wrappers (4
 
 TEST_CASE("Two-defender exchange 2: a defender flagged in exchange 1 neither fires nor is shot in exchange 2 (B11), "
           "and only 0048aba0's exchange-2 tail counts its +0xcc (48dd0a skips it in 0048c510)",
-          "[stage16][exchange2]") {
+          "[stage16][exchange2][stack328]") {
     const CombatFixture t;
     for (const bool rear : {false, true}) {
         CAPTURE(rear);
@@ -724,6 +725,13 @@ TEST_CASE("Two-defender exchange 2: a defender flagged in exchange 1 neither fir
         REQUIRE(rc.exchanges == 2);
         REQUIRE(rp.exchanges == 1);
         REQUIRE(d1Charged.men > 0);
+        CHECK(rc.defenderOutAfterFirst == std::array<bool, 2>{false, true});
+        REQUIRE(rp.defenderOutcomeKind == CombatOutcomeKind::kNone);
+        REQUIRE(rp.defenderBreaks.size() == 1);
+        CHECK(rp.defenderBreaks[0].unitIdx == 2);
+        CHECK(rp.defenderBreaks[0].retreatHexId == d1Plain.hexId);
+        REQUIRE_FALSE(rc.defenderBreaks.empty());
+        CHECK(rc.defenderBreaks[0].unitIdx == 2);
         // Exchange 1 is the same with or without the Charge, so exchange 2 left D1 alone.
         CHECK(d1Charged.men == d1Plain.men);
         CHECK(d1Charged.stat7 == d1Plain.stat7);
@@ -1359,6 +1367,9 @@ TEST_CASE("0048f7a0 adds each +0xac 5 slot's effective strength to the report's 
         REQUIRE(d1.outcomeCode == kOutcomeRemoved);
         const int heldMen = model.state.losses.surrendered[1] - before.losses.surrendered[1];
         REQUIRE(heldMen > 0);
+        REQUIRE(r.defenderBreaks.size() == 1);
+        CHECK(r.defenderBreaks[0].unitIdx == 2);
+        CHECK(r.defenderBreaks[0].trapped);
         CHECK(r.defenderTrappedStrength == organizationStrength(d1.stat7, d1.stat8, heldMen));
         CHECK(r.defenderTrappedStrength > 0);
     }

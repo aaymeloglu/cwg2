@@ -76,6 +76,9 @@ int mpAfterDebit(int mp, int cost);
 // Shared axial distance; unchanged arithmetic hoisted from combat.cpp.
 int hexDistance(int fromHexId, int toHexId);
 
+// 00475620: the original's playable test (row <= H-2, col <= W-2, odd column row >= 1).
+bool originalHexOnMap(const ScenarioMap& map, int col, int row);
+
 // The hex id encoding every reader shares, col*100 + row (00475510 composes,
 // 00475530 splits with idiv: truncating, so -1 splits to (0, -1)).
 inline std::pair<int, int> hexColRow(int hexId) { return {hexId / 100, hexId % 100}; }
