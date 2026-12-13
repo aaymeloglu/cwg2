@@ -242,12 +242,13 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
                                before.units[i].outcomeCode == kOutcomeRouted);
             if (fled && after.units[i].outcomeCode != kOutcomeRemoved) expected = 0;
         } else {
-            // Exchange 2 charges each unflagged defender again (48bb7e / 48d881); which were flagged is
-            // not in the result, so a two-exchange melee's defenders only keep the >= 0 check above.
-            if (meleeDefender(int(i)) && result.exchanges == 2) continue;
-            if (meleeDefender(int(i)) && expected > 0) {
-                expected -= 1;
-                ++defenderSupplyPaid;
+            if (meleeDefender(int(i))) {
+                // Artillery can swap the slots. The primary is always slot 0.
+                const size_t slot = int(i) == result.defenderIdx ? 0 : 1;
+                const bool twice = result.exchanges == 2 && !result.defenderOutAfterFirst[slot];  // 48bb7e / 48d881
+                const int paid = std::min(expected, twice ? 2 : 1);
+                expected -= paid;
+                defenderSupplyPaid += paid;
             }
             // A removed unit keeps its last hex: a trapped one its own, an early-deleted one (#224) the hex
             // 00498be0 moved it to.
@@ -276,7 +277,7 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
     if (result.supplyCaptured[1] > 0)
         CHECK((result.attackerOutcomeKind == CombatOutcomeKind::kRetreat ||
                result.attackerOutcomeKind == CombatOutcomeKind::kRout));
-    if (result.exchanges != 2) CHECK(result.defenderSupplyCost == defenderSupplyPaid);
+    CHECK(result.defenderSupplyCost == defenderSupplyPaid);
 
     // ---- A2c' stat7 / stat8 writers ----
     // [Stage 16 T2 DEC record] every stat7/stat8 change of an attack is a recorded decrement call, except

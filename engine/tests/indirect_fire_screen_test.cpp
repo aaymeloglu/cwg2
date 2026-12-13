@@ -5,6 +5,7 @@
 
 #include "battle_screen_test_util.h"
 #include "rules/battle_state.h"
+#include "rules/indirect_fire.h"
 #include "rules/presentation.h"
 #include "shell/prefs.h"
 #include "shell/screens/battle_screen.h"

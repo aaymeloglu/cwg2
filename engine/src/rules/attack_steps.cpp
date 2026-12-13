@@ -124,21 +124,43 @@ bool recordRoutFlight(AttackStepInputs& in, AttackResult& result, int unitIdx,
     return true;
 }
 
+bool recordDefenderOutcome(AttackStepInputs& in, AttackResult& result, int unitIdx,
+                           const MoraleOutcomeResult* morale) {
+    const auto kind = morale ? morale->kind : CombatOutcomeKind::kSurrenderDestroy;
+    const int hex = morale ? morale->retreatHexId : -1;
+    const bool trapped = morale && morale->retreat.destroyed;
+    if (unitIdx == result.defenderIdx) {
+        result.defenderOutcomeKind = kind;
+        result.defenderRetreatHexId = hex;
+        result.defenderTrappedDestroyed = trapped;
+    }
+    if (!morale) result.defenderDestroyed = true;
+    // A zero-men slot may be visited again in exchange 2 after it already died.
+    const bool alreadyDestroyed = !morale && std::any_of(
+        result.defenderBreaks.begin(), result.defenderBreaks.end(), [unitIdx](const DefenderBreak& b) {
+            return b.unitIdx == unitIdx && b.kind == CombatOutcomeKind::kSurrenderDestroy;
+        });
+    if (kind != CombatOutcomeKind::kNone && !alreadyDestroyed) {
+        const bool fled = morale && morale->flight && morale->flight->record.exit == RoutExit::kFled;
+        result.defenderBreaks.push_back({unitIdx, kind, hex, trapped, fled});
+    }
+    if (!morale) return false;
+    const auto& retreat = morale->retreat;
+    result.supplyCaptured[0] += morale->supplyCaptured;  // counter 0: 6026cc
+    recordDefenderRetreat(result, unitIdx, retreat);
+    if (trapped) in.menBeforeRemoval.emplace_back(unitIdx, retreat.menBeforeRemoval);
+    const bool earlyDelete = recordRoutFlight(in, result, unitIdx, morale->flight);
+    return trapped || earlyDelete;
+}
+
 CombatOutcomeKind resolveDefenderMorale(AttackStepInputs& in, AttackResult& result, int defenderIdx,
                                         int attackerIdx, int awayFromHex, bool coverRearState,
-                                        int primaryDefenderIdx, bool routCheckRuns) {
+                                        bool routCheckRuns) {
     BattleState& state = in.state;
     // Called once per defender from the ranged and short morale loop, after all forward fire and the flat
     // -1 (#50). Port bound (WATCH S15-B3, ranged half): the defender's 00498be0 resolution runs here beside
     // its check; the original runs every check first. The melee wrappers resolve their defenders in
     // melee_resolution.cpp.
-    // Presentation outcome kind (AttackResult::defenderOutcomeKind's own citation): tracked alongside the
-    // retreated/destroyed bools, for the PRIMARY defender only.
-    CombatOutcomeKind thisOutcomeKind = CombatOutcomeKind::kNone;
-    int thisRetreatHex = -1;
-    // Stage 8 (review narrowing): whether THIS defender's kSurrenderDestroy (if any) came from the trapped
-    // branch specifically (AttackResult::defenderTrappedDestroyed); the men<=0 short-circuit never sets it.
-    bool thisTrappedDestroyed = false;
     if (state.units[size_t(defenderIdx)].men > 0) {
         // 0048e740's [0x4f9ef8]; 0048dee0 (kShortNoReturn) reads the last 0048e740's flag, taken as 0 there.
         // 0048dee0 lifts the attacker (004974c0, 48e440..48e454) before its defender loop and re-places it only
@@ -148,23 +170,11 @@ CombatOutcomeKind resolveDefenderMorale(AttackStepInputs& in, AttackResult& resu
         const MoraleOutcomeResult morale =
             resolveMoraleOutcome(state, defenderIdx, attackerIdx, awayFromHex, in.tables, in.rolls, in.rng,
                                  coverRearState, routCheckRuns, /*sameSide=*/result.friendlyFire, lifted);
-        result.supplyCaptured[0] += morale.supplyCaptured;  // counter 0: 6026cc
-        recordDefenderRetreat(result, defenderIdx, morale.retreat);
-        thisOutcomeKind = morale.kind;
-        thisRetreatHex = morale.retreatHexId;
-        thisTrappedDestroyed = morale.retreat.destroyed;
-        if (morale.retreat.destroyed) in.menBeforeRemoval.emplace_back(defenderIdx, morale.retreat.menBeforeRemoval);
-        recordRoutFlight(in, result, defenderIdx, morale.flight);
-    } else {
-        result.defenderDestroyed = true;
-        thisOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
+        recordDefenderOutcome(in, result, defenderIdx, &morale);
+        return morale.kind;
     }
-    if (defenderIdx == primaryDefenderIdx) {
-        result.defenderOutcomeKind = thisOutcomeKind;
-        result.defenderRetreatHexId = thisRetreatHex;
-        result.defenderTrappedDestroyed = thisTrappedDestroyed;
-    }
-    return thisOutcomeKind;
+    recordDefenderOutcome(in, result, defenderIdx, nullptr);
+    return CombatOutcomeKind::kSurrenderDestroy;
 }
 
 }  // namespace cwg2

@@ -305,46 +305,29 @@ struct MeleeExchange {
     // [0x4f9ef8] (498efd), which only 0048e740 writes; a melee reads the last ranged attack's flag. Port bound:
     // taken as 0, as for 497c21 (rout_flight.cpp, the no-path removal).
     void resolveDefenders() {
-        const int primary = def(0);
         for (size_t i = 0; i < n; ++i) {
             if (!active(i)) continue;
             const int d = def(i);
-            CombatOutcomeKind kind = CombatOutcomeKind::kNone;
-            int retreatHex = -1;
-            bool trapped = false;
             if (!alive(d)) {
-                result.defenderDestroyed = true;
-                kind = CombatOutcomeKind::kSurrenderDestroy;
-            } else {
-                if (defenderOutcome[i] == 0) defenderOutcome[i] = static_cast<int>(retreatCheckWithAttackerOnBoard(d));
-                const DefenderSlotResolution r =
-                    resolveDefenderSlotOutcome(state, d, defenderOutcome[i], ctx.attackerHex, ctx.targetHex, t,
-                                               in.rolls, /*sameSide=*/false);
-                defenderOutcome[i] = r.slotOutcome;
-                result.supplyCaptured[0] += r.morale.supplyCaptured;  // counter 0: 6026cc
-                recordDefenderRetreat(result, d, r.morale.retreat);
-                kind = r.morale.kind;
-                retreatHex = r.morale.retreatHexId;
-                trapped = r.morale.retreat.destroyed;
-                if (trapped) in.menBeforeRemoval.emplace_back(d, r.morale.retreat.menBeforeRemoval);
-                // DEVIATION (#224): an early delete (00497760 at the slot's flee target) leaves the field now
-                // and the roster at the tail; like a trapped slot it sits out exchange 2.
-                if (recordRoutFlight(in, result, d, r.morale.flight) && exchange == 1) broke[i] = true;
-                // DEVIATION (#64): a slot trapped in exchange 1 sits out exchange 2 as a flagged slot does
-                // (no shot, no prediction, no fire taken, no supply; the split and "every defender broke"
-                // read its non-zero slot). The original leaves it unflagged and fights it at full men. In
-                // 0048c510 the exchange-2 tail list then drops it, so it gains no +0xd4 +2 (48dd58;
-                // stepCombatCounters).
-                if (trapped && exchange == 1) broke[i] = true;
+                recordDefenderOutcome(in, result, d, nullptr);
+                continue;
             }
-            if (d == primary) {
-                result.defenderOutcomeKind = kind;
-                result.defenderRetreatHexId = retreatHex;
-                result.defenderTrappedDestroyed = trapped;
-            }
+            if (defenderOutcome[i] == 0) defenderOutcome[i] = static_cast<int>(retreatCheckWithAttackerOnBoard(d));
+            const DefenderSlotResolution r =
+                resolveDefenderSlotOutcome(state, d, defenderOutcome[i], ctx.attackerHex, ctx.targetHex, t,
+                                           in.rolls, /*sameSide=*/false);
+            defenderOutcome[i] = r.slotOutcome;
+            // DEVIATION (#64, #224): trapped and early-deleted units sit out exchange 2.
+            // Like other flagged slots they also skip 0048c510's exchange-2 tail (48dd58).
+            if (recordDefenderOutcome(in, result, d, &r.morale) && exchange == 1) broke[i] = true;
         }
     }
 
+    // 0048aba0 draws defender fire per active slot, then the attacker fires once.
+    // 0048c510 reverses the volleys. Both visit zero-men slots. Leader rolls on the
+    // attacker stop at the first hit (R3), those on defenders run per shot. After
+    // the volleys, each kind-6 store draws N times (00466cf0), before settleExchange
+    // runs the retreat searches in slot order (combat.md Stage 16 R5).
     void runExchange(int which) {
         exchange = which;
         if (spec.defendersFireFirst) {  // 0048aba0 (B3 first table)
@@ -450,7 +433,9 @@ void resolveMeleeAttack(MeleeContext& ctx) {
     exchange.runExchange(1);
     result.exchanges = 1;
     ctx.tailDefenders = ctx.defenders;  // the exchange-1 tails (48b766, 48d0fe) visit every slot
-    if (exchange.settleExchange(/*allowExchange2=*/true)) {
+    const bool again = exchange.settleExchange(/*allowExchange2=*/true);
+    result.defenderOutAfterFirst = exchange.broke;
+    if (again) {
         // Exchange 2 (spec B11, task-time pin R7): the same steps with H, the unflagged defenders and the
         // x1.25 cavalry term, then the second gate without the Charge row. There is never a third.
         exchange.runExchange(2);

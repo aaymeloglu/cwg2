@@ -9,8 +9,10 @@
 #include "combat_test_util.h"
 #include "rules/battle_state.h"
 #include "rules/combat.h"
+#include "rules/combat_eligibility.h"
 #include "rules/movement.h"  // hexNeighbors -- the hexDistance/hexNeighbors consistency [INV] below
 #include "rules/orders.h"  // prepareAttackFormation -- Wave 5 Task T's own attack-cost tests drive it directly
+#include "rules/presentation.h"
 #include "rules/rng.h"
 #include "rules_test_util.h"
 

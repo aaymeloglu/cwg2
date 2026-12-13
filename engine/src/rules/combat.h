@@ -12,10 +12,8 @@
 #include "rules/battle_state.h"
 #include "rules/rout_flight.h"
 #include "rules/combat_basics.h"
-#include "rules/combat_eligibility.h"
-#include "rules/indirect_fire.h"
 #include "rules/movement.h"
-#include "rules/presentation.h"
+#include "rules/combat_types.h"
 #include "rules/rng.h"
 #include "rules/rule_tables.h"
 #include "rules/stat_roller.h"  // StatRollInputs and DecrementLog in the decrement helpers and AttackResult
@@ -954,6 +952,17 @@ struct RetreatMove {
     bool operator==(const RetreatMove&) const = default;
 };
 
+// One defender's nonzero outcome, in the order the wrappers resolve the slots.
+// Only 00498be0's trapped branch announces a surrender or desertion. Losing the
+// last man to fire shares its clips but has no trapped notice.
+struct DefenderBreak {
+    int unitIdx;
+    CombatOutcomeKind kind;
+    int retreatHexId = -1;
+    bool trapped = false;
+    bool fled = false;  // 497cdc in this resolution, independent of any other exchange
+};
+
 // Top-level: resolves ONE full attack order against every occupant of
 // `targetHexId` (combat.md's "Live per-attack call sequence", steps 1-6).
 // Order: (1) rear-attack determination; (2) for EACH defender occupying the
@@ -1038,7 +1047,7 @@ struct AttackResult {
     // build); every field below stays at its default on the rejection path.
     //
     // `dispatch`: which of the four live do_the_combat wrappers this attack
-    // maps to (presentation.h's own CombatDispatch, av.md's per-wrapper
+    // maps to (CombatDispatch, av.md's per-wrapper
     // table) -- derived from the attacker's weapon Range column (the SAME
     // named column the ladders/attackFirePowerTotal already read) plus
     // 00463840's reason (meleeReason): Range<=0 (melee) with reason 0 -> kMelee
@@ -1070,41 +1079,12 @@ struct AttackResult {
     // only the attacker's Retreat clip reads attackerRetreatHexId.
     int attackerHexIdAtStart = -1;
     int defenderHexIdAtStart = -1;
-    // The primary defender's own post-combat resolution outcome, in
-    // presentation.h's own CombatOutcomeKind domain (kNone/kRout/kRetreat/
-    // kSurrenderDestroy) -- a finer-grained sibling of defenderRetreated/
-    // defenderDestroyed above (which those two booleans intentionally don't
-    // distinguish: "retreated" covers BOTH a kRetreat outcome and a
-    // kRout-with-a-legal-hex outcome, matching 00498be0's own
-    // reading that a legal-hex rout still moves the unit). The video clip
-    // table needs the finer distinction (Rout and Retreat are DIFFERENT
-    // VIDEO.TXT actions, 3 vs 2) -- this field carries it without changing
-    // defenderRetreated/defenderDestroyed's existing (modal-text-facing)
-    // semantics. kSurrenderDestroy covers BOTH destroy paths this port has
-    // (casualties alone zeroing the defender's men, and 00498be0's
-    // own trapped/no-legal-hex branch) -- av.md's clip table queues the same
-    // Surrender+DestroyEnemyUnit pair either way, so the two paths are
-    // presentation-equivalent even though this port reaches them differently.
+    // Clips and trapped notices follow every break, including a secondary
+    // defender in exchange 1 before the primary breaks in exchange 2.
+    std::vector<DefenderBreak> defenderBreaks;
+    // The primary summary remains the input to morale, the log and the grind.
     CombatOutcomeKind defenderOutcomeKind = CombatOutcomeKind::kNone;
-    // Search destination on kRetreat or kRout, -1 if none. Both use the start hex for
-    // the defender's Retreat clip (#279, #291).
     int defenderRetreatHexId = -1;
-    // Stage 8 (owner report fix round, review narrowing): distinguishes
-    // defenderOutcomeKind==kSurrenderDestroy's TWO origins -- true only when
-    // it came from resolveMoraleOutcome's 00498be0 resolution
-    // (RetreatResolution::destroyed, the morale-broke-then-trapped branch,
-    // combat_DrlResolveRetreatOrDestroy/00498be0), false when it came from
-    // the men<=0 short-circuit just above (casualties alone zeroing the
-    // defender, no morale check ever ran). combat_DrlApplyCasualtySeverity
-    // (00462a60, read directly this pass) only decrements strength/tallies
-    // casualties -- no modal, no board removal -- so there is no RE evidence
-    // the original announces THAT case; only the trapped-retreat case is
-    // proven to show a modal (battle_screen.cpp's own citation). Kept
-    // separate from defenderOutcomeKind rather than overloading it, since
-    // the video-clip queue's own existing "presentation-equivalent either
-    // way" reading (this struct's defenderOutcomeKind citation, above)
-    // stays correct and unchanged for clips -- only the NEW notice cares
-    // about this finer distinction.
     bool defenderTrappedDestroyed = false;
     // The ATTACKER's own post-combat outcome. kSurrenderDestroy: casualties
     // zeroed its men, or the wrapper tail deleted it (+0xac 5). kRout/kRetreat:
@@ -1181,6 +1161,7 @@ struct AttackResult {
     std::array<int, 2> defenderPreFireOutcome{-1, -1};
     // Melee: each defender slot's final outcome (0x519e40 + 4i) as 00462190 reads it; -1 = no slot.
     std::array<int, 2> defenderSlotOutcome{-1, -1};
+    std::array<bool, 2> defenderOutAfterFirst{};  // melee out flags (0x519e80), by slot
     // The attacker's slot outcome (0x519e48). T2: predictBreakOutcome's value at the early call.
     int attackerSlotOutcome = 0;
     bool captured = false;          // B10 row 2 (T7)

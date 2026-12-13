@@ -13,7 +13,8 @@
 
 namespace cwg2 {
 
-struct RetreatResolution;  // rules/retreat.h
+struct RetreatResolution;
+struct MoraleOutcomeResult;  // rules/retreat.h
 
 struct AttackTestSeam;
 
@@ -115,6 +116,11 @@ bool returnShotInReach(const BattleState& state, const SpreadTable& weapons, int
 // the camera follow, #260).
 void recordDefenderRetreat(AttackResult& result, int unitIdx, const RetreatResolution& retreat);
 
+// Both wrapper families record each slot here. Null means fire took the last
+// man before the check. Returns true for a trapped or early-deleted slot.
+bool recordDefenderOutcome(AttackStepInputs& in, AttackResult& result, int unitIdx,
+                           const MoraleOutcomeResult* morale);
+
 // 00497760 at an in-attack site (pins-rout-body.md §7): its record and notices join the attack's, in order; an early
 // delete's men join menBeforeRemoval, since the port leaves that removal for the attack's tail (DEVIATION
 // #224) and 00462190 reads the record there. Returns true for an early delete. A null `flight` is a no-op.
@@ -123,11 +129,11 @@ bool recordRoutFlight(AttackStepInputs& in, AttackResult& result, int unitIdx,
 
 // resolveAttack's per-defender morale step (moraleCheckWithRoutStore -> resolveDefenderSlotOutcome) folded
 // into the result: defenderRetreated / defenderDestroyed for every defender; the outcome kind, retreat hex
-// and trapped flag for the primary one. A defender at 0 men is a destroy with no morale check. Returns this
+// and trapped flag per break. A defender at 0 men is a destroy with no morale check. Returns this
 // defender's outcome kind (kNone: it stood). `routCheckRuns` false: 0048dee0 skipped its 00463df0 pass for a
 // seeded attacker (48e387), so only retreatCheck runs (resolveMoraleOutcome).
 CombatOutcomeKind resolveDefenderMorale(AttackStepInputs& in, AttackResult& result, int defenderIdx,
                                         int attackerIdx, int awayFromHex, bool coverRearState,
-                                        int primaryDefenderIdx, bool routCheckRuns);
+                                        bool routCheckRuns);
 
 }  // namespace cwg2

@@ -14,6 +14,7 @@
 #include "render/blit.h"
 #include "rules/ai_planner.h"
 #include "rules/combat.h"
+#include "rules/combat_eligibility.h"
 #include "rules/fire_estimate.h"
 #include "rules/movement.h"  // terrainEffectSum
 #include "rules/orders.h"  // restDigInCap, weaponSupplyInfo

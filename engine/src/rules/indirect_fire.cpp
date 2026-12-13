@@ -6,12 +6,6 @@
 
 namespace cwg2 {
 
-bool originalHexOnMap(const ScenarioMap& map, int col, int row) {
-    if (col < 0 || row < 0) return false;
-    if (row > map.info.ysize - 2 || col > map.info.xsize - 2) return false;
-    return !((col & 1) != 0 && row < 1);
-}
-
 std::vector<int> indirectScatterCandidates(const BattleState& state, int attackerIdx, int targetHexId,
                                            const SpreadTable& weapons, const ScenarioMap& map) {
     std::vector<int> out;

@@ -1362,10 +1362,10 @@ CombatPresentationInput BattleScreen::buildCombatPresentationInput(AppContext& c
             return f.exit == RoutExit::kFled && f.unitIdx == unitIdx;
         });
     };
-    const auto clipKind = [&](CombatOutcomeKind kind, int unitIdx) {
-        return kind == CombatOutcomeKind::kRout && !fled(unitIdx) ? CombatOutcomeKind::kNone : kind;
+    const auto clipKind = [](CombatOutcomeKind kind, bool tookFlight) {
+        return kind == CombatOutcomeKind::kRout && !tookFlight ? CombatOutcomeKind::kNone : kind;
     };
-    input.attackerOutcome.kind = clipKind(result.attackerOutcomeKind, result.attackerIdx);
+    input.attackerOutcome.kind = clipKind(result.attackerOutcomeKind, fled(result.attackerIdx));
     // The clip takes the combat's defender hex (e70) for either role (av.md:411's coda; pins-rout-body.md
     // §4 step 2), so a routed attacker's clip reads the defender's hex terrain, not its own.
     input.attackerOutcome.ownHexTerrain = terrainAt(
@@ -1378,16 +1378,15 @@ CombatPresentationInput BattleScreen::buildCombatPresentationInput(AppContext& c
     if (result.attackerOutcomeKind == CombatOutcomeKind::kRetreat)
         input.attackerOutcome.retreatHexTerrain = terrainAt(model_.set.map, result.attackerRetreatHexId);
 
-    // 00498be0 queues Retreat on finding a hex, even if 00497760 then deletes the unit
-    // before it can queue Rout (498eb3, 498f61, 497cdc).
-    input.defenderRetreatBeforeRout =
-        result.defenderOutcomeKind == CombatOutcomeKind::kRout && result.defenderRetreatHexId >= 0;
-    input.defenderOutcome.kind = clipKind(result.defenderOutcomeKind, result.defenderIdx);
-    input.defenderOutcome.ownHexTerrain = terrainAt(model_.set.map, result.defenderHexIdAtStart);
-    // A defender's comes from 00498be0 before the move: 00403650(unit, [0x519e70], 2) at 498f58..498f61, the
-    // defender's own hex where it broke, not the hex the search found (#279).
-    if (result.defenderOutcomeKind == CombatOutcomeKind::kRetreat)
-        input.defenderOutcome.retreatHexTerrain = terrainAt(model_.set.map, result.defenderHexIdAtStart);
+    // The wrapper visits each broken defender in order. Both 00498be0's Retreat
+    // (498f61) and 00497760's Rout (497cdc) read the original defender hex e70.
+    for (const auto& b : result.defenderBreaks) {
+        if (b.unitIdx < 0 || size_t(b.unitIdx) >= units.size()) continue;
+        const auto& u = units[size_t(b.unitIdx)];
+        const bool retreatFirst = b.kind == CombatOutcomeKind::kRout && b.retreatHexId >= 0;
+        const CombatOutcome outcome{clipKind(b.kind, b.fled), input.defenderHexTerrain, input.defenderHexTerrain};
+        input.defenderOutcomes.push_back({videoSideOf(u.side), videoUnitTypeOf(u, unitTypes_), outcome, retreatFirst});
+    }
 
     // g_VideoClipsEnabled (av.md's `&Video Clips` toggle, default ON) --
     // Prefs::videoClips is the port's own live-reachable toggle surface (the
@@ -1496,14 +1495,15 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
     // 00498be0: casualties alone never take the trapped branch. Surrender
     // always uses 3. Desertion uses 2 for the viewer's unit on the other
     // side's half (498d54..498d9b), including in a standalone battle.
-    if (result.defenderTrappedDestroyed) {
+    for (const auto& b : result.defenderBreaks) {
+        if (!b.trapped) continue;
         if (hexDistance(result.attackerHexIdAtStart, result.defenderHexIdAtStart) == 1) {
             queueNotice(3, kTrappedSurrenderedText);
         } else {
             const auto& state = model_.state;
             const int viewer = campaignSideFlag();
-            const bool ownDefender = result.defenderIdx >= 0 && size_t(result.defenderIdx) < state.units.size() &&
-                                     state.units[size_t(result.defenderIdx)].side == viewer;
+            const bool ownDefender = b.unitIdx >= 0 && size_t(b.unitIdx) < state.units.size() &&
+                                     state.units[size_t(b.unitIdx)].side == viewer;
             queueNotice(ownDefender && viewer != state.currentSide ? 2 : 3, kTrappedDesertedText);
         }
     }
@@ -1512,7 +1512,7 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
     // slot's 00498be0 (BODY §7), and every wrapper runs 00498990 after its whole defender loop (48b6cb,
     // 48c2cf, 48d063, 48dc76, 48e54c, 48f4bd), where a routed attacker's (498bc6) comes last. The
     // withdrawal (29, attacker outcome 1) never shares an attack with the attacker's 00497760 (outcome 2),
-    // so it follows them all. Port bound: AttackResult keeps 00498be0's notices as flags, so across several
+    // so it follows them all. Port bound: the screen groups 00498be0's notices, so across several
     // defender slots they all come first rather than interleaved per slot.
     queueRoutNotices(result.routNotices);
     if (result.attackerOutcomeKind == CombatOutcomeKind::kRetreat) queueNotice(3, kAttackersWithdrewText);

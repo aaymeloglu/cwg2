@@ -8,7 +8,6 @@
 #include "rules/abatis_strip.h"  // kAbatisTerrFxBit
 #include "rules/combat.h"        // hexDistance, withinWeaponReach; unitClassOf, weaponIntCol via combat_basics.h
 #include "rules/fire_estimate.h"
-#include "rules/indirect_fire.h"    // originalHexOnMap -- 00437520's 00475620 board test  // unitFireEstimate/hexFireEstimate -- aiShouldCharge's own two terms
 #include "rules/los.h"            // losHexToHex -- 00437f10's fire-richness LOS filter
 #include "rules/movement.h"      // hexNeighbors
 

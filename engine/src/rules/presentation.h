@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "gamedata/videotable.h"
+#include "rules/combat_types.h"
 #include "rules/movement.h"
 
 namespace cwg2 {
@@ -23,35 +24,6 @@ namespace cwg2 {
 // (av.md's own combat-sound-timing pin, cited again on PresentationStep
 // below) -- this builder never re-emits a sound step.
 
-// Which of the four `do_the_combat` wrappers this attack dispatches through
-// (av.md's own per-wrapper table). Task 9's own job, not this one: derive
-// this from the port's existing weapon-range-class dispatch
-// (rules::withinWeaponReach's own Range<=0 / ==1 / >1 bands, combat.h) plus
-// 00463840's reason (`AttackResult::meleeReason`) -- melee range (`Range<=0`)
-// with reason 0 is `kMelee` (0048aba0); melee range with reason 1 (rear) or 2
-// (surprise) is `kRearAttack` (0048c510, "reached only via 0048aba0's internal
-// redirect, never dispatched directly", av.md; 48ac97); `Range==1` is
-// `kShortNoReturn` (0048dee0); `Range>1` is `kRangedMutual` (0048e740).
-enum class CombatDispatch {
-    kMelee,
-    kRearAttack,
-    kShortNoReturn,
-    kRangedMutual,
-};
-
-// The two wrappers 0048aba0 / 0048c510 (Stage 16): the dispatches resolveMeleeAttack owns.
-inline bool isMeleeDispatch(CombatDispatch d) {
-    return d == CombatDispatch::kMelee || d == CombatDispatch::kRearAttack;
-}
-
-// A routed defender with a found hex queues Retreat before its flight outcome (#291).
-enum class CombatOutcomeKind {
-    kNone,
-    kRout,
-    kRetreat,
-    kSurrenderDestroy,
-};
-
 // One side's post-combat outcome fact, already terrain-bucketed by the
 // caller.
 struct CombatOutcome {
@@ -64,6 +36,13 @@ struct CombatOutcome {
     // retreat-coda rows): the defender's own hex where it broke (00498be0, [0x519e70]; #279), the attacker's
     // hex 00498990 placed it on (498b38).
     VideoTerrain retreatHexTerrain = VideoTerrain::kGrass;
+};
+
+struct DefenderPresentation {
+    VideoSide side;
+    int unitType;
+    CombatOutcome outcome;
+    bool retreatBeforeRout = false;  // 498f61, independent of the flight exit (#291)
 };
 
 // Every fact buildCombatPresentation needs, already reduced to VIDEO.TXT's
@@ -114,10 +93,8 @@ struct CombatPresentationInput {
     bool attackerLeaderKilled = false;
     bool defenderLeaderKilled = false;
 
-    // The port records the attacker and the primary defender. Either can have an outcome.
     CombatOutcome attackerOutcome;
-    CombatOutcome defenderOutcome;
-    bool defenderRetreatBeforeRout = false;  // 498f61, independent of the flight exit (#291)
+    std::vector<DefenderPresentation> defenderOutcomes;  // resolution order, before the attacker
 
     // g_VideoClipsEnabled (av.md's `&Video Clips` toggle). false -> empty
     // clip list, modal only (matching video_PlayQueuedClips's own toggle
@@ -239,6 +216,10 @@ inline constexpr const char* kNoSupplyText = "What shall we do, stone them?\nWe 
 inline constexpr const char* kNightText =
     "Sir, I can scarce see my hand, let alone the enemy.\nNo army can fight by night.\n"
     "If you must move us, then so be it.\nI say let them as can, sleep.";
+
+// String 406 (cache slot 0x1b2, filled at 41c101), sprintf'd with the value at 45ca1a..45ca2d. Empty
+// title, Yes/No (00483e50(0x76, 3, 4, "", buf), 45ca3f..45ca4f).
+inline constexpr const char* kBoardExitPromptFormat = "Do you wish to exit the board for %d victory points?";
 
 // string_1.txt id 10 -- the body of WARNING modal 0x65 (00416c10 416d7a..416d9f; title
 // string 383 "WARNING", not rendered: ConfirmModal has no title field, the

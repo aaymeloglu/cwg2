@@ -9,7 +9,6 @@
 #include <utility>
 #include <vector>
 
-#include "rules/indirect_fire.h"  // originalHexOnMap (00475620)
 #include "rules/org_chart.h"           // commandingHqNearInLine
 #include "rules/los.h"            // buildLosLine (004337d0)
 #include "rules/movement.h"
