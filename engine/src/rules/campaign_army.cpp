@@ -76,6 +76,8 @@ private:
     void append(const OrgRecord& n) {
         ++counts_.orgAppend;
         const int i = int(army_.orgs.size());
+        // DEVIATION (#195): 004ad770 appends past the 3,000 records allocated at 004052ea.
+        // Grow the army to keep every org on long All_War paths.
         army_.orgs.push_back(n);
         orgById_.emplace(n.id, i);
         ref(i);
