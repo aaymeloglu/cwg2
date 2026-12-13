@@ -357,6 +357,7 @@ void BriefingScreen::start(AppContext& ctx) {
     }
     if (started_) return;
     started_ = true;
+    model_.intelligenceNoticePending = true;  // 004493b0, normal briefing
     ctx.pendingBattle = std::make_unique<BattleModel>(std::move(model_));
     if (ctx.screens) ctx.screens->requestPhase(GamePhase::Battle);
 }

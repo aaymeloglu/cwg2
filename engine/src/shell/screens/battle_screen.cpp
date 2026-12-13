@@ -609,6 +609,9 @@ void BattleScreen::openObjectivesReport(AppContext& ctx, OverlayTransition retur
     // briefing screen. It gets a COPY of the model (a read-only view) and its
     // objectives-report mode redirects done/Escape back to whichever route
     // opened it (the tent, or -- via the menu bar -- straight back to battle).
+    // 004493b0: menu 0x9ca1 arms 4fd490. Tent hotspot 0x67 sets 4fe46c
+    // and leaves a previous arm alone.
+    if (returnTo == OverlayTransition::kClose) model_.intelligenceNoticePending = true;
     auto brief = std::make_unique<BriefingScreen>(model_);
     brief->setObjectivesReportMode(
         [this, returnTo](AppContext&) { pendingOverlay_ = returnTo; });
@@ -1186,15 +1189,16 @@ void BattleScreen::beginHalfModalSequence(AppContext& ctx, const EndHalfResult& 
     modalQueue_.clear();
     modalQueuePurpose_ = ModalQueuePurpose::kHalfTransition;
 
-    // str-656 is deliberately NEVER queued here -- see ai_turn_driver.h's
-    // own "str-656" citation for the full evidence trail (an earlier fix
-    // round briefly placed it here as a once-per-battle notice; that too is
-    // overruled, not just the original per-AI-half placement).
-
     // 4c062d: arrival notices use audience 0 on the half that placed the units.
     // The retry ran before the flip (4bf72d). Its human may still need to click OK.
     if (const std::string msg = buildArrivalMessage(result.endingSideArrivals); !msg.empty())
         queueNotice(0, msg, {}, 1 - model_.state.currentSide);
+
+    // 4bfd26..4bfd5a consumes the arm even on a human opening. Audience
+    // 2 selects the computer half. Hotseat bypasses the entire call.
+    if (std::exchange(model_.intelligenceNoticePending, false) && !hotseat())
+        queueNotice(2, "Enemy troop movements detected!\nPlease wait while we gather intelligence.",
+                    {}, std::nullopt, 30);
 
     // (2) the handover modal for the NOW-current side/turn.
     const int totalTurns = battleTurnCount(ctx.paths, model_.set.info);
@@ -1271,6 +1275,7 @@ void BattleScreen::openNextModal() {
     auto box = std::make_unique<NoticeBox>(next.text);
     if (!next.title.empty()) box->setTitle(next.title);
     openTurnModal(std::move(box));
+    noticeSecondsLeft_ = next.timeoutSeconds;
     // Pass-4 item 3: the terminal modal of a kAttackResult sequence renders as
     // an aligned table. That entry is always the LAST one queued (any retreat /
     // leader-replacement modals precede it), so the queue being empty right
@@ -1308,12 +1313,14 @@ bool zeroDefenderShot(const AttackResult& r) { return r.ok && r.indirect && r.de
 
 }  // namespace
 
-void BattleScreen::queueNotice(int audience, std::string text, std::string title, std::optional<int> actingSide) {
+void BattleScreen::queueNotice(int audience, std::string text, std::string title,
+                               std::optional<int> actingSide, double timeoutSeconds) {
     // 483ec9..483fe7: hotseat shows all. Otherwise 1 always shows,
     // 2 shows on a computer half, and 0 and 3 show on a human half.
     const bool computer = aiControlled(actingSide.value_or(model_.state.currentSide));
     if (!hotseat() && audience != 1 && (audience == 2) != computer) return;
     modalQueue_.emplace_back(std::move(text), std::move(title));
+    modalQueue_.back().timeoutSeconds = timeoutSeconds;
 }
 
 void BattleScreen::queueRoutNotices(const std::vector<RoutNotice>& notices) {
@@ -1785,7 +1792,10 @@ void BattleScreen::openConfirmModal(ModalKind kind, std::unique_ptr<ConfirmModal
 
 void BattleScreen::closeModal() {
     switch (openModal_) {
-        case ModalKind::kTurn: turnModal_.reset(); break;
+        case ModalKind::kTurn:
+            noticeSecondsLeft_ = 0;
+            turnModal_.reset();
+            break;
         case ModalKind::kResupply: resupplyModal_.reset(); break;
         case ModalKind::kConfirm:
         case ModalKind::kStackChoice:
@@ -2844,6 +2854,13 @@ void BattleScreen::update(AppContext& ctx, double dtSeconds) {
     if (!camera_) return;
     unitCycle_.sync(model_, unitTypes_);  // handleEvent's citation
     settleAutoSelect(ctx);
+    // 00483e50 gives 0x78 30000 ms. 0047c010 sends Enter once the
+    // displayed box passes that deadline, even without user input.
+    if (turnModalOpen() && noticeSecondsLeft_ > 0) {
+        noticeSecondsLeft_ -= dtSeconds;
+        if (noticeSecondsLeft_ <= 0) onTurnModalDismissed(ctx);
+        return;
+    }
     // The queue has already filtered silent notices. Every visible box blocks the AI.
     if (openModal_ != ModalKind::kNone && !(openModal_ == ModalKind::kBoardExit && moveAnim_)) {
         // The board-exit modal opens with the move (the original asks after the last step's relocation)

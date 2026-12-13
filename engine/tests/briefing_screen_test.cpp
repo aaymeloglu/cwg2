@@ -448,6 +448,7 @@ TEST_CASE("start button pushes GamePhase::Battle with the model", "[briefing]") 
     CHECK(*rec.lastRequested == GamePhase::Battle);
     REQUIRE(h.ctx.pendingBattle != nullptr);
     CHECK(h.ctx.pendingBattle->set.info.fullName == "Test Battle");
+    CHECK(h.ctx.pendingBattle->intelligenceNoticePending);
 }
 
 TEST_CASE("Enter also starts; a second start is a no-op", "[briefing]") {

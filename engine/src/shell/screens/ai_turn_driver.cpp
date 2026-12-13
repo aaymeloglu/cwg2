@@ -128,9 +128,7 @@ void AiTurnDriver::planHalf() {
 
     // str-662 "Opponent Planning Strategy" -- this header's own
     // "MESSAGE-BAR AI STATUS" citation (ai_DrlSetupTurnOrders 004a6e70:18):
-    // non-blocking message-bar text, NOT a modal. str-656 is deliberately
-    // NOT queued anywhere in this function (or anywhere else in this port)
-    // -- see this header's own "str-656 (NEVER SHOWN)" section.
+    // BattleScreen handles the separate briefing notice before planning (#18).
     screen_.devSetAiStatusHint("Opponent Planning Strategy");
 
     const BattleState& state = screen_.model().state;

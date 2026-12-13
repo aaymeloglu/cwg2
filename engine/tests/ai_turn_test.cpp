@@ -1076,60 +1076,57 @@ TEST_CASE("Wave 8 Task R: the AI driver's pre-filter skips a doomed reform-then-
     CHECK(s.model().state.units[0].formation == 0);
 }
 
-// --- Wave 8 Task S: str-656 is NEVER shown by this port + the real per-half
-// message-bar indicator (ai_turn_driver.h's own "str-656 (NEVER SHOWN)" /
-// "MESSAGE-BAR AI STATUS" citations) --------------------------------------
-
-TEST_CASE("Wave 8 Task S: str-656 is NEVER shown -- not at battle start (vs-AI or hotseat), not "
-          "during any AI half, not at any later half transition [spec-review ruling on composite "
-          "evidence: battlefield.md's own battle-open capture, gameplay.md's own AI-session "
-          "capture, ai.md's own str-656 cache-slot note -- ai_turn_driver.h's own "
-          "'str-656 (NEVER SHOWN)' citation. Mutation: re-add ANY str-656 queue, at battle start "
-          "or per AI half, and this fails]") {
-    // Battle start, vs-AI (makeCombatModel() gives side 0 the AI seat):
-    // An AI opening has neither a handover nor str-656.
-    {
-        Harness h;
-        BattleScreen s(makeCombatModel());
-        s.enter(h.ctx);
-        CHECK_FALSE(s.turnModalOpen());
+TEST_CASE("The briefing arms intelligence for precisely the next half", "[notice18]") {
+    Harness h;
+    auto model = makeCombatModel();
+    bool expectNotice = true;
+    bool expectHandover = false;
+    model.intelligenceNoticePending = true;
+    SECTION("AI opening after the briefing") {}
+    SECTION("two computers") { model.state.aiControlled[1] = true; }
+    SECTION("no briefing on direct entry") {
+        model.intelligenceNoticePending = false;
+        expectNotice = false;
     }
-
-    // Hotseat shows just the handover.
-    {
-        Harness h;
-        BattleModel hotseat = makeCombatModel();
-        hotseat.state.aiControlled[0] = false;  // makeCombatModel(aiSide=0) sets this true by default
-        BattleScreen s(std::move(hotseat));
-        s.enter(h.ctx);
-        REQUIRE(s.turnModalOpen());
-        pressEnter(s, h.ctx);
-        CHECK_FALSE(s.turnModalOpen());
+    SECTION("hotseat") {
+        model.state.aiControlled = {false, false};
+        expectNotice = false;
+        expectHandover = true;
     }
-
-    // A full first AI half, then the human's own do-nothing half, then the
-    // AI's SECOND half: str-656 must never appear at either half-start
-    // either -- the OLD per-half devQueueNotice(str-656) call this
-    // supersedes would reopen it right here, every single AI half.
-    Harness h2;
-    BattleScreen s(makeCombatModel());
-    s.enter(h2.ctx);
-    Deps deps(h2.ctx.paths);
-    AiTurnDriver driver = makeDriver(s, deps);
-
-    runFullHalfSimulatingHuman(driver, s, h2.ctx);
-    REQUIRE(s.model().state.currentSide == 1);  // now the human's own turn
-
-    humanNoopHalf(s, h2.ctx);
-    REQUIRE(s.model().state.currentSide == 0);  // the AI's second half is current
-    CHECK_FALSE(s.turnModalOpen());              // humanNoopHalf's own drain already emptied it
-
-    // THE TOOTH: planHalf() itself must not queue anything for this second
-    // half either. If str-656 were reintroduced ANYWHERE in this driver's
-    // own per-half path, this tick() (which triggers planHalf()) would open
-    // it, and turnModalOpen() would flip back to true right here.
-    driver.tick(h2.ctx);
+    SECTION("human opening consumes the arm") {
+        model.state.aiControlled = {false, true};
+        expectNotice = false;
+        expectHandover = true;
+    }
+    BattleScreen s(std::move(model));
+    s.enter(h.ctx);
+    CHECK_FALSE(s.model().intelligenceNoticePending);
+    REQUIRE(s.turnModalOpen() == (expectNotice || expectHandover));
+    if (expectNotice)
+        CHECK(s.lastQueuedModalMessage() == "Enemy troop movements detected!\nPlease wait while we gather intelligence.");
+    if (s.turnModalOpen()) pressEnter(s, h.ctx);
     CHECK_FALSE(s.turnModalOpen());
+    s.devFinishEndTurn(h.ctx);
+    CHECK(s.turnModalOpen() == !s.model().state.aiControlled[1]);
+}
+
+TEST_CASE("Menu Objectives arms a single intelligence notice on the coming AI half", "[notice18]") {
+    Harness h;
+    BattleScreen s(makeCombatModel(1));
+    s.enter(h.ctx);
+    dismissEnterModal(s, h.ctx);
+    s.devOpenObjectivesReport(h.ctx);
+    REQUIRE(s.model().intelligenceNoticePending);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));
+    s.update(h.ctx, 0.0);
+    s.devFinishEndTurn(h.ctx);
+    REQUIRE(s.turnModalOpen());
+    CHECK(s.lastQueuedModalMessage().starts_with("Enemy troop movements detected!"));
+    s.update(h.ctx, 29.9);
+    CHECK(s.turnModalOpen());
+    s.update(h.ctx, 0.2);
+    CHECK_FALSE(s.turnModalOpen());
+    CHECK_FALSE(s.model().intelligenceNoticePending);
 }
 
 TEST_CASE("Wave 8 Task S: the message-bar AI status hint shows str-664 'Opponent Issuing "

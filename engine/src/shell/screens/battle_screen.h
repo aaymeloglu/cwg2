@@ -350,9 +350,7 @@ public:
     // finishEndTurn() already implements -- the Dawn/Dusk/Night ambience cue
     // (Stage 7 Task 10) lives there too, so this preserves it for free.
     void devFinishEndTurn(AppContext& ctx) { finishEndTurn(ctx); }
-    // AI-half message-bar status text (Wave 8 Task S: strings 662/663/664 --
-    // NOT str-656, which the port never shows at all, see
-    // ai_turn_driver.h's own "str-656" citation). hud_.setStatusText: a
+    // AI status text (662/663/664). hud_.setStatusText is a
     // direct bar write that also drops a latched panel hint (#144), into the
     // SAME messageText() lane the human's own mouse-hover map
     // hint and rejectHint()'s own rejection hint already share
@@ -615,7 +613,7 @@ private:
     void beginHalfModalSequence(AppContext& ctx, const EndHalfResult& result);
     // 00483e50 applies its audience test before putting a notice on screen.
     void queueNotice(int audience, std::string text, std::string title = {},
-                     std::optional<int> actingSide = std::nullopt);
+                     std::optional<int> actingSide = std::nullopt, double timeoutSeconds = 0);
     // Queues 00497760's notices, in order, with their titles (rules/presentation.h routNoticeTitle/Body).
     void queueRoutNotices(const std::vector<RoutNotice>& notices);
     // gameplay.md §6b: "<name> (<org>), <type> has arrived." per formation,
@@ -1009,12 +1007,14 @@ private:
         std::string text;
         std::string title;
         std::vector<RoutFlight> flights;
+        double timeoutSeconds = 0;
         QueuedModal(std::string t, std::string ti = {}) : text(std::move(t)), title(std::move(ti)) {}
         QueuedModal(const char* t) : text(t) {}
         explicit QueuedModal(std::vector<RoutFlight> f) : flights(std::move(f)) {}
         bool isFlights() const { return !flights.empty(); }
     };
     std::deque<QueuedModal> modalQueue_;
+    double noticeSecondsLeft_ = 0;
     // Stage 6 Task 10 Commit D: which drain tail openNextModal() runs once
     // modalQueue_ empties -- kHalfTransition (the original, default
     // behavior: auto-select + camera-center) or kAttackResult
