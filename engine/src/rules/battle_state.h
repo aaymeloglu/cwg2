@@ -234,7 +234,7 @@ struct OrgState {
 // Cumulative totals indexed by side. Live casualty/leader writers and
 // report sources are documented in re/notes/combat.md and state.md.
 struct LossTotals {
-    std::array<int, 2> killed{}, wounded{}, eliminated{}, deserted{};
+    std::array<int, 2> killed{}, wounded{}, surrendered{}, deserted{};
     // Retained in version-1 saves; the live report uses the split below.
     std::array<int, 2> leadersLost{};
     std::array<int, 2> supplyCaptured{}, weaponCostCaptured{};

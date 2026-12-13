@@ -499,7 +499,7 @@ TEST_CASE("Odd +0xac values (the 48cd74 quirk): 5 deletes the attacker at the wr
         CHECK(st.units[0].menAtRemoval > 0);
         CHECK(st.unitsAt(kAttackerHex).empty());
         CHECK(r.attackerOutcomeKind == CombatOutcomeKind::kSurrenderDestroy);
-        CHECK(st.losses.eliminated == before.eliminated);
+        CHECK(st.losses.surrendered == before.surrendered);
     }
     SECTION("37: no tail (no supply loss, no facing clear), not routed, the value kept") {
         BattleModel model = decisionPair(t, false);
@@ -1335,8 +1335,8 @@ TEST_CASE("0048f7a0 adds each +0xac 5 slot's effective strength to the report's 
         REQUIRE(r.defenderTrappedDestroyed);
         const BattleUnit& d = model.state.units[1];
         REQUIRE(d.men == 0);
-        // The men the trap removed land in losses.eliminated (retreat.cpp), independent of the totals.
-        const int heldMen = model.state.losses.eliminated[1] - before.losses.eliminated[1];
+        // The men the trap removed land in losses.surrendered (retreat.cpp), independent of the totals.
+        const int heldMen = model.state.losses.surrendered[1] - before.losses.surrendered[1];
         REQUIRE(heldMen > 0);
         CHECK(shotLosses(r) == before.units[1].men - heldMen);
         CHECK(r.defenderTrappedStrength == organizationStrength(d.stat7, d.stat8, heldMen));
@@ -1357,7 +1357,7 @@ TEST_CASE("0048f7a0 adds each +0xac 5 slot's effective strength to the report's 
         REQUIRE(model.state.units[1].outcomeCode != kOutcomeRemoved);
         const BattleUnit& d1 = model.state.units[2];
         REQUIRE(d1.outcomeCode == kOutcomeRemoved);
-        const int heldMen = model.state.losses.eliminated[1] - before.losses.eliminated[1];
+        const int heldMen = model.state.losses.surrendered[1] - before.losses.surrendered[1];
         REQUIRE(heldMen > 0);
         CHECK(r.defenderTrappedStrength == organizationStrength(d1.stat7, d1.stat8, heldMen));
         CHECK(r.defenderTrappedStrength > 0);
@@ -1446,7 +1446,7 @@ TEST_CASE("The report's Firepower row: each side's slot sum of round(00465a20 x 
         REQUIRE(r.ok);
         REQUIRE(r.defenderTrappedDestroyed);
         REQUIRE(model.state.units[1].men == 0);
-        const int heldMen = model.state.losses.eliminated[1] - before.losses.eliminated[1];
+        const int heldMen = model.state.losses.surrendered[1] - before.losses.surrendered[1];
         // The trapped unit is not refreshed after the sample, so its final record gives the sampled term.
         const int after = term(model.state, t, 1, 0.01, heldMen);
         const int beforeTerm = term(before, t, 1, 0.01, before.units[1].men);

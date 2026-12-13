@@ -1222,7 +1222,7 @@ The casualty report's Men Deserted and Men Surrendered rows read `0x7d0f90` and
 `0x7d0f98` (`004306e0`), not sets 3 and 4. Their live writers are `00498be0`'s
 trapped branch (Surrendered from an adjacent attack hex, `498d4b`; Deserted
 otherwise, `498dbd`) and `00497760`'s no-path removal (Deserted, `497c03`); the
-port keeps them in `LossTotals::eliminated` and `LossTotals::deserted` (Stage 51,
+port keeps them in `LossTotals::surrendered` and `LossTotals::deserted` (Stage 51,
 #227; state.md report table).
 
 So: set 1 = this-attack role totals (rowed), set 2 = per-side battle report

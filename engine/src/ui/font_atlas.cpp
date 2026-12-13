@@ -295,6 +295,9 @@ const FontAtlas::CarveSpec kCampaignSummaryFontSpec{
     /*cellWidth=*/16,  /*cellHeight=*/14,    /*lineAdvance=*/14,
     /*name=*/"campaign-summary (DAT_005f2904, FONT5.LBM)"};
 
+const FontAtlas::CarveSpec kReportRowFontSpec{0, 212, 300, 221, 10, 9, 9, "report row (005f4144)"};
+const FontAtlas::CarveSpec kResultRowFontSpec{0, 346, 300, 355, 10, 9, 9, "result row (005e05fc)"};
+
 const FontAtlas::CarveSpec kHospitalReportFontSpec{
     /*primaryCol=*/0,  /*primaryRow=*/0x41, /*extCol=*/0xe0, /*extRow=*/0x5d,
     /*cellWidth=*/16,  /*cellHeight=*/14,   /*lineAdvance=*/14,

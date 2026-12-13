@@ -517,7 +517,7 @@ TEST_CASE("Stage 7 Task 15: corpus -- BULL1 alternates human-noop and AI "
                 CHECK(u.supply >= 0);
             }
             CHECK(harness::ge2(s.model().state.losses.killed, before.losses.killed));
-            CHECK(harness::ge2(s.model().state.losses.eliminated, before.losses.eliminated));
+            CHECK(harness::ge2(s.model().state.losses.surrendered, before.losses.surrendered));
 
             if (s.model().state.turn != lastTurn) {
                 CHECK(s.model().state.turn > lastTurn);  // [INV] the turn counter only ever advances

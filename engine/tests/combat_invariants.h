@@ -162,16 +162,16 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
     // ---- A1c losses accumulators are monotonic non-decreasing ----
     CHECK(ge2(after.losses.killed, before.losses.killed));                  // [INV] cumulative totals only grow
     CHECK(ge2(after.losses.wounded, before.losses.wounded));                // [INV]
-    CHECK(ge2(after.losses.eliminated, before.losses.eliminated));          // [INV]
+    CHECK(ge2(after.losses.surrendered, before.losses.surrendered));          // [INV]
     CHECK(ge2(after.losses.deserted, before.losses.deserted));              // [INV]
     CHECK(ge2(after.losses.leadersKilled, before.losses.leadersKilled));    // [INV]
     CHECK(ge2(after.losses.leadersWounded, before.losses.leadersWounded));  // [INV]
 
     // ---- A1 conservation: every man removed is fully accounted for ----
-    // A removed unit's residual strength lands in losses.eliminated (Men Surrendered) or losses.deserted
+    // A removed unit's residual strength lands in losses.surrendered (Men Surrendered) or losses.deserted
     // (Men Deserted): 00498be0's trapped branch picks by adjacency (498d4b / 498dbd).
-    const long elimDelta = long(after.losses.eliminated[0] - before.losses.eliminated[0]) +
-                           (after.losses.eliminated[1] - before.losses.eliminated[1]) +
+    const long elimDelta = long(after.losses.surrendered[0] - before.losses.surrendered[0]) +
+                           (after.losses.surrendered[1] - before.losses.surrendered[1]) +
                            (after.losses.deserted[0] - before.losses.deserted[0]) +
                            (after.losses.deserted[1] - before.losses.deserted[1]);
     // [INV] men lost == casualty ROLE totals (applyCasualtySeverity decrements, which feed
@@ -430,7 +430,7 @@ inline void assertStateInvariants(const BattleState& before, const BattleState& 
     }
     CHECK(ge2(after.losses.killed, before.losses.killed));                  // [INV] cumulative totals only grow
     CHECK(ge2(after.losses.wounded, before.losses.wounded));                // [INV]
-    CHECK(ge2(after.losses.eliminated, before.losses.eliminated));          // [INV]
+    CHECK(ge2(after.losses.surrendered, before.losses.surrendered));          // [INV]
     CHECK(ge2(after.losses.deserted, before.losses.deserted));              // [INV]
     CHECK(ge2(after.losses.leadersKilled, before.losses.leadersKilled));    // [INV]
     CHECK(ge2(after.losses.leadersWounded, before.losses.leadersWounded));  // [INV]

@@ -15,38 +15,7 @@ namespace cwg2 {
 
 namespace {
 
-// --- Screen geometry, in 640x480 content pixels --------------------------
-// state.md's report structural finding: the ten rows are NOT a per-row rect
-// grid (that "layout rects/fonts per row" ask closed NEGATIVELY -- the
-// original lays the report out as one word-wrapped text panel, not
-// individually-placed label/value widgets). So this is a plain formatted
-// text block: label at the left column, the two per-side values right-aligned
-// under fixed "Conf."/"Union" column headers, matching gameplay.md §4/§11's
-// two-column captures.
-constexpr int kBlockTop = 96;   // first row baseline; leaves room for the headline above
-constexpr int kRowPitch = 22;
-// Horizontal placement re-measured (Task 15 Batch B review) against a 40px
-// game-coord grid on BOTH after-action captures -- capture 45 (casualty, sepia)
-// and capture 60 (endgame, painted defeat scene). Both agree: labels start at
-// x~172, the Conf value column right-aligns at ~405, Union at ~462. The old
-// 150/470/590 pushed labels left over the darker left art and spread the
-// columns too wide; these match the oracle's center block (which the original
-// keeps over the lighter region). Dual-corroborated, so not one-frame over-fit.
-constexpr int kLabelX = 172;
-constexpr int kConfColRight = 405;   // right edge of the Conf. value column
-constexpr int kUnionColRight = 462;  // right edge of the Union value column
-
-// The endgame headline sits over the painted upper scene, so it keeps the
-// cream/gold ink with a drop shadow (see render()). The BODY rows, column
-// headers, turn line and `done` label instead use the wood style's dark-brown
-// ink -- capture 45's after-action report draws all of them in a readable dark
-// brown (oracle-sampled ~(63,30,10)) over the light sepia/painted backdrops,
-// where the old cream/gold (224) washed out. wood_.textColor(true) resolves the
-// wood widgets' own dark-brown label ink (target (39,23,0)), within tolerance
-// of the sampled report ink and DRY with the rest of the chrome.
-constexpr uint8_t kHeadlineInk = 224;
-
-// The full-screen report backdrops (HOSPITAL.LBM, the win/defeat/draw scenes)
+// The full-screen report backdrops (GAMEOVER.LBM, the win/defeat/draw scenes)
 // carry an index-0 (colorkey) band along the bottom where the original
 // composites its own wood window frame + `done` chrome (gameplay.md captures
 // 45/59). Task 15 draws that real chrome: a wood panel spanning the bottom,
@@ -63,12 +32,6 @@ constexpr int kChromeBandTop = 433;  // a few px above kDoneRect.y so the button
 // (0x24e,0x1b7)-(0x271,0x1c9) (menu.md's Command Tent section / battlefield.md
 // Task 10.5). Reused as this report's bottom-right `done` button.
 constexpr Rect kDoneRect{590, 439, 35, 18};
-
-void drawRightAligned(IndexedFramebuffer& fb, const FontAtlas& font, int right, int y,
-                      const std::string& s, uint8_t ink) {
-    const int w = font.textWidth(s);
-    font.drawText(fb, right - w, y, s, ink);
-}
 
 }  // namespace
 
@@ -162,9 +125,9 @@ void ReportScreen::buildRows() {
     // Their live writers (state.md report table; pins-s51-reports.md §1): 00498be0's trapped branch adds the
     // unit's men to Surrendered when the attack came from an adjacent hex (498d4b) and to Deserted otherwise
     // (498dbd); 00497760's no-path removal adds to Deserted (497c03; its Surrendered add 497be8 is dead).
-    // The port keeps them in LossTotals::deserted and LossTotals::eliminated.
+    // The port keeps them in LossTotals::deserted and LossTotals::surrendered.
     rows_.push_back({"Men Deserted", l.deserted[0], l.deserted[1]});
-    rows_.push_back({"Men Surrendered", l.eliminated[0], l.eliminated[1]});
+    rows_.push_back({"Men Surrendered", l.surrendered[0], l.surrendered[1]});
     // Supply Captured (0x7d0fa0) and Weapon Cost Captured (0x7d0fa8; pins-armory-logic §1.1). Both are
     // written in battle by 00494750: the supply arm (4947a8, Stage 43 #210; pins-supply.md §3.1) and the
     // weapon arm (captureWeaponCost). In the endgame report the weapon row is the settled pair
@@ -205,7 +168,7 @@ void ReportScreen::loadBackdrop(AppContext& ctx, const std::string& name) {
         artLoaded_ = true;
         ctx.palette.setMaster(backdrop_.palette);
         ctx.style.resolve(ctx.palette.master());
-        wood_.resolve(ctx.palette.master());  // bottom-band chrome + body/`done` ink
+        wood_.resolve(ctx.palette.master());  // bottom-band chrome and `done` ink
     } catch (const std::exception& e) {
         if (ctx.screens) ctx.screens->showNotice(ctx, e.what());
     }
@@ -217,6 +180,17 @@ void ReportScreen::enter(AppContext& ctx) {
 
     ctx.style.resolve(ctx.palette.master());
     loadBackdrop(ctx, backdropArtName(inputs_.mode, inputs_.grade, inputs_.side));
+
+    heading_.reset();
+    body_.reset();
+    try {
+        const bool mid = inputs_.mode == ReportMode::kMidBattle;
+        const auto sheet = loadLbm(ctx.paths.picsDir() / (mid ? "FONTS.LBM" : "FONT5.LBM"));
+        heading_ = FontAtlas::carve(sheet, mid ? kHospitalReportFontSpec : kCampaignSummaryFontSpec);
+        body_ = FontAtlas::carve(sheet, mid ? kReportRowFontSpec : kResultRowFontSpec);
+    } catch (const std::exception& e) {
+        if (ctx.screens) ctx.screens->showNotice(ctx, e.what());
+    }
 
     // The result screen starts its own music (0042d020 WM_CREATE; 0043cce0 skips 0x3d7); the casualty
     // report's is 0043cce0's id 6.
@@ -271,45 +245,26 @@ void ReportScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
                                  IndexedFramebuffer::kHeight - kChromeBandTop});
     }
 
-    if (!ctx.menuFont) return;
-    const FontAtlas& f = *ctx.menuFont;
-
-    // Ink for the body, headers, footer and `done`: the wood widgets' dark-brown label ink, legible on
-    // the light backdrops where the old cream/gold washed out (see kHeadlineInk's citation).
-    // The `done` button: a raised gold wood button (capture 45's bottom-right
-    // chrome) with the dark-brown label, seated in the wood band above. Only
-    // the code-exact kDoneRect drives hit-testing; the face is cosmetic.
-    const uint8_t ink = artLoaded_ ? wood_.textColor(true) : kHeadlineInk;
-    if (artLoaded_) wood_.drawButtonFace(fb, kDoneRect, /*pressed=*/false, /*focused=*/false,
-                                         /*enabled=*/true);
-    parchment::drawCentered(fb, f, kDoneRect.x + kDoneRect.w / 2, kDoneRect.y + 2, "done", ink);
-
-    // Endgame headline, centered near the top (gameplay.md §11) with a 1px
-    // drop shadow so the pinned grading sentence stays legible over the painted
-    // backdrop (the "2" art carries no baked headline of its own).
-    if (!headline_.empty()) {
-        const uint8_t shadow = nearestIndex(ctx.palette.master(), Color{0, 0, 0});
-        parchment::drawCentered(fb, f, 321, 41, headline_, shadow);
-        parchment::drawCentered(fb, f, 320, 40, headline_, kHeadlineInk);
+    if (artLoaded_ && ctx.menuFont) {
+        wood_.drawButtonFace(fb, kDoneRect, false, false, true);
+        parchment::drawCentered(fb, *ctx.menuFont, kDoneRect.x + kDoneRect.w / 2, kDoneRect.y + 2,
+                                "done", wood_.textColor(true));
     }
 
-    // Column headers "Conf." / "Union" (gameplay.md §4/§11 verbatim).
-    const int headerY = kBlockTop - kRowPitch;
-    drawRightAligned(fb, f, kConfColRight, headerY, "Conf.", ink);
-    drawRightAligned(fb, f, kUnionColRight, headerY, "Union", ink);
-
-    int y = kBlockTop;
-    for (const ReportRow& r : rows_) {
-        f.drawText(fb, kLabelX, y, r.label, ink);
-        drawRightAligned(fb, f, kConfColRight, y, std::to_string(r.conf), ink);
-        drawRightAligned(fb, f, kUnionColRight, y, std::to_string(r.uni), ink);
-        y += kRowPitch;
+    // 004306e0 selects the two faces by phase. 00430d00 draws both numbers from their left edges.
+    if (!heading_ || !body_) return;
+    heading_->drawTextPreserve(fb, 175, 70, headline_);
+    heading_->drawTextPreserve(fb, 367, 100, "Conf.");
+    heading_->drawTextPreserve(fb, 421, 100, "Union");
+    int y = 130;
+    for (const ReportRow& row : rows_) {
+        body_->drawTextPreserve(fb, 175, y, row.label);
+        body_->drawTextPreserve(fb, 385, y, std::to_string(row.conf));
+        body_->drawTextPreserve(fb, 435, y, std::to_string(row.uni));
+        y += 20;
     }
-
-    // The casualty report's footer: Turn X of Y, then Ending Time (both "" on the endgame report).
-    f.drawText(fb, kLabelX, y + kRowPitch / 2, turnLine_, ink);
-    // 004306e0 draws Turn at y 0x15e and Ending Time at 0x17c: 30 px, a row pitch (0x14) and a half.
-    f.drawText(fb, kLabelX, y + kRowPitch / 2 + kRowPitch * 3 / 2, endingTimeLine_, ink);
+    heading_->drawTextPreserve(fb, 175, 350, turnLine_);
+    heading_->drawTextPreserve(fb, 175, 380, endingTimeLine_);
 }
 
 }  // namespace cwg2

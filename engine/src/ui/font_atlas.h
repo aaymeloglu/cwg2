@@ -205,4 +205,8 @@ extern const FontAtlas::CarveSpec kCampaignSummaryFontSpec;  // DAT_005f2904, h1
 // 0x41 of FONTS.LBM.
 extern const FontAtlas::CarveSpec kHospitalReportFontSpec;  // DAT_005f4128, h14
 
+// 004306e0 body faces from render_LoadFonts (0049fa20). Reinforcements also use 005f4144.
+extern const FontAtlas::CarveSpec kReportRowFontSpec;  // DAT_005f4144, FONTS
+extern const FontAtlas::CarveSpec kResultRowFontSpec;  // DAT_005e05fc, FONT5
+
 }  // namespace cwg2

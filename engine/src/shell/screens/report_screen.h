@@ -159,6 +159,7 @@ private:
 
     bool artLoaded_ = false;
     IndexedImage backdrop_;
+    std::optional<FontAtlas> heading_, body_;
 
     // The bottom `done`-band chrome + `done` button are drawn through the shared
     // wood-widget style (the same idiom the turn/resupply modals and menu bar

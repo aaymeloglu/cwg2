@@ -693,7 +693,7 @@ std::string writeSaveText(const SaveGame& save) {
         << "ldrs_killed=" << loss.leadersKilled[0] << "," << loss.leadersKilled[1] << "\n"     // [format doc sav.md:23]
         << "ldrs_wounded=" << loss.leadersWounded[0] << "," << loss.leadersWounded[1] << "\n"  // [format doc sav.md:23]
         << "men_deserted=" << loss.deserted[0] << "," << loss.deserted[1] << "\n"              // [format doc sav.md:23]
-        << "men_surrendered=" << loss.eliminated[0] << "," << loss.eliminated[1] << "\n"       // [format doc sav.md:23]
+        << "men_surrendered=" << loss.surrendered[0] << "," << loss.surrendered[1] << "\n"       // [format doc sav.md:23]
         << "supply_captured=" << loss.supplyCaptured[0] << "," << loss.supplyCaptured[1] << "\n"        // [format doc sav.md:23]
         << "weapons_captured=" << loss.weaponCostCaptured[0] << "," << loss.weaponCostCaptured[1] << "\n"  // [format doc sav.md:23]
         << "leaderslost=" << loss.leadersLost[0] << "," << loss.leadersLost[1] << "\n";
@@ -815,7 +815,7 @@ std::optional<SaveGame> parseSaveText(const std::string& text, std::string* err)
         readPairInto(sessionSec, "ldrs_killed", loss.leadersKilled);
         readPairInto(sessionSec, "ldrs_wounded", loss.leadersWounded);
         readPairInto(sessionSec, "men_deserted", loss.deserted);
-        readPairInto(sessionSec, "men_surrendered", loss.eliminated);
+        readPairInto(sessionSec, "men_surrendered", loss.surrendered);
         readPairInto(sessionSec, "supply_captured", loss.supplyCaptured);
         readPairInto(sessionSec, "weapons_captured", loss.weaponCostCaptured);
         readPairInto(sessionSec, "leaderslost", loss.leadersLost);

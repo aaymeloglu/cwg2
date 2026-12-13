@@ -228,7 +228,7 @@ TEST_CASE("0048a490 own-hex loop: the search returns the unit's own hex and 0049
         CHECK(b.state.units[size_t(u)].men == 0);
         CHECK(b.state.units[size_t(u)].outcomeCode == 5);  // 498e1f
         CHECK(b.state.unitsAt(2020).empty());
-        CHECK(b.state.losses.eliminated[1] == 100);
+        CHECK(b.state.losses.surrendered[1] == 100);
     }
     SECTION("E3b: without F1 the same board exits through F2 and F3 at 2322") {
         SearchBoard b;
@@ -508,7 +508,7 @@ TEST_CASE("Trapped defender: removed with outcome code 5; a rout still collapses
         CHECK(b.state.units[size_t(u)].outcomeCode == 5);  // 498e1f overwrites the 2
         CHECK(b.state.units[size_t(u)].men == 0);
         CHECK(b.state.unitsAt(202).empty());
-        CHECK(b.state.losses.eliminated[0] == 100);
+        CHECK(b.state.losses.surrendered[0] == 100);
         // A wrapper's trapped unit is deleted only at the wrapper tail (0046c670), which
         // resolveAttack models by clearing this list at its end.
         CHECK(b.state.removalsPendingThisAttack == std::vector<int>{u});
@@ -1306,12 +1306,12 @@ TEST_CASE("A retreat onto an enemy-owned empty hex takes its ownership and award
 
 TEST_CASE("00498be0 trapped branch: the men go to Men Surrendered from an adjacent attack hex, else to Men "
           "Deserted (004748a0 at 498d0a; 498d4b / 498dbd; #227)", "[stage51][retreat-search]") {
-    SECTION("adjacent attack hex: Men Surrendered (losses.eliminated)") {
+    SECTION("adjacent attack hex: Men Surrendered (losses.surrendered)") {
         SearchBoard b;
         const int d = b.enclosedAt2020();
         const DefenderSlotResolution r = resolveDefenderSlotOutcome(b.state, d, 1, 2019, 2020, b.tables(), kBeginnerNoLog);
         REQUIRE(r.slotOutcome == 5);
-        CHECK(b.state.losses.eliminated == std::array<int, 2>{0, 100});
+        CHECK(b.state.losses.surrendered == std::array<int, 2>{0, 100});
         CHECK(b.state.losses.deserted == std::array<int, 2>{});
     }
     SECTION("attack hex two hexes off (ranged fire): Men Deserted (losses.deserted)") {
@@ -1320,6 +1320,6 @@ TEST_CASE("00498be0 trapped branch: the men go to Men Surrendered from an adjace
         const DefenderSlotResolution r = resolveDefenderSlotOutcome(b.state, d, 1, 2018, 2020, b.tables(), kBeginnerNoLog);
         REQUIRE(r.slotOutcome == 5);
         CHECK(b.state.losses.deserted == std::array<int, 2>{0, 100});
-        CHECK(b.state.losses.eliminated == std::array<int, 2>{});
+        CHECK(b.state.losses.surrendered == std::array<int, 2>{});
     }
 }

@@ -345,7 +345,7 @@ TEST_CASE("resolveAttack: a fresh defender attacked by a strong attacker STANDS,
     CHECK_FALSE(r.defenderDestroyed);          // stood fast -- not routed to destruction
     CHECK_FALSE(r.defenderRetreated);          // and did not flee either
     CHECK(st.units[1].men > 0);                // still on the board
-    CHECK(st.losses.eliminated == std::array<int, 2>{0, 0});
+    CHECK(st.losses.surrendered == std::array<int, 2>{0, 0});
 }
 
 TEST_CASE("findRetreatHex: an adjacent attacker E of an even-column defender sends it straight back SW "
