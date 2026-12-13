@@ -1972,16 +1972,10 @@ void BattleScreen::onResupplyModalDismissed(AppContext& ctx) {
     if (confirmed && (pending == PendingResupply::kRest || pending == PendingResupply::kDigIn)) {
         applyResupplyOrder(ctx, pending, tier);
     } else if (confirmed && pending == PendingResupply::kBulk) {
-        // Stage 8 W3 fix round (quality review CRITICAL catch): this used to
-        // call endTurnBulkResupply directly, bypassing devApplyBulkResupply's
-        // own idle-unit auto-rest sweep (sweepIdleUnitsForAutoRest) -- only
-        // the AI path (which DOES go through devApplyBulkResupply,
-        // ai_turn_driver.cpp's own citation) got the sweep; a HUMAN end-turn
-        // never did. Routing through the same dev seam both collapses the
-        // duplicated endTurnBulkResupply call pair into one and closes that
-        // hole -- human and AI end-turns now share identical bulk-resupply +
-        // idle-rest-sweep behavior.
-        devApplyBulkResupply(ctx, tier);
+        // The player's confirmed bulk order precedes the idle sweep. The
+        // AI has no bulk order and uses only the sweep (004c00b0, #221).
+        endTurnBulkResupply(model_.state, model_.state.currentSide, model_.set.map, weapons_, tier);
+        restIdleUnits(tier);
         finishEndTurn(ctx);
     }
     // Escape-cancelled: no order applied (rest, dig in) / no turn advance (bulk). The original's ladder

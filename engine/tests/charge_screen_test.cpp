@@ -763,7 +763,7 @@ TEST_CASE("finishEndTurn clears the armed flag") {
 
     s.handleEvent(h.ctx, UiEvent::ctrl('T'));  // End Turn accelerator -- opens the bulk-resupply modal
     // Drain the bulk-resupply modal with a straight tier-kNo confirm so the
-    // half actually advances (devApplyBulkResupply's own idle-sweep runs, an
+    // half actually advances (restIdleUnits runs, an
     // ordinary end-turn side effect unrelated to Charge).
     if (s.resupplyModalOpen()) BattleScreenTestApi::devConfirmResupply(s, h.ctx, SupplyTier::kNo);
     CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));

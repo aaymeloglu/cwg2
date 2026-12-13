@@ -1056,6 +1056,41 @@ TEST_CASE("endTurnBulkResupply skips (not aborts) a unit the remaining pool can'
     CHECK(st.supplyPool[0] == 1);  // untouched -- nothing affordable was applied
 }
 
+TEST_CASE("AI idle supply uses a strict quarter-pool cutoff on the acting side", "[supply221]") {
+    const auto types = makeUnitTypes();
+    const auto weapons = makeWeapons();
+    const auto map = makeUniformMap(9, 9);
+    BattleState st = buildBattleState(makeSet({makeUnit(1000, 1, 101, 9001, 501, 0),
+                                               makeUnit(1001, 1, 505, 9001, 501, 8),
+                                               makeUnit(1002, 0, 707, 9001, 501, 0)}, types, weapons));
+    st.currentSide = 1;
+    st.supplyPool[0] = 100000;
+    const auto pick = [&](int pool) {
+        st.supplyPool[1] = pool;
+        return aiEndTurnSupplyTier(st, types, weapons, map);
+    };
+    const auto empty = resupplyLadder(st, st.units[0], map, weaponSupplyInfo(st.units[0], weapons));
+    const auto full = resupplyLadder(st, st.units[1], map, weaponSupplyInfo(st.units[1], weapons));
+    const int over = empty[1].cost + full[0].cost;
+    REQUIRE(over > empty[1].cost);
+    CHECK(pick(4 * (over + 1)) == SupplyTier::kOver);
+    CHECK(pick(4 * over + 3) == SupplyTier::kFull);
+    CHECK(pick(4 * empty[1].cost) == SupplyTier::kHalf);
+    CHECK(pick(4 * empty[2].cost) == SupplyTier::kQrtr);
+    CHECK(pick(4 * empty[3].cost) == SupplyTier::kNo);
+    CHECK(pick(-1) == SupplyTier::kNo);
+
+    auto& unit = st.units[0];
+    unit.mp--;
+    CHECK(pick(4) == SupplyTier::kFull);
+    unit.mp++;
+    unit.arrivalTurn = 2;
+    CHECK(pick(4) == SupplyTier::kFull);
+    unit.arrivalTurn = 0;
+    unit.outcomeCode = kOutcomeRouted;
+    CHECK(pick(4) == SupplyTier::kFull);
+}
+
 TEST_CASE("aggregateResupplyLadder sums each eligible unit's own per-tier cost, "
          "excludes moved units and the other side") {
     const SpreadTable unitTypes = makeUnitTypes();

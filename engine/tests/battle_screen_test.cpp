@@ -3923,7 +3923,7 @@ TEST_CASE("Stage 9 Task 11 [RE]: BattleScreenInput's own difficulty/day-phase se
 }
 
 TEST_CASE("Stage 9 Task 11 [RE]: BattleScreen's own four independent call sites "
-          "(devIssueRest/devApplyBulkResupply/finishEndTurn/the rest-modal confirm handler) "
+          "(devIssueRest/restIdleUnits/finishEndTurn/the rest-modal confirm handler) "
           "read the SAME real Prefs::difficulty and turn-schedule day-phase boost through "
           "statRollInputsForRules, not a literal-0 default") {
     Harness h;
@@ -4205,7 +4205,7 @@ TEST_CASE("Task 8.5: end-turn's bulk-resupply modal actually debits the pool and
 TEST_CASE("Stage 8 W3 fix round (quality review CRITICAL catch): the HUMAN end-turn path -- "
          "pressing 'T', confirming the bulk-resupply modal -- ALSO runs the idle-unit "
          "auto-rest sweep, not just the AI path. This drives the real handleEvent()/modal "
-         "flow, NOT devApplyBulkResupply directly, so it would have caught the pre-fix bug "
+         "flow, NOT restIdleUnits directly, so it would have caught the pre-fix bug "
          "where battle_screen.cpp's own confirm handler called endTurnBulkResupply "
          "straight, bypassing the sweep entirely for a human player") {
     Harness h;

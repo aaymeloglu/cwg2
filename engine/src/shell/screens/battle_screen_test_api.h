@@ -97,7 +97,7 @@ struct BattleScreenTestApi {
         return s.input_.rowPlayCountForTest(rowIndex);
     }
     // Stage 9 Task 11 / Stage 16 T2b: the StatRollInputs every shell roll passes
-    // (devIssueRest, devApplyBulkResupply, finishEndTurn, the rest-modal confirm
+    // (devIssueRest, restIdleUnits, finishEndTurn, the rest-modal confirm
     // handler, issueDigIn, the formation toggle) -- BattleScreenInput's one builder.
     static StatRollInputs devStatRollInputsForRules(const BattleScreen& s) {
         return s.input_.statRollInputsForRules();

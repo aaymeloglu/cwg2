@@ -362,6 +362,10 @@ std::array<SupplyTierOption, 5> aggregateResupplyLadder(const BattleState& state
 
 // ---- Half-boundary sweeps (Stage 8 W3, orders.md §5d) ----
 
+// 004c00b0: the first idle-unit tier costing strictly less than a quarter of the pool.
+SupplyTier aiEndTurnSupplyTier(const BattleState& state, const SpreadTable& unitTypes,
+                               const SpreadTable& weapons, const ScenarioMap& map);
+
 // `ui_SweepIdleUnitsForAutoRest` (`004c00b0`): the idle-unit auto-rest sweep,
 // called by `state_AdvanceTurnCampaign` BEFORE the phase flip, for the
 // ENDING side. NOT a separate bulk formula -- the game auto-issues each
@@ -385,7 +389,7 @@ std::array<SupplyTierOption, 5> aggregateResupplyLadder(const BattleState& state
 // silently dropped (it would never evaluate false anyway).
 // `tier` is the ladder amount to apply (orders.md §5d: `DAT_005154d4`, the
 // player's own choice in the end-turn bulk-resupply modal for a human side;
-// the caller's own citation covers the AI-autoplay default). `rolls` threads
+// aiEndTurnSupplyTier chooses for the computer). `rolls` threads
 // straight to the reused `applyRest`/`applyRestDigInStatBuff` stat-buff chain.
 struct IdleAutoRestResult {
     int unitsRested = 0;
