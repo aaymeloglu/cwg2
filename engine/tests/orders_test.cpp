@@ -23,6 +23,7 @@
 #include "rules/orders.h"
 #include "rules/rng.h"
 #include "rules/stat_roller.h"
+#include "rules/turn.h"
 #include "rules_test_util.h"
 
 using namespace cwg2;
@@ -905,6 +906,41 @@ TEST_CASE("#272 [RE 0044cda0 -> 004bb9d0, 0044cbf0 -> 004bb690]: the appliers re
 }
 
 // ---- #281: the Dig In / Rest ladder is asked below Full Supply + 2; tier No consumes nothing ----
+
+TEST_CASE("Rest and Dig In credit the schedule period only on success", "[history42]") {
+    struct Period {
+        int bonus, rest, digIn;
+    };
+    for (const auto period : {Period{0, 4, 1}, Period{2, 4, 2}, Period{4, 8, 2}}) {
+        for (bool digIn : {false, true}) {
+            CAPTURE(period.bonus, digIn);
+            DigInRestFixture f;
+            const StatRollInputs rolls{0, period.bonus, nullptr};
+            const auto issue = [&] {
+                return digIn ? applyDigIn(f.st, 0, f.unitTypes, f.map, f.tileInfo, f.terrFx, f.transFx,
+                                          f.weapons, SupplyTier::kNo, rolls, nullptr)
+                             : applyRest(f.st, 0, f.unitTypes, f.map, f.tileInfo, f.terrFx, f.transFx,
+                                         f.weapons, SupplyTier::kNo, rolls, nullptr);
+            };
+            REQUIRE(issue().ok);
+            CHECK(f.st.units[0].historyStat == (digIn ? period.digIn : period.rest));
+            const auto after = f.st.units[0];
+            REQUIRE_FALSE(issue().ok);
+            CHECK(f.st.units[0] == after);
+        }
+    }
+}
+
+TEST_CASE("Idle Rest and handover reproduce the eight-point history gain of HARDEE1 unit 1000", "[history42]") {
+    DigInRestFixture f;
+    f.st.units[0].supply = 8;
+    REQUIRE(sweepIdleUnitsForAutoRest(f.st, 0, f.unitTypes, f.weapons, f.map, f.tileInfo, f.terrFx, f.transFx,
+                                      SupplyTier::kOver, kBeginnerNoLog).unitsRested == 1);
+    CHECK(f.st.units[0].historyStat == 12);
+    TurnController::closeHalf(f.st, {f.unitTypes, f.weapons, f.map, f.tileInfo, f.terrFx, f.transFx}, true);
+    CHECK(f.st.units[0].historyStat == 8);
+    CHECK(f.st.units[0].supply == 10);
+}
 
 TEST_CASE("Over Supply credits the request even when the grant falls to Full", "[history42]") {
     DigInRestFixture f;

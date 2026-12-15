@@ -1208,8 +1208,9 @@ sends go to `5f28f4`, `5f28fc` and `5f4d7c`, not to the panel handles `5e05f0` /
 | Command tails | `004175e0` after Rest `44ccaf`, Dig In `44ce48`, org capture `44d097`, Attack `44d4c3`, leader assign `44d6d8`, formation `45dee7`, deletion `46cdef`, dig-in effects `4bc660`/`4bc791`, Undo `4d1d95`, map click `4175c8` (xref) | the commanded unit, just after the command's own store |
 
 A command-tail store differs from the command's own store only when something changes the refresh
-inputs after that store. The candidate is the `00467c80` history credit (Rest kind `0xf`, Dig In
-`0xe`, Move `0x10`). It is #42, unported, so these stores have no effect in the port today.
+inputs after that store. The `00467c80` [history credit](history.md) changes those inputs for
+Rest (kind `0xf`) and Dig In (`0xe`). The port refreshes again on the corresponding selections.
+Move (`0x10`) is still open under #42.
 
 ### #103. Executable evidence
 

@@ -233,8 +233,7 @@ SupplyTier unitResupplyDefault(const std::array<SupplyTierOption, 5>& ladder, in
 // Ordinary success gives the shared rest/dig-in stat buff
 // (applyRestDigInStatBuff, discriminant dig-in=1: the fixed f(N, p) recovery
 // on stat7/stat8 from the O-digin/H-digin TERRFX columns, then a stat9
-// fire-estimate recompute -- Stage 6 Task 15, orders.md §9's own
-// now-RESOLVED "Per-unit dig-in/rest stat effects" dead-end), `dugIn` set,
+// morale refresh), a history credit of 1 by day or 2 otherwise, `dugIn` set,
 // `mp` zeroed (gameplay.md §4: "ENDS the unit's movement"), and a resupply
 // at `tier` (004bc690 hands its tier to ui_ConsumeSupplyPool 004bdc60, which
 // does nothing for 0x414 = kNo). The tier comes from the command: the Dig In
@@ -270,7 +269,7 @@ OrderResult checkRest(const BattleState& state, int unitIdx, const SpreadTable& 
 // orders.md §3c): gated by checkRest (below); same MP-zeroing effect, same SHARED
 // stat buff (applyRestDigInStatBuff, discriminant rest=0: the fixed f(N, p)
 // recovery on stat7/stat8 from the O-Rest/H-Rest TERRFX columns, then a stat9
-// fire-estimate recompute -- Stage 6 Task 15), same undo-CLEARING contract --
+// morale refresh), a history credit of 8 at night or 4 otherwise, same undo-CLEARING contract --
 // but `chosenTier` comes from the command: the ladder pick (gameplay.md's
 // `36-resupply-modal.png`) when resupplyLadderAsked, else kNo; the AI and the
 // idle-unit sweep pass their own. A computer order that cannot pay for
