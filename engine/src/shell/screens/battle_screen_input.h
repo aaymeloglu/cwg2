@@ -165,23 +165,16 @@ public:
     // model.state.currentSide framing) -- returns a synthetic rejection in
     // that case. A click on an occupied-by-the-ENEMY hex is left inert here
     // (handleMapLeftClick's own attack-gesture branch handles it instead --
-    // Task 10) rather than attempted as a move. Otherwise calls
-    // rules::computeMovePath (for the animation) + rules::executeMove (the
-    // actual order, NO preview/confirm -- gameplay.md §1's "commits
-    // immediately"); on success recomputes moveRange_, the undo button's
-    // enabled state, and starts moveAnim_ (BattleScreen's own animation
-    // state, referenced here -- see the MoveAnimation citation above); on
-    // rejection sets the message-strip hint from OrderResult::reason
-    // (silent -- no "No, sir" voice asset: this port has no one-shot SFX
-    // player anywhere yet, movement.cpp's own executeMove citation covers
-    // the research). `silentRejection` (P-2, 004161e0:416903-416958): a
-    // deployed indirect battery's empty-hex click validates the move with the
-    // feedback flag cleared -- a failed move shows no hint and plays no No_sir.
+    // Task 10). For a human order with a path, 004651c0 can refuse the
+    // requested move and offer a withdrawal (0x74). A deployed indirect
+    // battery validates silently and falls through to its attack on failure.
     // #76: a completed move that passes boardExitOffer (rules/board_exit.h) on a human seat stashes
     // pendingBoardExit() for BattleScreen's modal 0x76. The last step stops the voice before
     // the modal (45c9ed). An AI seat never asks (00477660 answers 7).
     // A hotseat game (no AI) asks on both sides' moves (§6.2).
     OrderResult issueMoveOrder(int toHexId, bool silentRejection = false);
+    bool withdrawalPending() const { return pendingWithdrawal_.has_value(); }
+    void resolveWithdrawal(bool yes);
     struct PendingBoardExit {
         int unitIdx;
         int value;  // the live list8[side] the prompt shows
@@ -729,10 +722,12 @@ private:
     // issueAttackOrder's indirect route; the caller has validated `unitIdx`
     // (selected, in range, the acting side's).
     AttackResult issueIndirectFireOrder(int unitIdx, int toHexId);
+    OrderResult applyMovePath(int unitIdx, std::vector<int> path);
     // Shared successful-move presentation, in ordinary move ordering.
     void finishMove(int unitIdx, const std::vector<int>& path, int originHex, int outcomeCodeBefore);
 
     std::optional<PendingStackChoiceAttack> pendingStackChoiceAttack_;
+    std::optional<int> pendingWithdrawal_;
     std::optional<PendingBoardExit> pendingBoardExit_;
     std::optional<int> pendingAutoSkip_;
     std::optional<PendingIndirectFire> pendingIndirectFire_;

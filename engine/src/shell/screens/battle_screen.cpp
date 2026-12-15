@@ -1845,6 +1845,7 @@ void BattleScreen::closeModal() {
         case ModalKind::kCharge:
         case ModalKind::kIndirectFire:
         case ModalKind::kFlankWarning:
+        case ModalKind::kWithdrawal:
         case ModalKind::kBoardExit:
         case ModalKind::kCampaignSave: confirmModal_.reset(); break;
         case ModalKind::kNone: break;
@@ -1866,6 +1867,7 @@ void BattleScreen::renderOpenModal(AppContext& ctx, IndexedFramebuffer& fb) {
         case ModalKind::kCharge:
         case ModalKind::kIndirectFire:
         case ModalKind::kFlankWarning:
+        case ModalKind::kWithdrawal:
         case ModalKind::kBoardExit:
         case ModalKind::kCampaignSave:
             if (confirmModal_) confirmModal_->render(ctx, fb);
@@ -2188,7 +2190,15 @@ void BattleScreen::openFlankWarningModal() {
 }
 
 OrderResult BattleScreen::devIssueMove(int toCol, int toRow) {
-    return input_.issueMoveOrder(toCol * 100 + toRow);
+    const OrderResult result = input_.issueMoveOrder(hexIdOf(toCol, toRow));
+    openPendingWithdrawal();
+    return result;
+}
+
+bool BattleScreen::openPendingWithdrawal() {
+    if (!input_.withdrawalPending()) return false;
+    openConfirmModal(ModalKind::kWithdrawal, std::make_unique<ConfirmModal>(kWithdrawalPrompt));
+    return true;
 }
 
 void BattleScreen::openBoardExitModal() {
@@ -2587,6 +2597,14 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
             confirmModal_->handleEvent(ctx, e);
             if (confirmModal_->dismissed()) onFlankWarningModalDismissed(ctx);
             return;
+        case ModalKind::kWithdrawal:
+            confirmModal_->handleEvent(ctx, e);
+            if (confirmModal_->dismissed()) {
+                const bool yes = confirmModal_->confirmed();
+                closeModal();
+                input_.resolveWithdrawal(yes);
+            }
+            return;
         case ModalKind::kBoardExit:
             confirmModal_->handleEvent(ctx, e);
             if (confirmModal_->dismissed()) onBoardExitModalDismissed(ctx);
@@ -2791,6 +2809,7 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
         // The map order gesture issues orders for the side playing, so a computer half refuses it.
         if (!aiControlsCurrentSide() && camera_ && !e.rightButton && !hudConsumed) {
             const std::optional<AttackResult> atk = input_.handleMapLeftClick(e.x, e.y);
+            if (openPendingWithdrawal()) return;
             // Wave 5 Task M: a triggering click against a HUMAN attacker
             // stashes a pending combat-choice attack instead of resolving --
             // openStackChoiceModal() (below) owns opening the right modal;

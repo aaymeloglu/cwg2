@@ -580,3 +580,41 @@ TEST_CASE("00498000(flee 1): a step whose Flee entry is 0 pays its Attack entry 
     REQUIRE(first.attack + second.flee <= mp);
     CHECK(fleeStopHex(b.state, u, std::vector<int>{1010, 1011, 1012}, mp, t) == 1012);
 }
+
+TEST_CASE("004975e0 uses Move for the withdrawal and keeps only its mode", "[withdrawal]") {
+    FleeBoard b;
+    const int u = b.add(1010, 0);
+    b.supplyHex(1017, 0);
+    b.state.units[u].mp = 5;
+    b.state.units[u].fleeTargetHexId = 1007;
+    SECTION("a new HQ leg takes priority over supply") {
+        addCommandingHq(b.state, u, 1007, 1);
+        CHECK(withdrawalMovePath(b.state, u, b.tables()) == std::vector<int>{1009, 1008});
+        CHECK(b.state.units[u].fleeMode == 1);
+    }
+    SECTION("a distant supply target uses Move 1, not Flee 3, and the walk collapses the last MP") {
+        CHECK(withdrawalMovePath(b.state, u, b.tables()) == std::vector<int>{1011, 1012, 1013, 1014});
+        CHECK(b.state.units[u].fleeMode == 2);
+    }
+    SECTION("a previous supply mode ignores a newly available HQ and chooses supply afresh") {
+        addCommandingHq(b.state, u, 1007, 1);
+        b.state.units[u].fleeMode = 2;
+        b.supplyHex(1012, 0);
+        CHECK(withdrawalMovePath(b.state, u, b.tables()) == std::vector<int>{1011, 1012});
+        CHECK(b.state.units[u].fleeMode == 2);
+    }
+    SECTION("an existing HQ leg without its partner does not fall back to supply") {
+        b.state.units[u].fleeMode = 1;
+        CHECK(withdrawalMovePath(b.state, u, b.tables()).empty());
+        CHECK(b.state.units[u].fleeMode == 1);
+    }
+    SECTION("no destination still initializes the persistent mode") {
+        hexRef(b.map, 1017).list18 = {0, 0};
+        CHECK(withdrawalMovePath(b.state, u, b.tables()).empty());
+        CHECK(b.state.units[u].fleeMode == 2);
+    }
+    CHECK(b.state.units[u].fleeTargetHexId == 1007);
+    CHECK(b.state.units[u].hexId == 1010);
+    CHECK(b.state.units[u].mp == 5);
+    CHECK(b.state.units[u].outcomeCode == kOutcomeActive);
+}

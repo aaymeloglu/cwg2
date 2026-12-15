@@ -1,5 +1,6 @@
 #include "rules/rout_flight.h"
 
+#include <algorithm>
 #include <cstddef>
 
 #include "gamedata/map.h"
@@ -212,6 +213,35 @@ std::vector<int> fleeBuffer(const FleeReach& reach, int fromHexId, int toHexId) 
 }
 
 }  // namespace
+
+std::vector<int> withdrawalMovePath(BattleState& state, int unitIdx, const RuleTables& t) {
+    if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return {};
+    BattleUnit& unit = state.units[size_t(unitIdx)];
+    if (!BattleState::occupiesBoard(unit) || isRouted(unit)) return {};
+    const FleeReach reach = floodWithdrawalRange(state, unitIdx, t);
+    const BattleUnit* hq = commandingHqUnit(state, unit);
+    // 49765b..497683 only initializes +0xe4. Unlike a rout, this never stores
+    // the supply target (+0xe8) or retries a failed HQ leg in supply mode.
+    if (unit.fleeMode == 0) unit.fleeMode = hqNeighbourReachable(state, hq, reach, t.map) ? 1 : 2;
+    if (unit.fleeMode == 1 && !hq) return {};
+    const int target = unit.fleeMode == 1 ? hqLegEnd(state, *hq, unitIdx, reach, t)
+                                          : supplyFleeTarget(state, unitIdx, reach, t);
+    if (!pathExists(reach, target)) return {};
+    const auto path = fleeBuffer(reach, unit.hexId, target);
+    // 4976f2, 00498000(..., 0). The flood priced these same predecessor
+    // edges at the same live MP. A terminal enemy is never an admitted stop.
+    const PathStepCost cost = [&](int from, int to, int) { return reach.costAt(to) - reach.costAt(from); };
+    const int stop = stopHexAlongPath(state, unitIdx, path, unit.mp, cost, /*fleeFlag=*/false, t);
+    if (stop == kNoFleeTarget || stop == unit.hexId) return {};
+
+    // The ordinary 'M' uses the same cheapest prefix up to the stop, but the
+    // executor collapses 1 MP to zero (45c665). In that case the last step,
+    // necessarily a one-point step, never runs. Submit only the walked prefix.
+    const auto last = std::find(path.begin(), path.end(), stop);
+    if (last == path.end()) return {};
+    const bool shortStep = last != path.begin() + 1 && reach.costAt(*(last - 1)) == unit.mp - 1;
+    return {path.begin() + 1, shortStep ? last : last + 1};
+}
 
 RoutFlightResult executeRoutFlight(BattleState& state, int unitIdx, std::optional<FleeAttackHexes> attack,
                                    const RuleTables& t, const StatRollInputs& rolls) {

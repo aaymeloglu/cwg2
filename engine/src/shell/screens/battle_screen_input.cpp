@@ -2,8 +2,11 @@
 
 #include <algorithm>
 #include <numeric>
+#include <utility>
 
 #include "rules/battle_state.h"
+#include "rules/combat_eligibility.h"
+#include "rules/rout_flight.h"
 #include "rules/spotting.h"
 #include "rules/los.h"  // attackRangeMark -- the mark-2 (indirect no-LOS) overlay set
 #include "shell/combat_log.h"
@@ -162,54 +165,41 @@ OrderResult BattleScreenInput::issueMoveOrder(int toHexId, bool silentRejection)
     // completely inert here rather than attempted and rejected.
     if (enemyOccupied(model_.state, sel.side, toHexId)) return {false, ""};
 
-    // Captured BEFORE executeMove (which itself calls computeMovePath again
-    // internally) so the animation has the exact path actually walked even
-    // though executeMove's own state mutation is immediate -- gameplay.md
-    // §1's "NO preview... commits immediately", the animation is a purely
-    // cosmetic replay of an already-committed order, not a deferred/queued
-    // one.
-    std::vector<int> path = computeMovePath(model_.state, unitIdx, unitTypes_, model_.set.map,
-                                                  tileInfo_, terrFx_, transFx_, toHexId);
-    // Captured BEFORE executeMove moves the unit -- the animation's start hex
-    // (path excludes the origin; the sprite sits here for the first dwell).
-    const int originHex = sel.hexId;
-    // Stage 8 W1-C: copied (not a reference) BEFORE executeMove -- `sel`
-    // itself is a reference into model_.state.units, so reading
-    // sel.outcomeCode AFTER the call below would already see the post-move
-    // value (movement.cpp's own "cleared on a routed unit's next completed
-    // move" write).
-    const int outcomeCodeBefore = sel.outcomeCode;
-
-    const OrderResult result = executeMove(model_.state, unitIdx, toHexId,
-                                           ruleTables(), &undo_, statRollInputsForRules());
-    if (!result.ok) {
-        // orders.md "Legality": state_ValidateMoveOrder plays the "No, sir"
-        // rejection voice on ANY failure -- now wired (Stage 7 Task 6:
-        // SfxPlayer/SoundFxTable exist), via the same centralized path every
-        // other rejection here uses.
-        //
-        // DEFERRED, not silently dropped: orders.md's own "Exception" (§3
-        // Legality) -- on the no-path-found branch specifically, a ranged
-        // unit (equipped weapon range column >1) in formation state 1 gets
-        // a MODAL (FUN_00483e50) instead of the plain rejection voice. This
-        // port doesn't distinguish it: movement.cpp's rules layer has no
-        // WEAPON.TXT plumbing (out of Task 8's own scope -- weapon range is
-        // a combat-lane concept, Task 9/10's), and both this port's
-        // rejection paths currently degrade to the SAME "hint + No_sir.wav"
-        // outcome anyway, so the visible difference this exception is really
-        // about doesn't exist here yet. Left for whoever wires WEAPON.TXT
-        // range into rules/ (Task 9 or a fidelity pass) to add the modal
-        // branch; the exact modal wording is itself unresolved in the RE
-        // notes (orders.md: "not decoded text"). Stage 14 P-2: the indirect
-        // empty-hex path suppresses feedback for a deployed gun exactly as
-        // 004161e0 clears param_7 (`silentRejection`; the 0x66 modal itself
-        // stays unported).
-        if (!silentRejection) rejectHint(result.reason, "No, sir");
-        return result;
+    auto path = computeMovePath(model_.state, unitIdx, unitTypes_, model_.set.map, tileInfo_, terrFx_,
+                                transFx_, toHexId);
+    // 45c183..45c1c7 follows the routed and no-path returns. Both callers
+    // are human map clicks (416a65, 416b0e). AI orders submit 'M' directly.
+    if (!path.empty() && !model_.state.aiControlled[size_t(sel.side)] &&
+        !orderDifficultyGatePasses(model_.state, sel, difficultyForRules())) {
+        if (!silentRejection) pendingWithdrawal_ = unitIdx;
+        return {false, ""};
     }
+    const OrderResult result = applyMovePath(unitIdx, std::move(path));
+    if (!result.ok && !silentRejection) rejectHint(result.reason, "No, sir");
+    return result;
+}
+
+void BattleScreenInput::resolveWithdrawal(bool yes) {
+    const auto pending = pendingWithdrawal_;
+    pendingWithdrawal_.reset();
+    if (!yes || !pending || pending != model_.selectedUnit) return;
+    if (size_t(*pending) >= model_.state.units.size() ||
+        model_.state.units[size_t(*pending)].side != model_.state.currentSide) return;
+    auto path = withdrawalMovePath(model_.state, *pending, ruleTables());
+    // 49771f..497747 submits a fresh ordinary move. No second 004651c0 check.
+    if (!path.empty()) applyMovePath(*pending, std::move(path));
+}
+
+OrderResult BattleScreenInput::applyMovePath(int unitIdx, std::vector<int> path) {
+    const BattleUnit& sel = model_.state.units[size_t(unitIdx)];
+    const int originHex = sel.hexId;
+    const int outcomeCodeBefore = sel.outcomeCode;
+    const OrderResult result = executeMovePath(model_.state, unitIdx, path, ruleTables(), &undo_,
+                                               statRollInputsForRules());
+    if (!result.ok) return result;
 
     // 0045cdd0 can interrupt a move on first contact. Animate and check only the walked prefix.
-    if (sel.hexId != toHexId) path.erase(std::find(path.begin(), path.end(), sel.hexId) + 1, path.end());
+    if (sel.hexId != path.back()) path.erase(std::find(path.begin(), path.end(), sel.hexId) + 1, path.end());
     // 0045c1e0's board-exit offer (45c960..45cb26), human seats only (rules/board_exit.h).
     if (!model_.state.aiControlled[size_t(model_.state.currentSide)]) {
         if (const std::optional<int> value = boardExitOffer(model_.state, unitIdx, path, ruleTables()))
@@ -476,7 +466,7 @@ std::optional<AttackResult> BattleScreenInput::handleMapLeftClick(int x, int y) 
     if (!camera_) return std::nullopt;
     const std::optional<HexRef> hex = pixelToHex(*camera_, x, y);
     if (!hex || hex->col < 0 || hex->row < 0) return std::nullopt;
-    const int hexId = hex->col * 100 + hex->row;
+    const int hexId = hexIdOf(hex->col, hex->row);
 
     // Left-click gesture grammar (owner's playtest rule, Stage 6 BUG 3b +
     // pass 4):
@@ -535,7 +525,7 @@ std::optional<AttackResult> BattleScreenInput::handleMapLeftClick(int x, int y) 
     const OrderResult moved = issueMoveOrder(hexId, /*silentRejection=*/indirect && sel->formation == 1);
     // Only the acting side's own battery attacks; a right-click-selected enemy
     // gun's empty-hex click stays the silent no-op the move path returns.
-    if (moved.ok || !indirect || sel->side != model_.state.currentSide) return std::nullopt;
+    if (moved.ok || withdrawalPending() || !indirect || sel->side != model_.state.currentSide) return std::nullopt;
     // 00490430:50-53 code 10 (formation 0 && Form Change): 00490330 case 10 is silent.
     if (sel->formation == 0 && unitCanChangeFormation(*sel, unitTypes_)) return std::nullopt;
     return issueAttackOrder(hexId);  // routes the indirect weapon (issueIndirectFireOrder)

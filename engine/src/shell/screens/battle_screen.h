@@ -690,7 +690,7 @@ private:
     // 14 #10) is the second.
     enum class ModalKind {
         kNone, kTurn, kResupply, kConfirm, kStackChoice, kRally, kCharge, kIndirectFire, kFlankWarning,
-        kBoardExit, kCampaignSave
+        kWithdrawal, kBoardExit, kCampaignSave
     };
     // Sets the slot AND openModal_ together (and applies the shared
     // turnModalStyle_/resupplyModalStyle_ styling each caller used to repeat)
@@ -747,6 +747,7 @@ private:
     // "WARNING", string 10), opened when input_.pendingFlankConfirm() is set. Yes resumes
     // the accepted plan through dispatchAttackOutcome; No is code -1 (No_sir, already played).
     void openFlankWarningModal();
+    bool openPendingWithdrawal();
     // #76: the board-exit offer, modal 0x76 -- 00483e50(0x76, 3, 4, "", string 406 with the hex's
     // live list8[side]), opened when input_.pendingBoardExit() is set after a move (a map left-click
     // or devIssueMove). The last step ends the voice before the question (45c9ed).

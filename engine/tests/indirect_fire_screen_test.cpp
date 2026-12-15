@@ -292,6 +292,22 @@ TEST_CASE("Fish-in-barrel is asked on the FINAL (post-scatter) hex", "[stage14][
     CHECK(s.model().state.units[2].men + s.model().state.units[3].men < stackedMen);
 }
 
+TEST_CASE("A deployed indirect gun failing the move gate silently falls through to its shot", "[withdrawal]") {
+    Harness h(kWeaponTextIndirect);
+    installTrees(h);
+    cwg2::test::writeTextFile(h.dir / "SPREAD" / "TERRFX.TXT",
+        cwg2::test::kTerrFxText +
+            "1\tGrass\t7\t1\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n");
+    BattleScreen s(makeArtilleryModel(506, false));
+    enterWithGunSelected(s, h);
+    REQUIRE(s.model().state.units[0].stat7 <= 24);
+    REQUIRE(s.devMoveRangePtr()->count(508) == 1);
+    s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 8));
+    CHECK_FALSE(BattleScreenTestApi::withdrawalModal(s));
+    CHECK(BattleScreenTestApi::indirectFireModalOpen(s));
+    CHECK(s.model().state.units[0].hexId == 505);
+}
+
 TEST_CASE("An empty-hex click a limbered indirect gun can reach is a move and not an attack",
           "[stage14][indirect-screen]") {
     Harness h(kWeaponTextIndirect);
@@ -302,6 +318,7 @@ TEST_CASE("An empty-hex click a limbered indirect gun can reach is a move and no
             "1\tGrass\t7\t0\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n");
     BattleModel m = makeArtilleryModel(506, false);
     m.state.units[0].formation = 0;  // limbered, mobile
+    m.state.units[0].stat7 = 82;  // in condition to move (004651c0)
     BattleScreen s(std::move(m));
     enterWithGunSelected(s, h);
     REQUIRE(s.devMoveRangePtr());

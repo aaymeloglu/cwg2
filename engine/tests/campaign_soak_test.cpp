@@ -252,6 +252,7 @@ std::string describeBlock(Proc& p) {
         o << "; turn modal [" << T::turnModalTitle(*b) << "] \"" << oneLine(T::turnModalText(*b)) << "\"";
     if (b->resupplyModalOpen()) o << "; resupply modal";
     const std::pair<const char*, const ConfirmModal*> confirms[] = {
+        {"withdrawal", T::withdrawalModal(*b)},
         {"abort confirm", T::confirmModal(*b)},       {"stack choice", T::stackChoiceModal(*b)},
         {"rally", T::rallyModal(*b)},                 {"charge", T::chargeModal(*b)},
         {"indirect fire", T::indirectFireModal(*b)},  {"board exit", T::boardExitModal(*b)},
@@ -483,7 +484,8 @@ bool drainOrderModals(Proc& p, BattleStats* st) {
             ++gHuman.confirms;
             p.key(UiKey::Escape);  // No: keep the unit on the board
         } else if (T::stackChoiceModalOpen(*b) || T::chargeModalOpen(*b) || T::indirectFireModalOpen(*b) ||
-                   T::flankWarningModalOpen(*b) || T::rallyModalOpen(*b) || T::confirmModalOpen(*b)) {
+                   T::flankWarningModalOpen(*b) || T::rallyModalOpen(*b) || T::withdrawalModal(*b) ||
+                   T::confirmModalOpen(*b)) {
             ++gHuman.confirms;
             p.key(UiKey::Enter);  // Yes / the right-hand answer
         } else if (b->resupplyModalOpen()) {
@@ -615,7 +617,7 @@ Half playHalf(Proc& p, BattleStats* st, int pauseAfterUpdates = -1, int pauseAft
         }
         using T = BattleScreenTestApi;
         if (T::confirmModalOpen(*b) || T::stackChoiceModalOpen(*b) || T::rallyModalOpen(*b) || T::chargeModalOpen(*b) ||
-            T::indirectFireModalOpen(*b) || T::boardExitModalOpen(*b) || T::flankWarningModalOpen(*b)) {
+            T::indirectFireModalOpen(*b) || T::boardExitModalOpen(*b) || T::flankWarningModalOpen(*b) || T::withdrawalModal(*b)) {
             if (confirms == 0) SAY("NOTE: a confirm modal opened with no order given: " << describeBlock(p));
             if (++confirms > 200) {
                 stuck = "a confirm modal keeps reopening";

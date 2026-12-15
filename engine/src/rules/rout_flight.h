@@ -72,6 +72,10 @@ struct FleeDecision {
 };
 FleeDecision decideFleeTarget(BattleState& state, int unitIdx, const FleeReach& reach, const RuleTables& tables);
 
+// 004975e0 after Yes on 0x74. Chooses the persistent mode and prepares
+// an ordinary move, origin excluded. A failed withdrawal has no steps.
+std::vector<int> withdrawalMovePath(BattleState& state, int unitIdx, const RuleTables& tables);
+
 // ---- The body (pins-rout-body.md §1-§4) ----
 
 // One 00497760 call, for presentation (Stage 44 lane B): which exit it took, and the hexes. The

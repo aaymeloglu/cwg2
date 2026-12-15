@@ -217,6 +217,11 @@ inline constexpr const char* kNightText =
     "Sir, I can scarce see my hand, let alone the enemy.\nNo army can fight by night.\n"
     "If you must move us, then so be it.\nI say let them as can, sleep.";
 
+// String 189, modal 0x74 (45c19e..45c1bf).
+inline constexpr const char* kWithdrawalPrompt =
+    "If these boys can move at all, it will be to the rear.\n"
+    "Should they try to retreat wherever they can?";
+
 // String 406 (cache slot 0x1b2, filled at 41c101), sprintf'd with the value at 45ca1a..45ca2d. Empty
 // title, Yes/No (00483e50(0x76, 3, 4, "", buf), 45ca3f..45ca4f).
 inline constexpr const char* kBoardExitPromptFormat = "Do you wish to exit the board for %d victory points?";
