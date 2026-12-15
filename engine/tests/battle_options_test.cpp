@@ -184,3 +184,75 @@ TEST_CASE("The speed control jumps to its endpoint at 100 and throttles repeated
     s.handleEvent(f.ctx, UiEvent::key(UiKey::Right, false, true));
     CHECK(s.camera()->scrollCol() == start + 2);
 }
+
+TEST_CASE("#263: the configured clock starts after handover and expires once into bulk resupply", "[timer263]") {
+    for (bool dismiss : {false, true}) {
+        CAPTURE(dismiss);
+        BattleOptionsFixture f;
+        f.prefs.timeLimit = TimeLimit::Min5;
+        auto& s = f.screen;
+        s.enter(f.ctx);
+        s.update(f.ctx, 400);
+        REQUIRE(s.turnModalOpen());
+        CHECK(BattleScreenTestApi::turnModalText(s) == s.turnModalMessage());
+        s.handleEvent(f.ctx, UiEvent::key(UiKey::Enter));
+        CHECK(s.windowTitle(f.ctx).ends_with(" 5:00"));
+        s.update(f.ctx, 241);
+        CHECK(s.windowTitle(f.ctx).ends_with("  :59"));
+        s.update(f.ctx, 59.5);
+        CHECK_FALSE(s.turnModalOpen());
+        CHECK(s.windowTitle(f.ctx).ends_with("  :00"));
+        s.update(f.ctx, 0.5);
+        REQUIRE(s.turnModalOpen());
+        CHECK(BattleScreenTestApi::turnModalText(s) == "Time just ran out.");
+        CHECK(BattleScreenTestApi::turnModalTitle(s) == "Question?");
+        CHECK_FALSE(s.resupplyModalOpen());
+        if (dismiss) s.handleEvent(f.ctx, UiEvent::key(UiKey::Enter));
+        else {
+            s.update(f.ctx, 29.5);
+            REQUIRE(s.turnModalOpen());
+            s.update(f.ctx, 0.5);
+        }
+        REQUIRE(s.resupplyModalOpen());
+        s.update(f.ctx, 400);
+        CHECK(s.resupplyModalOpen());
+        test::pressEnter(s, f.ctx);
+        REQUIRE(s.model().state.currentSide == 1);
+        REQUIRE(s.turnModalOpen());
+        test::pressEnter(s, f.ctx);
+        CHECK(s.windowTitle(f.ctx).ends_with(" 5:00"));
+    }
+}
+
+TEST_CASE("#263: no limit waits forever and the longest choice is thirty minutes", "[timer263]") {
+    BattleOptionsFixture f;
+    SECTION("no limit") {
+        f.begin();
+        f.screen.update(f.ctx, 3600);
+        CHECK_FALSE(f.screen.turnModalOpen());
+        CHECK_FALSE(f.screen.resupplyModalOpen());
+        CHECK(f.screen.model().state.currentSide == 0);
+    }
+    SECTION("a dialog stays in control until dismissed") {
+        f.prefs.timeLimit = TimeLimit::Min30;
+        f.begin();
+        CHECK(f.screen.windowTitle(f.ctx).ends_with("30:00"));
+        f.screen.handleEvent(f.ctx, UiEvent::ctrl('O'));
+        REQUIRE(f.screen.overlayOpen());
+        f.screen.update(f.ctx, 1801);
+        CHECK(f.screen.overlayOpen());
+        f.screen.handleEvent(f.ctx, UiEvent::key(UiKey::Escape));
+        f.screen.update(f.ctx, 0.01);
+        REQUIRE(f.screen.turnModalOpen());
+        CHECK(BattleScreenTestApi::turnModalText(f.screen) == "Time just ran out.");
+    }
+    SECTION("computer expiry advances without a question") {
+        f.prefs.timeLimit = TimeLimit::Min10;
+        BattleScreenTestApi::setAiSide(f.screen, 0, true);
+        f.screen.enter(f.ctx);
+        f.screen.update(f.ctx, 601);
+        CHECK(f.screen.model().state.currentSide == 1);
+        CHECK_FALSE(f.screen.resupplyModalOpen());
+        CHECK(BattleScreenTestApi::turnModalText(f.screen) == f.screen.turnModalMessage());
+    }
+}

@@ -91,10 +91,7 @@ public:
     ~BattleScreen() override;
 
     GamePhase phase() const override { return GamePhase::Battle; }
-    std::string windowTitle(AppContext& ctx) override {
-        if (overlay_) return overlay_->windowTitle(ctx);
-        return title_.format(ctx.paths, model_);
-    }
+    std::string windowTitle(AppContext& ctx) override;
     void enter(AppContext&) override;
     void handleEvent(AppContext&, const UiEvent&) override;
     void update(AppContext&, double dtSeconds) override;
@@ -827,6 +824,8 @@ private:
     void playCombatClips(AppContext& ctx, const CombatPresentationInput& input, double holdSeconds);
 
     BattleTitle title_;
+    std::optional<double> turnSecondsLeft_;  // timer 17, armed after the handover
+
     BattleModel model_;
     // Stage 9 Task 4: see BattleScreenTestApi::currentSaveNameForTest --
     // set on a successful Save/Save As write (openSaveAs's onDismiss
@@ -1019,7 +1018,7 @@ private:
     // delete ends the battle, so their dismissal opens the endgame report (pendingSweepBattleEnd_).
     // kEmptyHalf: advance after notice 401, or on the next tick when the computer plays.
     enum class ModalQueuePurpose {
-        kHalfTransition, kAttackResult, kAttackRefusal, kOrderNotice, kSweepBattleEnd, kEmptyHalf
+        kHalfTransition, kAttackResult, kAttackRefusal, kOrderNotice, kSweepBattleEnd, kEmptyHalf, kTimeExpired
     };
     ModalQueuePurpose modalQueuePurpose_ = ModalQueuePurpose::kHalfTransition;
     // The half-start rally sweep's 00497760 notices (RoutedRallyResult::routNotices), captured by
