@@ -418,6 +418,23 @@ TEST_CASE("the REQUIRED defensive cap: runFullHalf stops at exactly kMaxAiOrders
     CHECK(s.model().state.currentSide == 1);
 }
 
+TEST_CASE("#263: an expired computer half before the first tick cannot inherit the opponent's plan",
+          "[timer263]") {
+    Harness h;
+    BattleScreen s(makeCombatModel(/*aiSide=*/0));
+    BattleScreenTestApi::setAiSide(s, 1, true);
+    s.enter(h.ctx);
+    Deps deps(h.ctx.paths);
+    AiTurnDriver driver = makeDriver(s, deps);
+    runFullHalfSimulatingHuman(driver, s, h.ctx);
+    REQUIRE(s.model().state.currentSide == 1);
+    REQUIRE(driver.previousPlanForTest(0));
+    REQUIRE_FALSE(driver.previousPlanForTest(1));
+    driver.endHalf(h.ctx);
+    CHECK(s.model().state.currentSide == 0);
+    CHECK_FALSE(driver.previousPlanForTest(1));
+}
+
 TEST_CASE("plan-history threading: a side's second half sees its first half's plan "
           "[RE ai_planner.h: cross-turn AiPlan persistence -- sticky groups]") {
     Harness h;
