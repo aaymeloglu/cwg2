@@ -533,6 +533,23 @@ TEST_CASE("0044a670: a neighbour counts when the step onto it costs 1..MP (00414
     CHECK_FALSE(canAct(f, 4));
 }
 
+TEST_CASE("0044a670 prices neighbouring hexes even when the unit cannot enter", "[tail][engineer87]") {
+    ZocFixture f(/*move2=*/1, /*form=*/0, /*attack=*/0);
+    f.corridor({101, 102});
+    int neighbor = 102;
+    SECTION("routed unit") { f.state.units[0].outcomeCode = kOutcomeRouted; }
+    SECTION("odd column at row zero") {
+        neighbor = 100;
+        f.corridor({101, neighbor});
+    }
+    SECTION("full friendly stack") {
+        f.add(102, 1, 0);
+        f.add(102, 1, 0);
+    }
+    CHECK(canAct(f, 2));
+    CHECK_FALSE(legalMoves(f.state, 0, f.types, f.map, f.tiles, f.terrain, f.trans).count(neighbor));
+}
+
 TEST_CASE("the order tails zero the leftover MP of a unit that can do nothing more, and only then",
           "[stage45][tail]") {
     ZocFixture f(/*move2=*/3, /*form=*/0, /*attack=*/0);

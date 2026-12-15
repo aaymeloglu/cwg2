@@ -3825,6 +3825,11 @@ TEST_CASE("#255 [RE 004bad20 0x357, 4bb251..4bb271]: Formation flashes without t
     }
 }
 
+static const std::string kEngineerTypes =
+    "ID\tGfx id#\tclass\tStack\t3Sizes?\tDescription\tForm Change\tMP\r\n"
+    "9001\t1\t2\t1\t0\tEngineer\t1\t5\r\n"
+    "9002\t1\t1\t1\t0\tCavalry\t1\t5\r\n";
+
 static void addEngineerTiles(Harness& h) {
     writeTextFile(h.dir / "SPREAD" / "TILEINFO.TXT",
                   kTileInfoText + "1096\t524288\tAbatis\t0\t0\t0\t9999999\t0\t1\t9999999\t0\t0\t0\t0\t0\t0\r\n");
@@ -4106,10 +4111,63 @@ TEST_CASE("#281 [RE 004bad20 4baed2..4baf22]: a class-2 Dig In asks no ladder (i
     CHECK(s.model().state.units[0].supply == 0);
 }
 
-TEST_CASE("#87: the computer checks the works site but digs in normally", "[engineer87]") {
+TEST_CASE("#87: an Engineer button can flash even when the command will refuse", "[engineer87]") {
+    Harness h(kWeaponText, kEngineerTypes);
+    addEngineerTiles(h);
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    pressEnter(s, h.ctx);
+    auto& model = BattleScreenTestApi::modelForTest(s);
+    BattleUnit& unit = model.state.units[0];
+    SECTION("routed") { unit.outcomeCode = kOutcomeRouted; }
+    SECTION("dug in") { unit.dugIn = true; }
+    SECTION("pending undo") {
+        REQUIRE(s.devIssueFormationToggle().ok);
+        REQUIRE_FALSE(s.undoEmpty());
+        unit.mp = 5;  // simulate picking a fresh Engineer with a pending order
+        unit.dugIn = true;
+    }
+    SECTION("spent") {
+        --unit.mp;
+        CHECK_FALSE(BattleScreenTestApi::input(s).checkDigIn().ok);
+        mouseDownOn(s, h.ctx, BattleHud::kDigInButtonIndex);
+        CHECK_FALSE(BattleScreenTestApi::buttonPressActive(s));
+        return;
+    }
+    IndexedFramebuffer fb;
+    s.render(h.ctx, fb);
+    REQUIRE(s.hud().buttonBar1Art());
+    REQUIRE(s.hud().buttonBar1Art()->digIn);
+    const auto before = unit;
+    mouseDownOn(s, h.ctx, BattleHud::kDigInButtonIndex);
+    REQUIRE(BattleScreenTestApi::finishButtonPress(s, h.ctx));
+    CHECK_FALSE(s.resupplyModalOpen());
+    CHECK(model.state.abatisBuiltHexes.empty());
+    CHECK(s.undoEmpty());
+    CHECK(unit == before);  // Form costs 3, so 0044a670 keeps the remaining MP.
+}
+
+TEST_CASE("#87: a refused Engineer command closes the order when no action is affordable", "[engineer87]") {
     Harness h(kWeaponText, "ID\tGfx id#\tclass\tStack\t3Sizes?\tDescription\tForm Change\tMP\r\n"
-                           "9001\t1\t2\t1\t0\tEngineer\t1\t5\r\n"
+                           "9001\t1\t2\t1\t0\tEngineer\t1\t2\r\n"
                            "9002\t1\t1\t1\t0\tCavalry\t1\t5\r\n");
+    addEngineerTiles(h);
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    pressEnter(s, h.ctx);
+    auto& model = BattleScreenTestApi::modelForTest(s);
+    BattleUnit& unit = model.state.units[0];
+    unit.mp = 2;  // full MP, but Form costs 3
+    unit.dugIn = true;
+    for (auto& hex : model.set.map.hexes) hex.u2 = 0;
+    rules_test::hexRef(model.set.map, unit.hexId).u2 = 1;
+    REQUIRE(pressHudButton(s, h.ctx, BattleHud::kDigInButtonIndex));
+    CHECK(model.state.abatisBuiltHexes.empty());
+    CHECK(unit.mp == 0);
+}
+
+TEST_CASE("#87: the computer checks the works site but digs in normally", "[engineer87]") {
+    Harness h(kWeaponText, kEngineerTypes);
     addEngineerTiles(h);
     BattleScreen s(makeTestModel());
     s.enter(h.ctx);

@@ -580,8 +580,7 @@ private:
 // weapon Range for the .TMD term) or the Form cost (+0x14) lies in 1..MP, or a step onto one of the six
 // neighbours costs 1..MP (state_ComputeHexMoveCost 00414e30(unit, neighbour, own hex, 0) +0x10: terrain,
 // road, ZOC, enemy occupation, climb). No test of the Form Change capability or of routed state.
-// Port bound: the neighbour test is evaluateMoveStep, which also applies 0045e900's two-unit cap, so a
-// unit whose only affordable neighbours are full friendly stacks reads as spent here and not there.
+// 0045e900's two-unit cap is also absent. Only the movement cost matters here.
 bool unitCanStillAct(const BattleState& state, int unitIdx, const RuleTables& tables);
 
 // The block the order tails share (Move 0044d4e0, Attack 0044d2b0, Rest 0044cbf0, Dig In 0044cda0,

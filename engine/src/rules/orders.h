@@ -248,12 +248,12 @@ SupplyTier unitResupplyDefault(const std::array<SupplyTierOption, 5>& ladder, in
 OrderResult applyDigIn(BattleState& state, int unitIdx, const SpreadTable& unitTypes, ScenarioMap& map,
                        const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
                        const SpreadTable& weapons, SupplyTier tier, const StatRollInputs& rolls, UndoStack* undo);
-// applyDigIn's gate alone (no mutation): 004bb9d0. Refused when routed, already dug in, on terrain
-// whose Dig In? is 0, at MP 0, or with MP short of the type's full MP. The Dig In button asks it before
-// its feedback (004bad20's pre-check), the AI before it submits (00476e60 case 4, 476f16), and the 'D'
-// handler again before applying (0044cda0). The refusal is silent: the reason is for tests and logs.
+// 004bad20 uses 004bbbc0/004bbf30 for an Engineer button. The command
+// and the computer use 004bb9d0, which checks routed and dug-in status first.
+enum class DigInCheck { kButton, kCommand };
 OrderResult checkDigIn(const BattleState& state, int unitIdx, const SpreadTable& unitTypes, const ScenarioMap& map,
-                       const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx);
+                       const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
+                       DigInCheck check = DigInCheck::kCommand);
 // checkDigIn's terrain test alone, for `unit` as if in `formation`: the Dig In? column folded over every
 // row of its hex (00414c40 record +0x20, all rows nonzero). The AI's Dig In fallback asks it for the other
 // formation (00476e60 case 4, 47700a..47709b, on a copy of the unit with +0xb0 flipped).
