@@ -8,6 +8,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "combat_test_util.h"
+#include "rules/attack_steps.h"
 #include "rules/battle_state.h"
 #include "rules/combat.h"
 #include "rules/melee_resolution.h"
@@ -71,91 +72,14 @@ TEST_CASE("attackFirePowerTotal: hand-computed vector, raw-PE-verified constants
     CHECK(fp == 8);
 }
 
-TEST_CASE("attackFirePowerTotal: Arm A stack-target-choice split (\"fish in a barrel\") scales fp "
-          "by the DEFENDER's own weapon Range x the choice -- kJustArtillery: x1.25 (Range>=2 "
-          "defender) / x0.25 (Range<2 defender); kBothUnits (== kNone's own default too): x0.75 "
-          "UNIFORMLY, both ranges -- PRE-FIX-FAIL (today: twoDefenderStack has no effect at all, "
-          "every case reads the plain baseline) [RE FUN_0048e740:112-130; constants raw-PE-verified "
-          "AND independently cross-checked via a raw x86 capstone disasm of gamefiles/WIN95/"
-          "Cwg2.exe VA 0x48eae9-0x48eb4c this task -- file offsets 0xe8e78/0xe8ea0/0xe8ea8; "
-          "Wave 5 Task M]") {
-    const SpreadTable unitTypes = makeUnitTypes();
-    SpreadTable weapons;
-    // "1" column on 505 (Wave 6 Task B [RE FUN_00466350]): the attacker sits
-    // hex-distance 1 from both defenders (all three units share a column,
-    // see below), so its forward term3 now reads THIS raw per-distance value
-    // instead of the retired flat Power(50)*0.01==0.5 -- deliberately a
-    // different magnitude (10), not a coincidence preserving the old number.
-    weapons.header = {"ID", "Range", "Power", "HandtoHand", "Indirect?", "Full Supply", "Supply Cost", "1"};
-    weapons.rows = {
-        {"505", "5", "50", "50", "0", "8", "1", "10"},  // attacker: Range=5 (>=2, kRangedMutual-eligible)
-        {"506", "5", "50", "50", "0", "8", "1", ""},    // defender A ("artillery"): Range=5 (>=2)
-        {"501", "0", "50", "50", "0", "8", "1", ""},    // defender B ("non-artillery"): Range=0 (<2)
-    };
-    // men=900 (not the usual 100) so the post-/9-long-range-scale strength
-    // lands on a round number with enough headroom from any .5 rounding
-    // boundary at every multiplier below -- see the hand-computed comment.
-    ScenarioSet set = makeSet(
-        {makeUnit(1000, 0, 0, 0, /*unitTypeId=*/9001, 5, /*men=*/900, /*origMen=*/900),   // attacker, class 1
-         makeUnit(2000, 1, 1, 0, /*unitTypeId=*/9007, 5, /*men=*/100, /*origMen=*/100),   // defender A, artillery
-         makeUnit(2001, 1, 1, 0, /*unitTypeId=*/9002, 5, /*men=*/100, /*origMen=*/100)},  // defender B, non-arty
-        unitTypes, weapons);
-    set.roster.units[0].weaponId = 505;
-    set.roster.units[1].weaponId = 506;
-    set.roster.units[2].weaponId = 501;
-    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
-    BattleState st = buildBattleState(set);
-    for (auto& u : st.units) u.supply = 8;
-    const ScenarioMap map = makeUniformMap(3, 3);
-    const TileInfoTable tileInfo = makeUniformTileInfo();
-    const TerrFxTable terrFx = makeUniformTerrFx();  // Prepared=6, Natural=2
-    const TransFxTable transFx = makeUniformTransFx();
-
-    // The Arm A gate reads ONLY the attacker's own terms (unaffected by
-    // WHICH defenderIdx is passed -- every other term is attacker-only) plus
-    // the CURRENT defender's own weapon Range, so the pre-gate base fp is
-    // IDENTICAL for both defenders:
-    // term1 = (0+210)*0.01 = 2.1; term2 = 1.0 (mode 1, Range 5);
-    // term3 -- RE-DERIVED (Wave 6 Task B [RE FUN_00466350]): all three units
-    //   sit at hex 0 (attacker) / hex 1 (both defenders), hexDistance==1,
-    //   weapon 505's own Range(5)>1 -> rangedWeaponPowerTerm reads the RAW
-    //   "1" column (this fixture's own citation) = 10, NOT Power(50)*0.01.
-    //   term3 = 10.
-    // term4=term5=1.0.
-    // strength = organizationStrength(0,0,900) = round(0.0625*900) = round(56.25) = 56
-    //   -> applyMountedLongRangeScale (Range=5>1): round(56/9) = round(6.222) = 6
-    // rngTerm = (40+80)*0.01 = 1.20 (FixedRng(40))
-    // base firePowerD = 6*1.20*1.0*10*2.1 = 151.2 (identical for both defenders)
-    // Just Artillery: defender A (Range>=2) *1.25 = 189   -> round 189
-    //                 defender B (Range<2)  *0.25 = 37.8  -> round 38
-    // Both Units:     defender A *0.75 = 113.4 -> round 113
-    //                 defender B *0.75 = 113.4 -> round 113 (SAME as A -- own disasm
-    //                   correction: the Range<2 defender is NOT left untouched
-    //                   under Both Units, both jump targets converge on the
-    //                   SAME 0.75 gate regardless of range, see firePowerCore's
-    //                   own citation)
-    // No-split baseline (twoDefenderStack=false): round(151.2) = 151, either defender.
-    auto fp = [&](int defenderIdx, bool twoDefenderStack, StackTargetChoice choice) {
-        FixedRng rng(40);
-        return attackFirePowerTotal(st, /*attackerIdx=*/0, defenderIdx, unitTypes, weapons, terrFx, transFx,
-                                    tileInfo, map, rng, FirePowerContext{.twoDefenderStack = twoDefenderStack, .stackChoice = choice}, 0);
-    };
-
-    CHECK(fp(1, false, StackTargetChoice::kNone) == 151);  // baseline, defender A
-    CHECK(fp(2, false, StackTargetChoice::kNone) == 151);  // baseline, defender B
-
-    // Mutation tooth: swapping the 1.25/0.25 pair would make these two equal
-    // (or reversed) instead of 189 vs 38.
-    CHECK(fp(1, true, StackTargetChoice::kJustArtillery) == 189);
-    CHECK(fp(2, true, StackTargetChoice::kJustArtillery) == 38);
-
-    // Mutation tooth: inverting the AI default (making kBothUnits behave
-    // like kJustArtillery) would split these into 113/38 or 189/113 instead
-    // of the uniform 113/113 both produce.
-    CHECK(fp(1, true, StackTargetChoice::kBothUnits) == 113);
-    CHECK(fp(2, true, StackTargetChoice::kBothUnits) == 113);
-    CHECK(fp(1, true, StackTargetChoice::kNone) == 113);  // kNone == kBothUnits' own default
-    CHECK(fp(2, true, StackTargetChoice::kNone) == 113);
+TEST_CASE("Long-range target weighting uses the defender range and stack choice", "[shared67]") {
+    for (int range : {0, 1, 2, 5}) {
+        CAPTURE(range);
+        CHECK(rangedTargetMultiplier(2, range, StackTargetChoice::kJustArtillery) == (range > 1 ? 1.25 : 0.25));
+        CHECK(rangedTargetMultiplier(2, range, StackTargetChoice::kBothUnits) == 0.75);
+        CHECK(rangedTargetMultiplier(2, range, StackTargetChoice::kNone) == 0.75);
+        CHECK(rangedTargetMultiplier(1, range, StackTargetChoice::kNone) == (range > 1 ? 1.5 : 1.0));
+    }
 }
 
 TEST_CASE("attackFirePowerTotal: isReturnFire reads the weapon's \"HandtoHand\" column, NOT "

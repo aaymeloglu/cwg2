@@ -131,7 +131,7 @@ TEST_CASE("resolveAttack dispatches on the cell's first occupant, before the slo
     }
 }
 
-TEST_CASE("Short and ranged shots apply rear or surprise to the affected defender alone", "[flank67]") {
+TEST_CASE("Rear and surprise bonuses on the second defender leave the first unchanged", "[flank67]") {
     const CombatFixture t;
     for (const int weapon : {502, 505}) {
         CAPTURE(weapon);
@@ -146,7 +146,7 @@ TEST_CASE("Short and ranged shots apply rear or surprise to the affected defende
             if (reason == MeleeDispatchReason::kRear)
                 st.units[3].attackedFromDir[size_t(oppositeHexDirection(dir))] = true;
             AttackTestSeam seam;
-            seam.attackerFirePower = {400, amount};
+            seam.attackerFirePower = {amount};
             seam.noLeaderHit = true;
             AttackOptions opts;
             opts.testSeam = &seam;
@@ -162,10 +162,11 @@ TEST_CASE("Short and ranged shots apply rear or surprise to the affected defende
         };
         const auto ordinary = run(MeleeDispatchReason::kOrdinary, 400);
         const auto boosted = run(MeleeDispatchReason::kOrdinary, 600);
-        CHECK(ordinary.first == boosted.first);
+        REQUIRE(ordinary.first > boosted.first);
         REQUIRE(ordinary.second > boosted.second);
-        CHECK(run(MeleeDispatchReason::kRear, 400) == boosted);
-        CHECK(run(MeleeDispatchReason::kSurprise, 400) == boosted);
+        const auto expected = std::pair{ordinary.first, boosted.second};
+        CHECK(run(MeleeDispatchReason::kRear, 400) == expected);
+        CHECK(run(MeleeDispatchReason::kSurprise, 400) == expected);
     }
 }
 
@@ -204,7 +205,7 @@ TEST_CASE("Only a lone long-range defender takes the extra ranged fire multiplie
                                                 t.transFx, t.tileInfo, t.map, {});
         const int expectedKills = roundHalfAway(effectiveStrength(st.units[2]) * severity);
         AttackTestSeam seam;
-        seam.attackerFirePower = {400, 400};
+        seam.attackerFirePower = {400};
         seam.defenderFirePower = {0};
         seam.noLeaderHit = true;
         AttackOptions opts;
@@ -217,7 +218,7 @@ TEST_CASE("Only a lone long-range defender takes the extra ranged fire multiplie
     };
     check(505, 505, false, false, 600);
     check(505, 505, false, true, 900);
-    check(505, 505, true, false, 400);
+    check(505, 505, true, false, 300);
     check(505, 502, false, false, 400);
     check(502, 505, false, false, 400);
 }
@@ -435,10 +436,10 @@ TEST_CASE("Short and long fire apply each defender's prediction before the shot"
                                                     t.transFx, t.tileInfo, t.map, {.victimSlotOutcome = prediction});
             return roundHalfAway(effectiveStrength(st.units[idx]) * severity);
         };
-        const int firstLoss = losses(2, 400, 0);
-        const int secondLoss = losses(3, 201, 2);  // 401 * 0.5, rounded up
+        const int firstLoss = losses(2, weapon == 502 ? 401 : 301, 0);
+        const int secondLoss = losses(3, weapon == 502 ? 201 : 150, 2);  // round once after both factors
         AttackTestSeam seam;
-        seam.attackerFirePower = {400, 401};
+        seam.attackerFirePower = {401};
         seam.noLeaderHit = true;
         AttackOptions opts;
         opts.testSeam = &seam;
@@ -479,5 +480,45 @@ TEST_CASE("Only short fire retains a retreat prediction when the later check wou
         REQUIRE(result.ok);
         REQUIRE(result.defenderPreFireOutcome[0] == 1);
         CHECK(result.defenderOutcomeKind == (weapon == 502 ? CombatOutcomeKind::kRetreat : CombatOutcomeKind::kNone));
+    }
+}
+
+TEST_CASE("One forward draw feeds both defenders and only short fire carries the first bonus", "[shared67]") {
+    CombatFixture t;
+    t.weapons = weaponsWithIndirect();
+    for (auto& row : t.terrFx.rows) row.defendDamage7 = row.defendDamage8 = 0;
+    for (int weapon : {502, 505, 506}) {
+        CAPTURE(weapon);
+        auto st = pairState(t, weapon, {{2000, 1, kDefenderHex, 9001, 501, 2000},
+                                        {2001, 1, kDefenderHex, 9001, 501, 2000}});
+        if (weapon != 502) st.moveUnit(0, 200);
+        standInLine(st.units[0]);
+        standInLine(st.units[3]);  // only the first defender is surprised
+        st.units[2].spotted = true;
+        st.units[3].spotted = false;
+        AttackTestSeam seam;
+        seam.attackerFirePower = {400, 7};  // consuming the second entry would change the loss
+        seam.noLeaderHit = true;
+        AttackOptions opts;
+        opts.testSeam = &seam;
+        if (weapon == 506) opts.indirect = IndirectShot{kDefenderHex, true, kDefenderHex, true, 1};
+        const auto loss = [&](int idx, int amount) {
+            const auto severity = attackSeverity(st, idx, 0, amount, t.unitTypes, t.weapons, t.terrFx,
+                                                 t.transFx, t.tileInfo, t.map, {});
+            return roundHalfAway(effectiveStrength(st.units[idx]) * severity);
+        };
+        // Short carries 400 x 1.5. Long starts each slot at 400 x .75.
+        // Only the unspotted second defender takes the additional .55 factor.
+        const int first = loss(2, weapon == 502 ? 600 : 450);
+        const int second = loss(3, weapon == 502 ? 600 : weapon == 505 ? 300 : 165);
+        ScriptedRng rng({20});
+        const auto result = resolveAttack(st, 0, kDefenderHex,
+                                          {t.unitTypes, t.weapons, t.map, t.tileInfo, t.terrFx, t.transFx},
+                                          rng, nullptr, opts);
+        REQUIRE(result.ok);
+        REQUIRE(result.defenderCount == 2);
+        CHECK(std::count(rng.calls.begin(), rng.calls.end(), std::pair{0, 39}) == 1);
+        CHECK(2000 - st.units[2].men == first);
+        CHECK(2000 - st.units[3].men == second);
     }
 }

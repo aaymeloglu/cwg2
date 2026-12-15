@@ -115,18 +115,6 @@ TEST_CASE("Indirect multiplier table 0048e740:136-155", "[stage14][indirect]") {
     CHECK(indirectFireMultiplier(true, false, false) == 0.4);
 }
 
-TEST_CASE("FirePowerContext multiplier scales the deterministic firepower exactly", "[stage14][indirect]") {
-    auto f = fx(202, {{205, 1}});
-    FirePowerContext base;
-    FirePowerContext scaled;
-    scaled.indirectFireMultiplier = 0.7;
-    const double a = firePowerDeterministic(f.state, 0, 1, makeUnitTypes(), weaponsWithIndirect(), makeUniformTerrFx(),
-                                            f.trans, f.tiles, f.map, base, 0);
-    const double b = firePowerDeterministic(f.state, 0, 1, makeUnitTypes(), weaponsWithIndirect(), makeUniformTerrFx(),
-                                            f.trans, f.tiles, f.map, scaled, 0);
-    CHECK(b == a * 0.7);
-}
-
 TEST_CASE("Indirect target eligibility: empty allowed, friendly refused, Line of Fire ignored",
           "[stage14][indirect]") {
     auto f = fx(202, {{206, 0}}, {203});

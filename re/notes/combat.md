@@ -7727,9 +7727,7 @@ marks the hex. Both apply the bonus after the shooter's slot scale and
 before `00462700`, rounding the product (`48e20c..48e21e`, `48ebed..48ec16`).
 The rear flag records any rear hit. A surprise gets the same multiplier
 without setting that flag. The leader and return shots retain their own
-arguments. The port still draws firepower per defender and folds stack
-and indirect factors into that draw. The short wrapper's running amount
-(`48e21e`) has only one target with the shipped Specialist weapons.
+arguments. See Shared forward fire below for the amount carried between slots.
 
 ### Q3. `0048aba0` exchange 1, order of events (2D: A, V-melee)
 
@@ -9329,9 +9327,8 @@ Original pins:
   `48e365`. The port's return round (its counter-battery stand-in, `48eda6..48f131`) now runs after the
   pair, as the block it stands in for does.
 
-Seen again, not ported: `0048dee0` calls `004654d0` once (`48e129`, against slot 0) and reuses that
-firepower for every defender (`48e1b8..48e2ee`); the port draws firepower per defender. Already recorded
-for both wrappers under the Stage 16 T1 supply-order facts ("computed once against D0").
+Both wrappers compute the shot once against D0, as recorded under the Stage 16 T1 supply-order
+facts. See Shared forward fire below for the second slot.
 
 Grind attribution (`origin/main` vs each commit; the Stage 16 baseline command set):
 - #73: WASH2 t1h1 ranged attack 0→136, attacker casualties 3→2 (the port's return round reads the
@@ -9676,7 +9673,22 @@ rout store. Exercise the two wrappers separately and test a mixed stack.
   rechecks a predicted retreat but keeps 2 (`48f1ee..48f205`).
   Ordinary return fire and the separate duel remain under #11.
 
-The port still draws each slot's shot separately. In the short wrapper
-`48e21e` instead updates EDI and `48e2ee` jumps back to `48e1b8` with
-the previous rounded amount. Long stack and indirect rounding and the
-short amount carried into slot two remain open under #67.
+## Shared forward fire (#67)
+
+Use `shotFirePower` once for a nonempty target and pass each final amount to
+`fireShot`. Check the draw count, first-slot surprise, stack choice and
+independent spotting in a mixed stack. Leave return fire separate.
+
+- Short loads the first defender at `48e116`, calls `004654d0` at `48e129`
+  and scales EDI once for the attacker's initial outcome at `48e133..48e184`.
+  The prediction and flank factors at `48e1bc..48e202` precede rounding.
+  `48e216..48e21e` puts the result back in EDI and `48e2ee` loops to
+  `48e1b8` with that amount for the next defender.
+- Long loads the first defender at `48ea07` and calls `004654d0` at `48ea16`.
+  `48ea2f` saves the result to `00519e68`. Every iteration reloads it at
+  `48ea51`. After flank and prediction, `48eae9..48eb68` applies 0.75 to
+  both targets or, for Just Artillery, 1.25 to Range > 1 and 0.25 to the
+  other. A lone Range > 1 target gets 1.5. Indirect scaling uses each
+  target's mark at `48eb98..48ebed` before rounding at `48ebfb`.
+- Empty scatter still has no forward draw in the port. The counter-battery
+  sequence and the ordinary return round are separate from this change.

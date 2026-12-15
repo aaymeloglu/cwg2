@@ -7,16 +7,11 @@ namespace cwg2 {
 
 // Test-only injection for the oracle replay (Stage 16 T2a; spec T2a item 3): the amounts that depend on
 // the original's unknown CRT stream state. Reached through AttackOptions::testSeam, null in every shell,
-// AI and grind call; consumed only by fireShot (attack_steps.cpp), whose per-attack cursors
-// (AttackStepInputs::seamShots) walk the two lists.
-//
-// The firepower lists replace the rounded per-shot total attackFirePowerTotal returns -- which already
-// includes firePowerCore's stack-choice and indirect multipliers -- by role: `attackerFirePower` for the
-// attacker's shots (AF), `defenderFirePower` for the defenders' (DF), each front to back in the order that
-// role fires, so the replay does not depend on which side fires first. An exhausted list falls back to the
-// computed value. Any scaling the sequence applies to that total afterwards (a5's x0.25 / x0.5 for a
-// pre-fire outcome) stays outside the seam. The computed call is always made, so the firepower override
-// leaves the Rng stream unchanged.
+// AI and grind call. shotFirePower walks the two role lists in draw order.
+// `attackerFirePower` (AF) and `defenderFirePower` (DF) replace the rounded amounts before wrapper
+// scaling. Each role consumes its own list, so replay is independent of which side fires first.
+// The computed call always runs to preserve RNG order. It supplies the amount
+// when a list runs out. All later scaling stays outside the seam.
 //
 // `noLeaderHit` skips every leader-casualty roll (00462b80) outright: no roll, no draw (the Rng stream
 // loses those draws), and a skipped roll is not counted in AttackResult::leadersCasualty -- a skip, not a

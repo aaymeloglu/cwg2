@@ -114,11 +114,8 @@ struct MeleeExchange {
     FirePowerContext forwardFire(bool scaleDown, FirePowerCoverMode mode) const {
         return {.formula = FirePowerFormula::kForward,
                 .scaleDownFlag = scaleDown,
-                .twoDefenderStack = false,
-                .stackChoice = ctx.opts.choice,
                 .coverMode = mode,
-                .coverRearState = spec.coverRearState,
-                .indirectFireMultiplier = 1.0};
+                .coverRearState = spec.coverRearState};
     }
 
     // H (00465830), RNG on (arg 4 = 1 at every exchange-2 call, R6); it fixes cover mode 1.
