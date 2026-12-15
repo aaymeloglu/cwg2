@@ -1550,8 +1550,14 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
     if (shortRange)
         for (int defenderIdx : defenders)
             applyRoleDecrement(in, defenderIdx, TerrainDamageClass::kDefend, std::nullopt);
+    // 00463840 calls 00434230(target, shooter), also for a non-adjacent shot.
+    const int dir = defenders.empty() ? -1 : hexFacingDirection(result.defenderHexIdAtStart, attackerHexAtStart, t.map);
     for (int defenderIdx : defenders) {
         if (state.units[size_t(defenderIdx)].men <= 0) continue;
+        // 48e1ed / 48ea9c classify each slot. Only Range 1 writes the attacked-from bytes.
+        const auto reason = classifyAndMarkDefender(state, defenderIdx, dir, t.unitTypes, shortRange);
+        if (reason == MeleeDispatchReason::kRear) result.rearAttack = true;
+        const double defenderScale = reason == MeleeDispatchReason::kOrdinary ? 1.0 : 1.5;
         // A Range >= 1 attacker: the old gate's Range-0 term made the flag 0 (0048dee0 / 0048e740 pass 0).
         // 0048e740 (48eb98..48ebed) uses this defender slot's mark, after any scatter.
         const double forwardIndirectMultiplier =
@@ -1573,7 +1579,7 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
         // is the counter-battery shot of a defender, keyed on that defender's slot (#11).
         const ShotResult shot = fireShot(in, attackerIdx, defenderIdx, fire, SeverityInputs{.preparedCoverEligible = true},
                                          /*leaderArg=*/0, /*leaderRearBonus=*/shortRange,
-                                         &result.defenderCasualties, shortRange ? attackerSlot : 0);
+                                         &result.defenderCasualties, shortRange ? attackerSlot : 0, defenderScale);
         defenderCasualtiesByIdx.emplace_back(defenderIdx, shot.casualties.menKilled);
         tallyLeaderCasualty(result, shot.casualties, /*victimIsAttacker=*/false);
         // Stage 8 W3 per-attack org/health decrement, DEFENDER role (severityClass 3), in the forward step:
@@ -1823,30 +1829,19 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     }
 
     const int attackerHexAtStart = state.units[size_t(attackerIdx)].hexId;
-    // 00463840 at 48ac87: the cell's first occupant, before fixupDefenderSet's slot sort, mark = 1.
-    // The ranged and short paths read only kRear (engineering decision 14).
-    const MeleeDispatchReason reason =
-        classifyMeleeDispatch(state, attackerIdx, resolveHexId, unitTypes, weapons, /*mark=*/true);
-    result.rearAttack = reason == MeleeDispatchReason::kRear;
     result.attackerIdx = attackerIdx;
     result.attackerHexIdAtStart = attackerHexAtStart;
 
-    // Presentation dispatch (combat.h's own AttackResult::dispatch citation,
-    // presentation.h's CombatDispatch): the attacker's weapon Range column, plus
-    // 00463840's reason: 1 (rear) or 2 (surprise) runs 0048c510 (48ac97).
-    {
-        const int range = weaponIntCol(state.units[size_t(attackerIdx)], weapons, "Range", 0);
-        if (range <= 0)
-            result.dispatch =
-                reason != MeleeDispatchReason::kOrdinary ? CombatDispatch::kRearAttack : CombatDispatch::kMelee;
-        else if (range == 1)
-            result.dispatch = CombatDispatch::kShortNoReturn;
-        else
-            result.dispatch = CombatDispatch::kRangedMutual;
-    }
-    if (isMeleeDispatch(result.dispatch)) {
+    const int range = weaponIntCol(state.units[size_t(attackerIdx)], weapons, "Range", 0);
+    if (range <= 0) {
+        // 48ac87 checks the first occupant before the slot sort. Rear and surprise both enter 0048c510.
+        const auto reason = classifyMeleeDispatch(state, attackerIdx, resolveHexId, unitTypes, weapons, true);
+        result.rearAttack = reason == MeleeDispatchReason::kRear;
+        result.dispatch = reason == MeleeDispatchReason::kOrdinary ? CombatDispatch::kMelee : CombatDispatch::kRearAttack;
         result.meleeReason = reason;
         result.meleeReasonOriginal = reason;  // diagnostic, kept for the log's field order
+    } else {
+        result.dispatch = range == 1 ? CombatDispatch::kShortNoReturn : CombatDispatch::kRangedMutual;
     }
 
     // Charge price is sampled before casualties: input_ApplyAttackCommand

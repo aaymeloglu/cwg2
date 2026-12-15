@@ -1001,7 +1001,7 @@ struct AttackResult {
     // or a rejection from outside the ladder); the shell's 00490330 table
     // (rules/presentation.h attackRefusalFeedback) presents it.
     AttackRefusal refusal = AttackRefusal::kNone;
-    // 00463840's reason 1 (rear) only; the ranged and short paths' rear flag (engineering decision 14).
+    // 00463840 reason 1 only. Ranged and short fire record whether any defender was hit from behind.
     bool rearAttack = false;
     // The report's "Firepower" row (0048fb20: 48fe0f attacker, 48ff8c defender): each side's
     // reportFirepowerSums (attack_steps.h) after the attack minus before it (#97). Not

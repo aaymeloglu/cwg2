@@ -280,6 +280,7 @@ TEST_CASE("resolveAttack: a ranged attack's forward shot reads the attack's diff
     const CombatFixture t;
     const auto byHand = [&](int difficulty) {
         BattleModel model = rangedGrindModel(t);
+        standInLine(model.state.units[1]);  // isolate the difficulty term from surprise
         FixedRng rng(20);
         const FirePowerContext fire{.coverMode = FirePowerCoverMode::kNaturalForMelee};
         return forwardShotByHand(model.state, t, rng, fire, difficulty).menLost;
@@ -288,6 +289,7 @@ TEST_CASE("resolveAttack: a ranged attack's forward shot reads the attack's diff
     for (const int difficulty : {0, 1}) {
         CAPTURE(difficulty);
         BattleModel model = rangedGrindModel(t);
+        standInLine(model.state.units[1]);  // isolate the difficulty term from surprise
         FixedRng rng(20);
         AttackOptions opts;
         opts.eligibility.difficulty = difficulty;

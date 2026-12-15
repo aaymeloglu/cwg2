@@ -66,10 +66,12 @@ CasualtyResult applyShotCasualties(AttackStepInputs& in, int victimIdx, double s
 
 ShotResult fireShot(AttackStepInputs& in, int shooterIdx, int victimIdx, const FirePowerContext& fire,
                     SeverityInputs severity, int leaderArg, bool leaderRearBonus, int* casualtyAccumulator,
-                    int shooterSlotOutcome) {
+                    int shooterSlotOutcome, double defenderScale) {
     const RuleTables t = in.tables;
     ShotResult shot;
     shot.firePower = scaleBySlotOutcome(shotFirePower(in, shooterIdx, victimIdx, fire), shooterSlotOutcome);
+    // 48e1ed..48e21e and 48ea9c..48ec16: scale the rounded shot for this defender.
+    if (defenderScale != 1.0) shot.firePower = roundHalfAway(shot.firePower * defenderScale);
     shot.severity = attackSeverity(in.state, victimIdx, shooterIdx, shot.firePower, t.unitTypes, t.weapons, t.terrFx,
                                    t.transFx, t.tileInfo, t.map, severity);
     shot.casualties = applyShotCasualties(in, victimIdx, shot.severity, leaderArg, leaderRearBonus,

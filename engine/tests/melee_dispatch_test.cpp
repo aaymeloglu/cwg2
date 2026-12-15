@@ -15,6 +15,7 @@
 #include "gamedata/gamedata_paths.h"
 #include "gamedata/scenario.h"
 #include "rules/attack_plan.h"
+#include "rules/attack_test_seam.h"
 #include "rules/battle_state.h"
 #include "rules/combat.h"
 #include "rules/melee_resolution.h"
@@ -128,6 +129,63 @@ TEST_CASE("resolveAttack dispatches on the cell's first occupant, before the slo
         CHECK(r.dispatch == (artilleryFirst ? CombatDispatch::kMelee : CombatDispatch::kRearAttack));
         CHECK(r.meleeReason == (artilleryFirst ? MeleeDispatchReason::kOrdinary : MeleeDispatchReason::kSurprise));
     }
+}
+
+TEST_CASE("Short and ranged shots apply rear or surprise to the affected defender alone", "[flank67]") {
+    const CombatFixture t;
+    for (const int weapon : {502, 505}) {
+        CAPTURE(weapon);
+        const auto run = [&](MeleeDispatchReason reason, int amount) {
+            auto st = pairState(t, weapon, {{2000, 1, kDefenderHex, 9001, 501, 2000},
+                                            {2001, 1, kDefenderHex, 9001, 501, 2000}});
+            if (weapon == 505) st.moveUnit(0, 200);  // Range 5, three hexes away
+            standInLine(st.units[0]);
+            standInLine(st.units[2]);
+            if (reason != MeleeDispatchReason::kSurprise) standInLine(st.units[3]);
+            const int dir = directionFromTarget(kAttackerHex);
+            if (reason == MeleeDispatchReason::kRear)
+                st.units[3].attackedFromDir[size_t(oppositeHexDirection(dir))] = true;
+            AttackTestSeam seam;
+            seam.attackerFirePower = {400, amount};
+            seam.noLeaderHit = true;
+            AttackOptions opts;
+            opts.testSeam = &seam;
+            FixedRng rng(40);
+            const auto r = resolveAttack(st, 0, kDefenderHex,
+                                         {t.unitTypes, t.weapons, t.map, t.tileInfo, t.terrFx, t.transFx},
+                                         rng, nullptr, opts);
+            REQUIRE(r.ok);
+            REQUIRE(r.defenderCount == 2);
+            CHECK(r.rearAttack == (reason == MeleeDispatchReason::kRear));
+            for (const int idx : {2, 3}) CHECK(st.units[idx].attackedFromDir[size_t(dir)] == (weapon == 502));
+            return std::pair{st.units[2].men, st.units[3].men};
+        };
+        const auto ordinary = run(MeleeDispatchReason::kOrdinary, 400);
+        const auto boosted = run(MeleeDispatchReason::kOrdinary, 600);
+        CHECK(ordinary.first == boosted.first);
+        REQUIRE(ordinary.second > boosted.second);
+        CHECK(run(MeleeDispatchReason::kRear, 400) == boosted);
+        CHECK(run(MeleeDispatchReason::kSurprise, 400) == boosted);
+    }
+}
+
+TEST_CASE("A Specialist marks both occupants when its target choice selects just one", "[flank67]") {
+    const CombatFixture t;
+    auto st = healthyCombatModel(t, {{1000, 0, kAttackerHex, 9008, 502, 200},
+                                     {2000, 1, kDefenderHex, 9001, 501, 2000},
+                                     {2001, 1, kDefenderHex, 9007, 505, 2000}}).state;
+    for (auto& u : st.units) standInLine(u);
+    AttackOptions opts;
+    opts.choice = StackTargetChoice::kJustArtillery;
+    FixedRng rng(20);
+    const auto r = resolveAttack(st, 0, kDefenderHex,
+                                 {t.unitTypes, t.weapons, t.map, t.tileInfo, t.terrFx, t.transFx}, rng, nullptr, opts);
+    REQUIRE(r.ok);
+    CHECK(r.defenderCount == 1);
+    CHECK(r.defenderIdx == 2);
+    const int dir = directionFromTarget(kAttackerHex);
+    CHECK(st.units[1].attackedFromDir[size_t(dir)]);
+    CHECK(st.units[2].attackedFromDir[size_t(dir)]);
 }
 
 TEST_CASE("[corpus] 2FRED1 hex 1411 is an ordinary melee; KENNES1 Drury's Bn and King's Bde and 2VICKS1 hex 3201 "
