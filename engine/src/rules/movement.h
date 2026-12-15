@@ -415,12 +415,6 @@ bool stackPairAllowed(int moverStack, int occStack);
 // unclickable" render state to reproduce the original's finer distinction
 // with), not a fidelity claim about the original's own shading.
 //
-// AI CONSUMER (ai_turn_driver.cpp's `closestReachableHexToward`, via
-// `devMoveRangePtr()`): reads this SAME destinations-only map to pick a
-// candidate hex, so its own candidate set shrinks by exactly the
-// transit-only exclusion above too -- unchanged semantics, no separate
-// wiring for the AI seat.
-//
 // Enemy-occupied hexes are blocked for ordinary movement. Stage 13 T1
 // pins FUN_00415420 as the terminal attack/form cost, not an ordinary-move
 // exception; 00414e30's fourth argument bypasses ZOC for displacement.
@@ -437,9 +431,7 @@ bool stackPairAllowed(int moverStack, int occStack);
 // unit's own real-game unselectability for movement purposes) rather than
 // inventing a single-origin-hex reading the original never produces. Both
 // `legalMoves` and `computeMovePath` share this gate via their common
-// `floodFillMoveRange` core (movement.cpp) -- so does the AI seat's
-// `closestReachableHexToward` (ai_turn_driver.cpp), which reads this SAME
-// map via `devMoveRangePtr()`, with no separate wiring needed.
+// `floodFillMoveRange` core (movement_flow.cpp).
 std::unordered_map<int, int> legalMoves(const BattleState& state, int unitIdx,
                                         const SpreadTable& unitTypes, const ScenarioMap& map,
                                         const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
@@ -662,8 +654,10 @@ struct FleeAttackHexes {
 };
 FleeReach floodFleeRange(const BattleState& state, int unitIdx, int budget, const RuleTables& tables,
                          std::optional<FleeAttackHexes> attack, FleeMode mode);
-// 004975e0's decision flood, 0045d5d0(unit, 0, 1000, 0, 0): same table with Move costs.
-FleeReach floodWithdrawalRange(const BattleState& state, int unitIdx, const RuleTables& tables);
+// 0045d5d0(unit, 0, budget, 0, 0): Move costs, for withdrawal (497632)
+// and AI movement (4774cb). A single-target search can stop when the target is popped.
+FleeReach floodMoveDecisionRange(const BattleState& state, int unitIdx, int budget, const RuleTables& tables,
+                                 int target = -1);
 // 00414e30(U, D=to, S=from, mode)'s Flee (+0x1c) and Attack (+0x18) entries for one step, as 00498000
 // reads them; `mp` is the live MP the ZOC test reads (00498000 debits it as it walks). The ZOC
 // distance is measured from the unit's own hex (+0x8c). kRetreat: 00415680 on Flee and no ZOC test.

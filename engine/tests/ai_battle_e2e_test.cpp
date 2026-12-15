@@ -346,15 +346,8 @@ TEST_CASE("Stage 7 Task 15: BattleScreen builds its own AiTurnDriver only when "
 
 // --- Test 1b: the closing clamp fix behavioral tooth (Wave 7 Task K) ---
 
-TEST_CASE("Wave 7 Task K: an AI group several hexes from a stationary enemy, "
-         "with ample MP/turns, closes distance AND lands at least one attack "
-         "via the REAL driver [RE FUN_0043bb30; pre-fix-fail on `attacked` "
-         "specifically -- forced to Defend, the old countEnemiesWithinRange "
-         "substitute's own objectiveHex (nearest own-owned hex, none exist "
-         "here) never resolves an engagement, so the group never lands a "
-         "real attack even though its per-order rejection fallbacks "
-         "(tryRelocate's own small nudges) can still cause SOME incidental "
-         "displacement]") {
+TEST_CASE("an AI group with ample MP closes distance and attacks a stationary enemy through the driver "
+          "[RE FUN_0043bb30]") {
     Harness h;
     BattleModel m(makeClosableSchedule());
     m.playerSide = 1;  // human plays the stationary Union side

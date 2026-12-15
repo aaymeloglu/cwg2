@@ -297,12 +297,8 @@ public:
     // The computer's Rally of `unitIdx` (order 0x47 after its select; #302): the panel click's Rally with
     // the computer's answers and no window. See the definition.
     void aiRally(AppContext& ctx, int unitIdx);
-    // The move-range cache (hexId -> MP cost) for whatever's currently
-    // selected -- devAttackRangePtr's own sibling, same narrow-dev-seam
-    // rationale, needed by AiTurnDriver's own "closest reachable hex toward
-    // an out-of-range target" fallback (the port's own stand-in for
-    // ai_DrlProcessOrderMessage's state_RecomputeMoveRange/ExtractMovePath
-    // "walk toward the target" machinery, ai.md's own citation).
+    bool aiMoveToward(int unitIdx, int targetHex) { return input_.issueAiMoveToward(unitIdx, targetHex); }
+    // The selected unit's movement overlay.
     const std::unordered_map<int, int>* devMoveRangePtr() const { return input_.moveRangePtr(); }
     // The computer's Rest (AiTurnDriver; ai.md's Rest arm, tier 0x411): the 'R' command without the
     // ladder, which a computer half never opens (FUN_00483e50's silent auto-answer). `tier` is the
