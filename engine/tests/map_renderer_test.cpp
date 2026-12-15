@@ -78,7 +78,16 @@ UnitSpriteSet blankUnitSprites() {
 
 MapBitsSet blankMapBits() { return MapBitsSet::forTest(blankSheet(640, 480)); }
 
-UnitChromeSet blankChrome() { return UnitChromeSet::forTest(blankSheet(640, 480)); }
+MapBitsSet objectiveBits() {
+    IndexedImage sheet = blankSheet(640, 480);
+    sheet.pixels[64 * 640 + 354] = 7;  // owner 0
+    sheet.pixels[64 * 640 + 424] = 8;  // owner 1
+    sheet.pixels[64 * 640 + 284] = 9;  // neutral
+    sheet.pixels[424 * 640 + 4] = 10;  // movement shading
+    return MapBitsSet::forTest(std::move(sheet));
+}
+
+UnitChromeSet blankChrome() { return {}; }
 
 SpreadTable blankUnitTypesTable() {
     static const std::string text = "ID\tGfx id#\tclass\tStack\t3Sizes?\r\n";
@@ -960,13 +969,9 @@ TEST_CASE("renderUnits: dug-in unit draws the entrenchment (shovel) marker") {
 }
 
 TEST_CASE("renderUnits: VP flag marker draws at its hex in the owning side's art") {
-    IndexedImage chromeSheet = blankSheet(640, 480);
-    // vpFlag(0) -> cellX=3, cellY=0 -> rect(210,0,70,60); vpFlag(1) -> cellX=4 -> rect(280,0,70,60).
-    chromeSheet.pixels[4 * 640 + 214] = 7;
-    chromeSheet.pixels[4 * 640 + 284] = 8;
-    UnitChromeSet chrome = UnitChromeSet::forTest(std::move(chromeSheet));
+    UnitChromeSet chrome = blankChrome();
     UnitSpriteSet sprites = blankUnitSprites();
-    MapBitsSet mapBits = blankMapBits();
+    MapBitsSet mapBits = objectiveBits();
     SpreadTable unitTypes = miniUnitTypes();
     TileSet tiles = TileSet::forTest(miniTileInfo(), {blankSheet(640, 480)});
     ModifierCells mods = ModifierCells::forTest(blankSheet(70, 60));
@@ -993,18 +998,20 @@ TEST_CASE("renderUnits: VP flag marker draws at its hex in the owning side's art
     const ScreenXY p11 = hexToScreen(cam, 1, 2);
     REQUIRE(fb.pixel(p10.x + 4, p10.y + 4) == 7);
     REQUIRE(fb.pixel(p11.x + 4, p11.y + 4) == 8);
+
+    // 00442890 draws flags before the movement shading in 004b7a40.
+    const std::unordered_map<int, int> reachable;
+    renderer.renderUnits(fb, cam, model, &reachable);
+    CHECK(fb.pixel(p11.x + 4, p11.y + 4) == 10);
 }
 
 // #77 (0045ae60, pins-77.md R1): the flag is gated on the map, not on an owner entry. An owned hex
 // without a VP value draws nothing, a supply hex (.MHX field 18) draws no flag whoever owns it, and an
-// unowned VP hex has no art (vpFlag(2) is empty).
-TEST_CASE("renderUnits: VP flag needs a VP value and no supply flag; owner 2 draws nothing (#77)") {
-    IndexedImage chromeSheet = blankSheet(640, 480);
-    chromeSheet.pixels[4 * 640 + 214] = 7;  // vpFlag(0)
-    chromeSheet.pixels[4 * 640 + 284] = 8;  // vpFlag(1)
-    UnitChromeSet chrome = UnitChromeSet::forTest(std::move(chromeSheet));
+// unowned VP hex uses the neutral flag.
+TEST_CASE("renderUnits: VP flag needs a VP value and no supply flag; owner 2 is neutral (#77, #109)") {
+    UnitChromeSet chrome = blankChrome();
     UnitSpriteSet sprites = blankUnitSprites();
-    MapBitsSet mapBits = blankMapBits();
+    MapBitsSet mapBits = objectiveBits();
     SpreadTable unitTypes = miniUnitTypes();
     TileSet tiles = TileSet::forTest(miniTileInfo(), {blankSheet(640, 480)});
     ModifierCells mods = ModifierCells::forTest(blankSheet(70, 60));
@@ -1029,18 +1036,15 @@ TEST_CASE("renderUnits: VP flag needs a VP value and no supply flag; owner 2 dra
     const ScreenXY a = hexToScreen(cam, 1, 1), b = hexToScreen(cam, 1, 2), c = hexToScreen(cam, 2, 1);
     CHECK(fb.pixel(a.x + 4, a.y + 4) == 0);
     CHECK(fb.pixel(b.x + 4, b.y + 4) == 0);
-    CHECK(fb.pixel(c.x + 4, c.y + 4) == 0);
+    CHECK(fb.pixel(c.x + 4, c.y + 4) == 9);
 }
 
 // Stage 38 A3: the flag gate reads the cell's live list8, so a melee-created VP hex gains its flag and a
 // hex the battle zeroed loses it.
 TEST_CASE("renderUnits: the VP flag gate reads the live list8, not the loaded field 8", "[stage38][vp]") {
-    IndexedImage chromeSheet = blankSheet(640, 480);
-    chromeSheet.pixels[4 * 640 + 214] = 7;  // vpFlag(0)
-    chromeSheet.pixels[4 * 640 + 284] = 8;  // vpFlag(1)
-    UnitChromeSet chrome = UnitChromeSet::forTest(std::move(chromeSheet));
+    UnitChromeSet chrome = blankChrome();
     UnitSpriteSet sprites = blankUnitSprites();
-    MapBitsSet mapBits = blankMapBits();
+    MapBitsSet mapBits = objectiveBits();
     SpreadTable unitTypes = miniUnitTypes();
     TileSet tiles = TileSet::forTest(miniTileInfo(), {blankSheet(640, 480)});
     ModifierCells mods = ModifierCells::forTest(blankSheet(70, 60));

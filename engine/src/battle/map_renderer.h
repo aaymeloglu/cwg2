@@ -23,32 +23,13 @@ namespace cwg2 {
 
 struct MapReportPaint;
 
-// Hex-outline selection chrome (blue at-rest / white selected friendly / red
-// selected enemy — unitgfx.md gap 6) and the VP/objective flag marker (gap
-// 5), both drawn in the original from an UNNAMED UI-overlay sheet
-// (DAT_005f4e90, loaded by FUN_00454970) via sprite_PutSpriteClipped's
-// variable-size sprite-record mechanism — not render_DrawTileCell's fixed
-// grid every other CellRef source in this codebase uses. That sheet's source
-// .lbm filename was never pinned (round-4 Item 3, re/notes/battlefield.md —
-// checked every plausible candidate), but its PIXELS were: a live memory
-// dump (round-5b, same doc) recovered the outline ring itself, a complete,
-// clean 71x61 hollow gold/tan hexagon (`DAT_005f4e90`'s own registered rect,
-// w/h = HexGeometry::kCellW/kCellH + 1 — one px larger than the ordinary
-// unit-art cell, presumably to hug the hex's own edge). The port can't ship
-// that gitignored dump as a runtime asset, so outline() now serves a
-// PROCEDURALLY GENERATED ring instead (generate(), map_renderer.cpp) —
-// traced from HexGeometry's own flat-top hex proportions (kXPitch/kCellW/
-// kCellH are already a flat-top-hex-consistent set: kXPitch ≈ 3/4*kCellW,
-// kCellH ≈ kCellW*sqrt(3)/2, the standard relations) and validated row-by-row
-// against the recovered dump — see generate()'s own citation for the exact
-// match rate. VP-flag art is UNCHANGED (still no sheet, still nullopt) —
-// unrelated to this fix, its own .lbm gap is untouched.
+// Unit and grid outlines. The original uses sprite_PutSpriteClipped
+// (00454970, DAT_005f4e90). generate() traces the 71x61 and 36x31
+// rings recovered from memory (battlefield.md, map-zoom.md).
 class UnitChromeSet {
 public:
     enum class Outline { kBlueAtRest, kWhiteSelected, kRedSelectedEnemy, kGrid };
 
-    // vpFlag()-only test seam (unchanged from before this task).
-    static UnitChromeSet forTest(IndexedImage sheet);
     // outline()-only test seam: a caller-supplied ring sheet, laid out at
     // generate()'s own kOutlineCellW/H pitch (map_renderer.cpp) — used where
     // a test wants to control the exact ring pixels (e.g. proving draw
@@ -64,13 +45,8 @@ public:
     // Friendly at-rest (blue) / friendly selected (white) / enemy selected
     // (red) hex outline.
     std::optional<CellRef> outline(Outline kind) const;
-    // VP/objective flag in the owning side's art. side in [0,2). Placeholder
-    // layout: cellX = 3+side, cellY = 0. Still no source .lbm (unrelated gap,
-    // untouched by Item 2) — always nullopt outside of forTest().
-    std::optional<CellRef> vpFlag(int side) const;
 
 private:
-    std::unique_ptr<IndexedImage> sheet_;         // vpFlag only
     bool halfZoom_ = false;
     std::unique_ptr<IndexedImage> outlineSheet_;  // outline only (generate()/forTestOutline())
 };
@@ -125,7 +101,7 @@ public:
     // shading): when non-null, every visible hex whose id is NOT a key of
     // this map gets MapBitsSet::moveRangeUnreachable()'s dither overlay
     // drawn UNDER the unit layer (matching FUN_004b7a40's "pre-unit hex
-    // decoration" role, same as the VP flag below) -- the caller
+    // decoration" role) -- the caller
     // (BattleScreen) owns computing/caching this set via rules::legalMoves
     // for whichever unit is selected (recomputed on selection change and
     // after each move, per the plan's own caching directive); nullptr means
