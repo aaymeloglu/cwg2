@@ -218,12 +218,6 @@ void drawHexRingCell(IndexedImage& img, int width, int slot, uint8_t colorIndex)
 
 }  // namespace
 
-UnitChromeSet UnitChromeSet::forTest(IndexedImage sheet) {
-    UnitChromeSet c;
-    c.sheet_ = std::make_unique<IndexedImage>(std::move(sheet));
-    return c;
-}
-
 UnitChromeSet UnitChromeSet::forTestOutline(IndexedImage sheet) {
     UnitChromeSet c;
     c.outlineSheet_ = std::make_unique<IndexedImage>(std::move(sheet));
@@ -270,11 +264,6 @@ std::optional<CellRef> UnitChromeSet::outline(Outline kind) const {
     const int width = halfZoom_ ? HexGeometry::width(true) + 1 : kOutlineCellW;
     const int height = halfZoom_ ? HexGeometry::height(true) + 1 : kOutlineCellH;
     return gridCell(outlineSheet_.get(), int(kind), 0, width, height);
-}
-
-std::optional<CellRef> UnitChromeSet::vpFlag(int side) const {
-    if (!sheet_ || side < 0 || side >= 2) return std::nullopt;
-    return gridCell(sheet_.get(), 3 + side, 0, HexGeometry::kCellW, HexGeometry::kCellH);
 }
 
 MapRenderer::MapRenderer(const TileSet& tiles, const ModifierCells& mods, const UnitSpriteSet& sprites,
@@ -425,28 +414,28 @@ void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const B
             const ScreenXY pos = hexToScreen(cam, col, row);
             const int hexId = col * 100 + row;
 
+            // 0045ae60 / 0045b110 use the live VP pair before 004b7a40
+            // paints the grid and movement shading. F11 changes the owner row.
+            const MapHex* hex = hexAt(map, hexId);
+            const auto vp = model.state.vpPairAt(hex, hexId);
+            if (vp[0] || vp[1]) {
+                if (values) {
+                    for (int side : {0, 1}) {
+                        if (vp[side] == 0) continue;
+                        if (auto cell = mapBits_->vpValueSide(side)) blit(fb, *cell, pos.x, pos.y);
+                    }
+                }
+                if (hex && !isSupplyHex(*hex, 0) && !isSupplyHex(*hex, 1))
+                    if (auto cell = mapBits_->vpOwner(model.state.ownerAt(hexId), values))
+                        blit(fb, *cell, pos.x, pos.y);
+            }
             if (model.display.grid) {  // 004b7a40, before movement shading
                 if (auto cell = chrome_->outline(UnitChromeSet::Outline::kGrid)) blit(fb, *cell, pos.x, pos.y - 1);
             }
-            // 0045ae60 draws F11 backgrounds independently of Display's VP toggle.
-            if (values) {
-                const auto vp = model.state.vpPairAt(map, hexId);
-                for (int side : {0, 1}) {
-                    if (vp[side] == 0) continue;
-                    if (auto cell = mapBits_->vpValueSide(side)) blit(fb, *cell, pos.x, pos.y);
-                }
-                const MapHex* hex = hexAt(map, hexId);
-                if ((vp[0] || vp[1]) && hex && !isSupplyHex(*hex, 0) && !isSupplyHex(*hex, 1))
-                    if (auto cell = mapBits_->vpValueOwner(model.state.ownerAt(hexId)))
-                        blit(fb, *cell, pos.x, pos.y);
-            }
 
             // Movement-range shading (Stage 6 Task 8, gameplay.md §1):
-            // drawn BEFORE the VP flag/unit layers below (matching
-            // FUN_004b7a40's own "pre-unit hex decoration" ordering) so
-            // units and the flag marker still show through/over it, the
-            // same way the original layers unit art over the terrain
-            // sweep. Every visible hex NOT a key of `reachableHexes` gets
+            // drawn before the unit layers below. Every visible hex
+            // that is not a key of `reachableHexes` gets
             // the dither overlay -- see map_renderer.h's own citation for
             // why the set itself is the CALLER's job, not recomputed here.
             //
@@ -484,28 +473,6 @@ void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const B
                     // 004b7a40 LAB_004b7be7: mark 2 -> DAT_005a8da0 (P-13).
                     if (const auto blind = mapBits_->attackRangeIndirectBlind()) blit(fb, *blind, pos.x, pos.y);
                 }
-            }
-
-            // VP/objective flag (0045ae60 / 0045b110, FUN_004b7a40's "pre-unit
-            // hex decoration", drawn before the unit loop). A supply hex
-            // (.MHX field 18 set for either side, 45ae8d / 45ae98) draws the
-            // supply icon instead and never a flag; otherwise a hex with a VP
-            // value for either side (field 8) draws the flag of its owner byte
-            // (plain mode: owner read at 45b07b; owner 0, 1, 2 = unowned draw
-            // 005acee0 / 0058f190 / 005a8bb0 at 45b0a4 / 45b0c8 / 45b0ec;
-            // 45afd2 is the value mode's read). The
-            // writer polarity (the owner is the side that last stepped in,
-            // 0045c1e0) is Stage 6 Task 12's. vpFlag has no production sheet,
-            // and neither the unowned sprite (005a8bb0) nor the supply icon has
-            // art here: those draw nothing. re/export/stage29-evidence/pins-77.md R1.
-            if (!values) {
-                const MapHex* hex = hexAt(map, hexId);
-                const bool supply = hex && (isSupplyHex(*hex, 0) || isSupplyHex(*hex, 1));
-                // The cell's live list8 (melee and drift change it; a melee-created hex gains its flag).
-                const std::array<int, 2> vp = model.state.vpPairAt(hex, hexId);
-                const bool objective = vp[0] != 0 || vp[1] != 0;
-                if (!supply && objective)
-                    if (const auto flag = chrome_->vpFlag(model.state.ownerAt(hexId))) blit(fb, *flag, pos.x, pos.y);
             }
 
             // Occupants: BattleState's own hex index (Task 6 -- previously

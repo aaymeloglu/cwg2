@@ -64,9 +64,9 @@ std::optional<CellRef> MapBitsSet::vpValueSide(int side) const {
     return cell(7, side);
 }
 
-std::optional<CellRef> MapBitsSet::vpValueOwner(int owner) const {
+std::optional<CellRef> MapBitsSet::vpOwner(int owner, bool values) const {
     if (!sheet_ || owner < 0 || owner > 2) return std::nullopt;
-    return cell(owner == 2 ? 4 : 5 + owner, 0);
+    return cell(owner == 2 ? 4 : 5 + owner, values ? 0 : 1);
 }
 
 }  // namespace cwg2

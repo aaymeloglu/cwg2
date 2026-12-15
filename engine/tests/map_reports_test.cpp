@@ -171,9 +171,9 @@ TEST_CASE("F11 reads both changed VP values, omits zero and uses value-mode MAPB
     CHECK(bits.vpValueSide(0)->srcX == 490);
     CHECK(bits.vpValueSide(0)->srcY == 0);
     CHECK(bits.vpValueSide(1)->srcY == 60);
-    CHECK(bits.vpValueOwner(0)->srcX == 350);
-    CHECK(bits.vpValueOwner(1)->srcX == 420);
-    CHECK(bits.vpValueOwner(kUnownedHex)->srcX == 280);
+    CHECK(bits.vpOwner(0, true)->srcX == 350);
+    CHECK(bits.vpOwner(1, true)->srcX == 420);
+    CHECK(bits.vpOwner(kUnownedHex, true)->srcX == 280);
 }
 
 TEST_CASE("Half-map reports use the compact offsets and field widths", "[map-zoom][map-reports]") {

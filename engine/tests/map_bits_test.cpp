@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "battle/map_bits.h"
+#include "corpus_util.h"
 
 using namespace cwg2;
 
@@ -178,4 +179,31 @@ TEST_CASE("MapBitsSet accessors yield nullopt with no sheet loaded") {
     REQUIRE_FALSE(mb.dugInMarker(0, 0).has_value());
     REQUIRE_FALSE(mb.orgMarkerSelected().has_value());
     REQUIRE_FALSE(mb.moveRangeUnreachable().has_value());
+}
+
+TEST_CASE("Bundled objective flags use the active MAPBITS sheet at both scales", "[vp]") {
+    for (bool half : {false, true}) {
+        for (bool night : {false, true}) {
+            const auto bits = MapBitsSet::load(test::bundledGamePaths(), night, half);
+            CHECK_FALSE(bits.vpOwner(-1, false));
+            CHECK_FALSE(bits.vpOwner(3, false));
+            const int width = half ? 35 : 70, height = half ? 30 : 60;
+            constexpr int columns[] = {5, 6, 4};
+            for (int owner : {0, 1, 2}) {
+                CAPTURE(half, night, owner);
+                const auto flag = bits.vpOwner(owner, false);
+                REQUIRE(flag);
+                CHECK(flag->srcX == columns[owner] * width);
+                CHECK(flag->srcY == height);
+                CHECK(flag->w == width);
+                CHECK(flag->h == height);
+                int painted = 0;
+                for (int y = 0; y < height; ++y)
+                    for (int x = 0; x < width; ++x)
+                        painted += flag->sheet->pixels[(flag->srcY + y) * flag->sheet->width + flag->srcX + x] != 0;
+                CHECK(painted > 0);
+                CHECK(painted < width * height);
+            }
+        }
+    }
 }
