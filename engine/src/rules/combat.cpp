@@ -175,6 +175,15 @@ StackChoiceModal stackChoiceRequired(const BattleState& state, int attackerIdx, 
 
 namespace {
 
+// 004664c0 and 00464f70 use the same signed square for Range <= 1.
+// Each caller supplies its own hex order. A lifted hex reads as zero.
+double combatElevationDelta(const ScenarioMap& map, int first, int second, int weaponRange) {
+    const auto* a = hexAt(map, first);
+    const auto* b = hexAt(map, second);
+    const double d = double(a ? a->elevGrid : 0) - double(b ? b->elevGrid : 0);
+    return weaponRange > 1 ? d : std::abs(d) * d;
+}
+
 // Shared core between attackFirePowerTotal (rngTerm from a real CRT roll)
 // and firePowerDeterministic (Task 11's own preview seam, added Task 10
 // polish round -- team-lead's own review item: attackFirePowerTotal always
@@ -291,11 +300,9 @@ double firePowerCore(const BattleState& state, int attackerIdx, int defenderIdx,
                              : rangedWeaponPowerTerm(attacker, weapons,
                                                      hexDistance(attacker.hexId, state.units[size_t(defenderIdx)].hexId));
 
-    // term4 -- the ALREADY-PINNED elevation factor (combat.md "Fire
-    // estimate" section): heightDelta between the attacker's and defender's
-    // hexes. MapHex::elevGrid exists and calcAttackNumber reads it; this
-    // separate firepower elevation factor remains unported and uses 1.0.
-    const double term4 = 1.0;
+    // 4655d5 and 4658f3 both pass shooter then target to 004664c0 (466508..46657c).
+    const double term4 = 1.0 + 0.1 * combatElevationDelta(
+        map, attacker.hexId, state.units[size_t(defenderIdx)].hexId, attackerWeaponRange);
 
     // term5 -- FUN_00466590, the shooter's defenses-this-turn discount (fire_terms.h).
     const double term5 = defensesThisTurnTerm(state, attacker, difficulty);
@@ -515,8 +522,7 @@ int attackFirePowerTotal(const BattleState& state, int attackerIdx, int defender
                      rngTerm, context, difficulty);
     int firePower = roundHalfAway(firePowerD);
     // FUN_004654d0/00465830 round first, then cap only values above 9900.
-    // Valid roster data produces nonnegative firepower; no lower clamp is in
-    // the original return tail (Stage 12 pin, re/notes/combat.md).
+    // There is no lower clamp in the original return tail (Stage 12 pin, re/notes/combat.md).
     firePower = std::min(firePower, 0x26ac);
     return firePower;
 }
@@ -1068,45 +1074,11 @@ double attackNumberCore(const BattleState& state, int unitIdx, int targetHexId, 
     const TerrainEffectSum terrainSum =
         terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, targetHexId, &TerrFxRow::morale);
     const double terrainTerm = terrainSum.resolved ? double(terrainSum.total) : 0.0;
-    // elevationDelta (Stage 10 Task 6, issue #23 elevation half; closes the
-    // gap #17 tracked). `00464f70:16-22`'s own raw reads: `param_3` (the
-    // ACTING unit's own hex) resolves into `local_14/local_8`, `param_2`
-    // (the OPPONENT's hex) into `local_10/local_c`; `uVar3 = opponent.+0x38 -
-    // ownHex.+0x38` (SAME hex-record `+0x38` field as `MapHex::elevGrid`,
-    // Task 1's static pin -- `combat_FireEstimateElevationFactor`/
-    // `004664c0`'s own elevGrid[hex] read and the climb-penalty step 7 in
-    // `movement.cpp:379` both confirm this is the same field), zeroed when
-    // `param_4==7` (this port's `indirectFire` flag -- the indirect-fire
-    // mode gets no facing/elevation penalty). An unresolvable hex (should
-    // not happen for a live battle hex, but `hexAt` can return null for a
-    // synthetic/out-of-range fixture) is treated as elevation 0 for that
-    // side, matching every other `terrainEffectSum` caller's "never invent a
-    // value" convention -- DISCLOSED here since this is the one place in
-    // this function that reads `map` directly rather than through
-    // `terrainEffectSum`.
-    // `ownHexOverride` (Stage 11 Task 3, combat.h's own citation): -1 (every
-    // pre-existing caller) means "use the unit's own LIVE hexId", exactly
-    // the prior behavior; `planCharge` passes the attack-FROM hex instead
-    // (`00464a70:16,45`'s own `param_3`), since a Charge plan evaluates the
-    // elevation term for a hex the unit hasn't actually moved to yet.
+    // 00464f70 subtracts the opponent-minus-acting delta except in mode 7.
+    // 00464a70 passes its proposed attack hex before committing the approach.
     const int ownHexId = ownHexOverride >= 0 ? ownHexOverride : unit.hexId;
-    const MapHex* ownHex = indirectFire ? nullptr : hexAt(map, ownHexId);
-    const MapHex* oppHex = indirectFire ? nullptr : hexAt(map, targetHexId);
-    double elevationDelta =
-        indirectFire ? 0.0 : double((oppHex ? oppHex->elevGrid : 0) - (ownHex ? ownHex->elevGrid : 0));
-    // `00464f70:23-26`'s own second gate: only when the ACTING unit's own
-    // weapon (`param_1`'s `unk_0x4+100` weapon index, i.e. THIS `unit`, not
-    // `opponent`) has WEAPON.TXT "Range" < 2 does the raw delta get run
-    // through the branchless-abs bit-trick (`(x ^ (x>>31)) - (x>>31)`) and
-    // multiplied back by the UNABSOLUTE `uVar3` -- `abs(x) * x`, a
-    // signed-magnitude SQUARE that preserves the delta's sign, NOT a plain
-    // `abs(x)` (a plain abs would erase the sign the raw bytes keep). Range
-    // >= 2 (this file's existing `weaponIntCol` reader, used everywhere else
-    // in this file for the SAME WEAPON.TXT column) skips this gate entirely
-    // and subtracts the raw signed delta below.
-    if (weaponIntCol(unit, weapons, "Range", 0) < 2) {
-        elevationDelta = std::abs(elevationDelta) * elevationDelta;
-    }
+    const double elevationDelta = indirectFire ? 0.0 : combatElevationDelta(
+        map, targetHexId, ownHexId, weaponIntCol(unit, weapons, "Range", 0));
     return scaledAttackNumber(friendlyCount, leaderStat, terrainTerm, elevationDelta);
 }
 }  // namespace

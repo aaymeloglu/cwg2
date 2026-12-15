@@ -35,19 +35,9 @@ namespace {
 //   result = round(product * 0.01)               // _DAT_004ea200
 //   clamp [0, 99]
 //
-// elevFactor: the real functions gate `combat_FireEstimateElevationFactor`'s
-// CALL on a 6-hex "org-marker" adjacency scan (FUN_00474650, walking the
-// queried unit's own six neighbors against g_MapHexGrid's org-marker cell)
-// for the Own variant, or fall through to it unconditionally for long-range
-// weapons in the Enemy variant. This port does NOT reproduce that control
-// flow: `combat_FireEstimateElevationFactor` itself needs a per-hex
-// elevation grid (00636378) that doesn't exist in gamedata/ yet -- the SAME
-// gap combat.cpp's firePowerCore already carries for its own term4 -- so the
-// factor is a fixed 1.0 regardless of whether the real call would have
-// fired. Porting the adjacency-scan control flow around a term that's
-// already numerically a no-op would be dead weight, not extra fidelity; a
-// future pass that adds the elevation grid should also revisit gating this
-// call.
+// The panel estimates have no map or live target hex. They retain a neutral
+// factor and omit the Own adjacency scan (00474650) and Enemy range gate.
+// Combat with a target uses 004664c0 in firePowerCore (#68).
 //
 // Cover/dug-in and (non-cavalry) formation: NEITHER wrapper's own callgraph
 // includes FUN_00466220 (firePowerCore's own cover term, term2) or any

@@ -40,14 +40,8 @@ namespace cwg2 {
 // consistent with an HQ unit's own zero/near-zero supply column, not a
 // class==4 special case in the formula itself).
 
-// combat_FireEstimateForOwnUnit (00465b50): "how hard would MY selected
-// unit hit" -- the reference unit (g_DefendingUnitNum in the original, an
-// attack-target designation this port's BattleState has no equivalent for)
-// only ever gates the elevation-factor CALL in the real function; since
-// that factor is already a fixed 1.0 default in this port (no per-hex
-// elevation grid, the SAME gap firePowerCore's own term4 carries -- see
-// fire_estimate.cpp), the gate has NO numeric effect here, so this port
-// takes no reference parameter at all (documented, not silently dropped).
+// combat_FireEstimateForOwnUnit (00465b50). This estimate has no map or
+// g_DefendingUnitNum reference, so it retains a neutral elevation factor.
 // `difficulty` (every function in this file): DAT_005f3df8, the arm of 00466190
 // (fireEstimateBaseTerm) -- Prefs::difficulty in the shell, 0 in the grind.
 int fireEstimateForOwnUnit(const BattleState& state, int queriedIdx, const SpreadTable& unitTypes,

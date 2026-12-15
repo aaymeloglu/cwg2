@@ -746,7 +746,7 @@ citation convention the removed `formula.h` established, Task 9).
 | body-term scale (defend/cavalry) | `_DAT_004ea710` | `33 33 33 33 33 33 f3 3f` | **1.2** | `combat_FpInfDefendAndCavalry` |
 | body-term scale (attack/dismounted/charge) | `_DAT_004ea718` | `9a 99 99 99 99 99 f1 3f` | **1.1** | `combat_FpInfAttackAndCavalry`, `combat_FpCavDismountedAttack`, `combat_FpInfCharge` (ex-`combat_WeapHthcf`, see rename below) |
 | men-count scale (dismounted/charge) | `_DAT_004ea790` | `9a 99 99 99 99 99 e9 3f` | **0.8** | `combat_FpCavDismountedAttack`, `combat_FpInfCharge` |
-| fire-estimate elevation-factor scale | `_DAT_004ea1c8` | `9a 99 99 99 99 99 b9 3f` | **0.1** | `combat_FireEstimateElevationFactor` (`004664c0`, fire-estimate lane, not combat resolution — see below) |
+| fire-estimate elevation-factor scale | `_DAT_004ea1c8` | `9a 99 99 99 99 99 b9 3f` | **0.1** | `combat_FireEstimateElevationFactor` (`004664c0`, also in both live formulas, #68) |
 | fire-estimate elevation-factor bias | `_DAT_004ea208` | `00 00 00 00 00 00 f0 3f` | **1.0** | `combat_FireEstimateElevationFactor` (`004664c0`) |
 
 **The "double `k1`" finding (a real arithmetic fact, not a decompiler
@@ -1512,14 +1512,9 @@ what was open above:
   the flat "Power" column reading — they have no live target/distance to
   index the array by at all, a genuinely different (and still bounded)
   simplification, not the same open item anymore.
-- Step 3's "isolated" adjacency scan and step 5's conditional gating around
-  the elevation-factor CALL have NO numeric effect on this port: the
-  elevation factor itself needs a per-hex elevation grid (`00636378`) that
-  doesn't exist in `gamedata/` yet — the SAME gap `firePowerCore`'s own
-  term4 already carries — so it's a fixed `1.0` regardless of which branch
-  would have called it. The adjacency-scan control flow was NOT ported
-  (dead weight around an already-no-op term); a future pass adding the
-  elevation grid should revisit this.
+- The panel estimates omit step 3's adjacency scan and step 5's elevation gate.
+  They have no target hex or map and retain a factor of 1.0. The combat
+  formulas have both hexes and read the map (#68).
 - Step 6's supply-tier gate constant is `_DAT_004ea2b0 = 5.0`
   (raw-PE-verified this task, sanity-checked against three already-known
   constants). `DAT_004ec18c` itself has no named `rules/` source (the SAME
@@ -1558,17 +1553,18 @@ what was open above:
   (where this port DOES show a formation effect, the mounted/dismounted
   0.8 strength scale) rather than infantry.
 
-**`combat_FireEstimateElevationFactor` (`004664c0`) — the elevation/
-"terrain-distance" factor, exact arithmetic:**
-```
-heightDelta = elevGrid[hexB] - elevGrid[hexA]      // 00636378 grid, a DIFFERENT array than the
-                                                     // firepower formula's 005e176b height-byte grid
-if weaponFlag > 1 (long-range-ish weapon class):
-    term = heightDelta
-else:
-    term = abs(heightDelta) * heightDelta            // signed-quadratic, same idiom as the attack firepower variant
-factor = term * 0.1 + 1.0                             // _DAT_004ea1c8 / _DAT_004ea208
-```
+**Live firepower elevation, term 4 (#68).** Both `004654d0` (`4655c4..4655da`)
+and `00465830` (`4658e2..4658f8`) pass the shooter, its current hex and
+its opponent's current hex to `004664c0`. The two reads at `466508` and
+`46652c` use `00636378` (MHX field 6, hex record +0x38). Set d to **shooter
+minus target** elevation. The shooter's weapon Range at +0x8c selects
+d for Range > 1 and abs(d) × d otherwise (`466555..466568`). The factor
+is 1.0 plus that signed value times 0.1 (`46656f..46657c`, constants
+`004ea208` and `004ea1c8`). For a two-level rise this gives 0.6 at Range 1
+and 0.8 at Range 2. The port shares the delta calculation with `00464f70`,
+whose two hexes are passed in reverse order and whose mode 7 bypass
+applies only to the attack number. Both deterministic predictions and
+rolled shots use the factor. The panel estimates remain separate.
 
 **Reconciliation with gameplay.md §8's "enemy distance is irrelevant"
 observation — VERDICT: the factor is real but was likely never EVALUATED
@@ -3959,16 +3955,8 @@ touch the routCheck denominator question (port `combat.cpp:1081-1096`,
 "Stage 6 bug 8a") -- no incidental settlement to record; that item stays
 exactly where the Stage 6 backlog left it.
 
-6. **Data-source gaps in `attackFirePowerTotal`** (both already cited at
-   their own call sites, consolidated here for Task 15's grep): the port's
-   firepower term does not yet read the existing `MapHex::elevGrid` field
-   (term4 stays the 1.0 no-op --
-   the SAME gap the dead pipeline's `moraleCheckValue` carried before its
-   removal in PR #30); no per-attack DEFENSE-COUNT tracking exists in
-   `BattleState` yet (term5/supportTerm stays 1.0). The defense-count gap
-   is low-risk for a fresh battle's first attacks (nothing has defended yet
-   either way); the elevation gap is real on sloped terrain and will
-   produce numbers that diverge from the shipped game there.
+6. **Resolved.** `firePowerCore` reads the MHX elevation for term 4 (#68)
+   and the unit's defense count for term 5 (`00466590`).
 7. **RESOLVED (Stage 7 Task 9 fix round, 2026-07-16) -- confirmed by a direct
    full-body read of `0048e740`'s decompiled source (not just body-length/
    shape), plus a NEW finding this same read surfaced.** The return-fire
@@ -6167,10 +6155,9 @@ defender mode 0, existing melee/rear HandtoHand returns, and rear cover
 state through the predictor and morale paths. The first original melee/rear
 F-mode-0 defender shots identified above remain a separate sequencing gap;
 these tests do not claim to add that exchange. The third original aggregate
-consumer `00464330`, nested counter-battery GH #11, and the independent
-firepower elevation/support terms remain deferred. `MapHex::elevGrid` exists
-and is used by `calcAttackNumber`; the distinct firepower elevation factor
-still uses a 1.0 no-op. Earlier Task 10/Wave 5 statements about an untraced
+consumer `00464330` and nested counter-battery GH #11 were deferred.
+See the term 4 (#68) and term 5 pins for the later elevation and support
+work. Earlier Task 10/Wave 5 statements about an untraced
 cover gate describe their historical checkpoints; the Stage 12 T3/T4
 checkpoints above describe the current cover and ratio behavior.
 
