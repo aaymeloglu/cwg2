@@ -26,13 +26,31 @@ void BattleScreenInput::playUnitVoice(int unitIdx, SoundFxAction action) {
     if (const auto wav = voiceForUnit(unitIdx, action)) sfx_->play(*wav);
 }
 
+namespace {
+ScreenXY stepDelta(const Camera& camera, int from, int to) {
+    const auto a = hexToScreen(camera, from / 100, from % 100);
+    const auto b = hexToScreen(camera, to / 100, to % 100);
+    return {b.x - a.x, b.y - a.y};
+}
+
+// 004c5ce0 counts the origin and samples every four pixels through the endpoint.
+int stepPoints(ScreenXY d) { return (std::max(std::abs(d.x), std::abs(d.y)) + 7) / 4; }
+}  // namespace
+
 double BattleScreenInput::stepSeconds(int from, int to) const {
     if (!prefs_ || !prefs_->moveSpeed || !camera_) return kMoveStepSeconds;
-    // 004c5ce0 samples the longer axis every four pixels. Use the current camera's pitch.
-    const auto a = hexToScreen(*camera_, from / 100, from % 100);
-    const auto b = hexToScreen(*camera_, to / 100, to % 100);
-    const int points = (std::max(std::abs(a.x - b.x), std::abs(a.y - b.y)) + 7) / 4;
-    return kMoveStepSeconds + points * prefs_->moveSpeed / 1000.0;
+    return kMoveStepSeconds + stepPoints(stepDelta(*camera_, from, to)) * prefs_->moveSpeed / 1000.0;
+}
+
+ScreenXY MoveAnimation::offset(const Camera& camera) const {
+    if (step >= path.size()) return {};
+    const auto d = stepDelta(camera, step == 0 ? originHex : path[step - 1], path[step]);
+    const int points = stepPoints(d);
+    const int frame = std::min(points - 1, int(points * elapsed / durations[step]));
+    // Neighbours are either on the same column or one column over. On the latter,
+    // 4c5d97..4c5dad advances y only when accumulated |dy| strictly exceeds |dx|.
+    const int ySteps = d.x == 0 ? frame : (frame * std::abs(d.y) - 1) / std::abs(d.x);
+    return {d.x == 0 ? 0 : (d.x > 0 ? 4 : -4) * frame, (d.y > 0 ? 4 : -4) * ySteps};
 }
 
 double MoveAnimation::remainingSeconds() const {

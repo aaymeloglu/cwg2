@@ -148,6 +148,36 @@ TEST_CASE("Movement and scrolling use the options delays during play", "[battle-
     CHECK_FALSE(s.moveAnimating());
 }
 
+TEST_CASE("#296 a slow diagonal walk holds each four-pixel point and its voice", "[battle-options]") {
+    BattleOptionsFixture f;
+    f.prefs.moveSpeed = Prefs::kMaxSpeed;
+    f.begin();
+    REQUIRE(f.screen.devIssueMove(6, 5).ok);  // 505 -> 605: +53, +30
+    const auto voice = BattleScreenTestApi::devLastWalkVoice(f.screen);
+    REQUIRE(voice);
+    const double seconds = kMoveStepSeconds + 15 * .150;
+    CHECK(voice->second == Catch::Approx(seconds));
+
+    MoveAnimation walk;
+    walk.originHex = 505;
+    walk.path = {605};
+    walk.durations = {seconds};
+    const auto point = [&](double frame) {
+        walk.elapsed = frame * seconds / 15;
+        return walk.offset(*f.screen.camera());
+    };
+    CHECK(point(.99).x == 0);
+    CHECK(point(1.1).x == 4);
+    CHECK(point(1.9).y == 0);
+    CHECK(point(2.1).y == 4);
+    CHECK(point(14.9).x == 56);  // final sample overshoots by three, then the unit snaps to 605
+    CHECK(point(14.9).y == 28);
+    f.screen.update(f.ctx, seconds - .01);
+    CHECK(f.screen.moveAnimating());
+    f.screen.update(f.ctx, .02);
+    CHECK_FALSE(f.screen.moveAnimating());
+}
+
 TEST_CASE("Changing either speed preserves the other speed in battle and on disk", "[battle-options]") {
     BattleOptionsFixture f;
     f.prefs.moveSpeed = 4;

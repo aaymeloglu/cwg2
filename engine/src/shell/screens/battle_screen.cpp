@@ -3122,13 +3122,7 @@ void BattleScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
             const MoveAnimation& ma = *moveAnim_;
             const int hex = (ma.step == 0) ? ma.originHex : ma.path[ma.step - 1];
             animSprite = MoveAnimSprite{ma.unitIdx, hex, input_.visibleOnWalk(ma.unitIdx, hex)};
-            if (ma.step < ma.path.size()) {
-                const int to = ma.path[ma.step];
-                const auto a = hexToScreen(*camera_, hex / 100, hex % 100);
-                const auto b = hexToScreen(*camera_, to / 100, to % 100);
-                const double progress = std::min(1.0, ma.elapsed / ma.durations[ma.step]);
-                animSprite->offset = {int((b.x - a.x) * progress), int((b.y - a.y) * progress)};
-            }
+            animSprite->offset = ma.offset(*camera_);
         }
         // Stage 14 T4 (P-13): input_.indirectBlindPtr() is the mark-2 subset.
         std::optional<MapReportPaint> reportPaint;

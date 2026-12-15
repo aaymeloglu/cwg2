@@ -39,16 +39,7 @@ inline constexpr double kMoveStepSeconds = 0.075;
 // impact voice, util_DelayMs(300) again (490bc1).
 inline constexpr double kRangedFireSeconds = 2 * 0.300;
 
-// Stage 6 Task 8's own move-order camera animation state (BattleScreen::
-// update() drives it -- see that method's own citation on why the unit
-// sprite itself doesn't visually interpolate, only the camera pans through
-// the path). Hoisted out of BattleScreen (where it started as a private
-// nested struct) so issueMoveOrder/handleMapLeftClick -- now here -- can
-// still start it exactly as they did before this split; BattleScreen keeps
-// OWNING the `std::optional<MoveAnimation>` itself (passed by reference,
-// same as moveRange_ used to be) since update()/moveAnimating()/
-// endMoveAnimation() are all BattleScreen-only concerns this extraction
-// doesn't touch.
+// BattleScreen owns the walk while the rules already have the unit at its final hex.
 struct MoveAnimation {
     std::vector<int> path;  // computeMovePath's own result, hex-by-hex
     size_t step = 0;
@@ -66,6 +57,7 @@ struct MoveAnimation {
     // Freeze the step times with the voice. Options and zoom can change mid-walk.
     std::vector<double> durations;
     double remainingSeconds() const;
+    ScreenXY offset(const Camera& camera) const;  // 004c5ce0, from the start of the current step
     // The approach M completes before its A is heard or shown (00416c10, #299).
     std::optional<AttackResult> followingAttack;
 };

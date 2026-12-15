@@ -200,6 +200,18 @@ time standing in for the animated walk, whose per-hex time is 15-16 frames x the
 `[0x5f3df3]` ms (`004c4d00`; the slider is #296). A walk of no stepped hex only stops. Coordinator
 ruling, Stage 53: loop plus stop, and this bound. Pins: `re/export/stage53-evidence/pins-s53-move.md`.
 
+**Movement speed and points (#296).** Both zooms call `004c5ce0`. For a longer-axis
+distance `d`, the count is `(d + 7) >> 2` (`4c5d55`, `4c5dcd`), starting at the origin.
+A column step advances x by 4 and advances y by 4 whenever accumulated |dy| exceeds
+|dx| (`4c5d97..4c5dad`). At full zoom the last of the 15 points for (+53,+30) is
+(+56,+28), then the sprite settles on the destination. Row steps take 16 points.
+At half zoom (+27,+15) and (0,+30) take 8 and 9. The loops wait for the move slider
+byte at `005f3df3` after each point (`4c50b9`, `4c5540`). They advance the point index
+by 1 + twice the byte at `005f3e06` (`4c514d`, `4c55d3`), zero at offset 0x16 in the
+shipped `WIN95/flags.cfg`. The port keeps the existing 75 ms drawing allowance per hex,
+adds the 0–150 ms per point and freezes the step times and voice duration at walk start.
+A rendering tick samples the current point, so it can skip points at fast speeds.
+
 **Every start ends the same row first (Stage 55, #298).** `004af510` calls `004af5f0(row)` (`4af544..4af545`)
 after its gates and before `audio_LoadWavIntoSlot`, for any loop count. A row never sounds twice at once:
 two attacks back to back restart the Attack voice. Port: `SfxPlayer::start`, the slot step shared by
