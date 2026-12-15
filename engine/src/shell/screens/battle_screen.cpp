@@ -280,6 +280,9 @@ void BattleScreen::finishEndTurn(AppContext& ctx) {
     // No order's Skip outlives its half. A guard only: settleAutoSelect already drops a Skip whose side
     // is not up, at the first idle moment of the next half.
     input_.clearPendingAutoSkip();
+    // End Turn can interrupt an ordinary march. The move has committed,
+    // but its voice and camera tracking belong to the outgoing half.
+    endMoveAnimation();
     // 004bf710 closes the ending side's half first: its arrivals, then the held-hex VP accrual and
     // drift (0045a8a0 at 4bf7bf, #108), both ahead of the flip and the battle-end check, so the last
     // half's accrual counts in the grade. The day test reads the ending half's schedule row.

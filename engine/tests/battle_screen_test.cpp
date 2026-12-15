@@ -763,6 +763,26 @@ TEST_CASE("Stage 33: a left click on the current side's panel unit's hex toggles
     CHECK(s.undoEmpty());
 }
 
+TEST_CASE("#131: a committed march stops tracking the outgoing player at handover", "[panel131]") {
+    Harness h;
+    Prefs prefs;
+    prefs.moveSpeed = Prefs::kMaxSpeed;
+    h.ctx.prefs = &prefs;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    pressEnter(s, h.ctx);
+    REQUIRE(s.devIssueMove(5, 7).ok);
+    REQUIRE(s.moveAnimating());
+    const int stops = BattleScreenTestApi::devWalkVoiceStopCount(s);
+    s.handleEvent(h.ctx, UiEvent::ctrl('T'));
+    REQUIRE(s.resupplyModalOpen());
+    pressEnter(s, h.ctx);
+    REQUIRE(s.model().state.currentSide == 1);
+    CHECK(s.model().state.units[0].hexId == 507);
+    CHECK_FALSE(s.moveAnimating());
+    CHECK(BattleScreenTestApi::devWalkVoiceStopCount(s) == stops + 1);
+}
+
 TEST_CASE("#131: the outgoing selection leaves no range shading under the handover", "[panel131]") {
     Harness h;
     BattleScreen s(makeTestModel());
