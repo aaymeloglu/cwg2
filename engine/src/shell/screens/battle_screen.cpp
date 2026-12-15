@@ -1455,11 +1455,11 @@ void BattleScreen::playCombatClips(AppContext& ctx, const AttackResult& result, 
     // case): every wrapper's unconditional lookups hit, and no HQ weapon has a Range above 0.
     if (std::none_of(steps.begin(), steps.end(), isClip)) return;
     // What the original sounds before the wrapper tail plays the queue (presentAttackResult's holdSeconds: the
-    // snapped walks' Rout voices, 00490430's fire and impact, an approach walk) gets that long first.
+    // snapped walks' Rout voices, 00490430's fire and impact) gets that long first.
     // Port bound: the frame on screen during the hold is the last one drawn.
     if (holdSeconds > 0 && ctx.holdAudio) ctx.holdAudio(holdSeconds);
     // video_EnterVideoMode (00403aa0) 403d37: audio_StopSfxAll as the clip queue starts. Whatever is left of
-    // the Attack voice (finalizeAttack) is cut here and does not resume after the clips (004040f0 resumes
+    // the Attack voice (presentAttackCue) is cut here and does not resume after the clips (004040f0 resumes
     // only the music).
     if (ctx.sfx) ctx.sfx->stopAll();
     for (const PresentationStep& step : steps)
@@ -1467,6 +1467,27 @@ void BattleScreen::playCombatClips(AppContext& ctx, const AttackResult& result, 
 }
 
 void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& result) {
+    // Stage 8 W1-C: logged here -- the ONE choke point every resolved attack
+    // (a real click, devIssueAttack, AiTurnDriver's own devIssueAttack calls,
+    // and the resumed stack-choice-modal path below) funnels through, per
+    // this screen's own module-level citation on why the move funnel differs.
+    if (result.ok && combatLog_) {
+        // Stage 8 W2-C: stat9 read HERE, after resolveAttack has already
+        // applied this attack's casualties/morale -- the POST-attack value
+        // (combat_log.h's own combatLogStat9For citation), not a pre-attack
+        // snapshot.
+        combatLog_->logAttack(model_.state.turn, model_.state.currentSide,
+                              combatLogUnitLabel(model_, result.attackerIdx),
+                              combatLogUnitLabel(model_, result.defenderIdx), result,
+                              combatLogStat9For(model_, result.attackerIdx),
+                              combatLogStat9For(model_, result.defenderIdx));
+    }
+
+    if (moveAnim_ && moveAnim_->followingAttack) return;
+    showAttackResult(ctx, result);
+}
+
+void BattleScreen::showAttackResult(AppContext& ctx, const AttackResult& result) {
     modalQueue_.clear();
     pendingAttackTable_.reset();  // stale-table hardening: the !ok path never sets it below
     modalQueuePurpose_ = result.ok ? ModalQueuePurpose::kAttackResult : ModalQueuePurpose::kAttackRefusal;
@@ -1480,26 +1501,6 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
         return;
     }
 
-    // Stage 8 W1-C: logged here -- the ONE choke point every resolved attack
-    // (a real click, devIssueAttack, AiTurnDriver's own devIssueAttack calls,
-    // and the resumed stack-choice-modal path below) funnels through, per
-    // this screen's own module-level citation on why the move funnel differs.
-    if (combatLog_) {
-        // Stage 8 W2-C: stat9 read HERE, after resolveAttack has already
-        // applied this attack's casualties/morale -- the POST-attack value
-        // (combat_log.h's own combatLogStat9For citation), not a pre-attack
-        // snapshot.
-        combatLog_->logAttack(model_.state.turn, model_.state.currentSide,
-                              combatLogUnitLabel(model_, result.attackerIdx),
-                              combatLogUnitLabel(model_, result.defenderIdx), result,
-                              combatLogStat9For(model_, result.attackerIdx),
-                              combatLogStat9For(model_, result.defenderIdx));
-    }
-
-    // Stage 7 Task 9: combat SMK clips play HERE -- sound already fired in
-    // finalizeAttack (battle_screen_input.cpp, BEFORE this call), and this
-    // runs before any modal is queued below (av.md's own sound-then-clips-
-    // then-modal ordering, av.md's video-mode contract).
     // 00498be0's retreat moves and 00497760's flights run inside the wrappers, before 0048e740/the wrapper
     // tail plays the queued clips. A retreat move is 0045c1e0 with fleeing_unit 1 (44d785): the Rout voice
     // (45c3e0..45c3f3) when the unit is visible (004b79b0) and its
@@ -1517,11 +1518,8 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
     // impact (490b84) and waits 300 again (490bc1), before 0048e740's tail reaches 00404260. A Yes to the
     // counter-battery question 0x6b ([0x4f9ee4], 490e4d) adds a second pair (490f9b..4911c7); the port asks no
     // such question (#11), so it holds for the one pair. Port bounds: the impact voice starts with the Attack
-    // voice (finalizeAttack), not 300 ms after it, and the shell sprite is not drawn.
+    // voice (presentAttackCue), not 300 ms after it, and the shell sprite is not drawn.
     if (result.dispatch == CombatDispatch::kRangedMutual) holdSeconds = std::max(holdSeconds, kRangedFireSeconds);
-    // An approach walk still in flight (#299: the port animates it after the attack): the original walks it,
-    // Movement voice and all, before the attack, so its remaining bound joins the hold.
-    if (moveAnim_) holdSeconds = std::max(holdSeconds, moveAnim_->remainingSeconds());
     playCombatClips(ctx, result, holdSeconds);
     // P-4: zero defenders (an indirect shot's empty final hex) -- 0048e740:95's
     // Attacker-fires clip only; 00462190/0048f7a0 (Morale/VPs, after-combat
@@ -2183,9 +2181,7 @@ void BattleScreen::openFlankWarningModal() {
 }
 
 OrderResult BattleScreen::devIssueMove(int toCol, int toRow) {
-    const OrderResult result = input_.issueMoveOrder(toCol * 100 + toRow);
-    if (input_.pendingBoardExit()) openBoardExitModal();
-    return result;
+    return input_.issueMoveOrder(toCol * 100 + toRow);
 }
 
 void BattleScreen::openBoardExitModal() {
@@ -2210,7 +2206,6 @@ void BattleScreen::onBoardExitModalDismissed(AppContext& ctx) {
     }
     const std::optional<BoardExitResult> exited = input_.resolvePendingBoardExit(yes);
     if (!exited) return;
-    endMoveAnimation();  // its unit has left the board
     const int side = exited->side;
     if (model_.selectedUnit == exited->unitIdx) model_.selectedUnit.reset();
     if (hud_.lastSelected(side) == exited->unitIdx) hud_.noteSelection(side, -1);
@@ -2311,6 +2306,7 @@ void BattleScreen::enter(AppContext& ctx) {
     pendingResupply_ = PendingResupply::kNone;
     unitCycle_.reset();  // a load or a new battle rebuilds the queue (40c4dd)
     input_.clearPendingAutoSkip();
+    input_.clearPendingBoardExit();
     // Stage 6 Task 13: no overlay open at battle start.
     overlay_.reset();
     pendingOverlay_ = OverlayTransition::kNone;
@@ -2519,6 +2515,9 @@ void BattleScreen::enter(AppContext& ctx) {
 }
 
 void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
+    // A second order, Undo or End Turn must not replace the walk or change sides before
+    // its pending question or attack. Ordinary moves remain interruptible.
+    if (moveAnim_ && (moveAnim_->followingAttack || input_.pendingBoardExit())) return;
     if (commanderHoldMs_ > 0) {
         commanderHeldInput_.push_back(e);
         return;
@@ -2785,10 +2784,6 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
         // The map order gesture issues orders for the side playing, so a computer half refuses it.
         if (!aiControlsCurrentSide() && camera_ && !e.rightButton && !hudConsumed) {
             const std::optional<AttackResult> atk = input_.handleMapLeftClick(e.x, e.y);
-            if (input_.pendingBoardExit()) {  // a move, never an attack, stashed it (#76)
-                openBoardExitModal();
-                return;
-            }
             // Wave 5 Task M: a triggering click against a HUMAN attacker
             // stashes a pending combat-choice attack instead of resolving --
             // openStackChoiceModal() (below) owns opening the right modal;
@@ -2904,11 +2899,7 @@ void BattleScreen::update(AppContext& ctx, double dtSeconds) {
         return;
     }
     // The queue has already filtered silent notices. Every visible box blocks the AI.
-    if (openModal_ != ModalKind::kNone && !(openModal_ == ModalKind::kBoardExit && moveAnim_)) {
-        // The board-exit modal opens with the move (the original asks after the last step's relocation)
-        // and lets the walk finish under it; opening it at the walk's end instead is QUALITY-LEDGER S38-6.
-        return;
-    }
+    if (openModal_ != ModalKind::kNone) return;
 
     // Stage 6 Task 8: the move-order camera animation, while one is in
     // flight, takes over from edge-scroll for this frame (a player's mouse
@@ -2933,7 +2924,16 @@ void BattleScreen::update(AppContext& ctx, double dtSeconds) {
             if (input_.visibleOnWalk(moveAnim_->unitIdx, hex)) recenterCameraIfHexOutsideViewport(hex);
             ++moveAnim_->step;
         }
-        if (moveAnim_->step >= moveAnim_->path.size()) endMoveAnimation();
+        if (moveAnim_->step >= moveAnim_->path.size()) {
+            auto attack = std::move(moveAnim_->followingAttack);
+            endMoveAnimation();
+            if (attack) {
+                input_.presentAttackCue(*attack);
+                showAttackResult(ctx, *attack);
+            } else if (input_.pendingBoardExit()) {
+                openBoardExitModal();
+            }
+        }
         return;
     }
 

@@ -255,12 +255,8 @@ void BattleScreenInput::finishMove(int unitIdx, const std::vector<int>& path, in
     // Three callers reach it (orders.md): the M order (44d55f) passes 0; 00498be0's retreat move
     // (0044d710, 44d78b) and 00497760's flight (497d68) pass 1, and their voices belong to the attack's
     // presentation (BattleScreen::presentAttackResult). This is an order, so always Movement. It ends with
-    // the animation (BattleScreen::endMoveAnimation). With a pending board exit the voice plays too: the
-    // original stops it at the last step before the modal (45c9ed); the port opens the modal at once and
-    // the voice ends with the walk under it (QUALITY-LEDGER S38-6). Port bound: an approach move's walk is
-    // animated after its attack has resolved, so its voice overlaps the attack's sounds; in the original
-    // the walk, and its voice, end first (45cb64 runs before the 'A').
-    // A walk still in flight (an approach move whose attack did not wait for it) ends here first.
+    // the animation (BattleScreen::endMoveAnimation), before the board-exit question (45c9ed)
+    // or any presentation of an attack that follows this order (45cb64).
     if (moveAnim_) stopWalkVoice(moveAnim_->voice);
     if (!path.empty()) {
         const bool audible = visibleOnWalk(unitIdx, originHex);

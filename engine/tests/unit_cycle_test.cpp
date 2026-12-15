@@ -634,6 +634,7 @@ TEST_CASE("#175 a board exit selects the unit Next would have picked, centres on
     enterPastModal(s, h);
     BattleScreenTestApi::unitCycleForTest(s).setDone(kD, true);  // Next from A passes D by
     REQUIRE(s.devIssueMove(5, 6).ok);
+    s.update(h.ctx, 10.0);
     REQUIRE(BattleScreenTestApi::boardExitModalOpen(s));
     CHECK(selected(s) == kA);  // the move's tail waits for the answer
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // Yes
@@ -654,6 +655,7 @@ TEST_CASE("#175 with no other unit to pick, the board exit leaves nothing select
     enterPastModal(s, h);
     for (const int u : {kB, kC, kD}) BattleScreenTestApi::unitCycleForTest(s).setDone(u, true);
     REQUIRE(s.devIssueMove(5, 6).ok);
+    s.update(h.ctx, 10.0);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // Yes: 0044a3e0 returns the exiting unit itself
     REQUIRE(s.model().state.units[kA].outcomeCode == kOutcomeExited);
     CHECK_FALSE(s.model().selectedUnit);
@@ -668,6 +670,7 @@ TEST_CASE("#175 No on the board-exit modal keeps the selection and runs the move
     BattleScreen s(std::move(m));
     enterPastModal(s, h);
     REQUIRE(s.devIssueMove(5, 6).ok);
+    s.update(h.ctx, 10.0);
     REQUIRE(BattleScreenTestApi::boardExitModalOpen(s));
     CHECK_FALSE(done(s, kA));
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // No

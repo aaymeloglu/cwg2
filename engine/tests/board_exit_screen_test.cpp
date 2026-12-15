@@ -64,13 +64,15 @@ TEST_CASE("#76 a human move onto the side's VP supply hex asks modal 0x76 with t
     BattleScreenTestApi::modelForTest(s).state.setVpPair(506, {45, 0});  // the live value, not .MHX field 8
     const int voices = movementVoices(s);
     REQUIRE(s.devIssueMove(5, 6).ok);
+    REQUIRE(s.moveAnimating());
+    CHECK_FALSE(BattleScreenTestApi::boardExitModalOpen(s));
+    s.update(h.ctx, 10.0);
     REQUIRE(BattleScreenTestApi::boardExitModalOpen(s));
     const ConfirmModal* modal = BattleScreenTestApi::boardExitModal(s);
     CHECK(modal->message() == "Do you wish to exit the board for 45 victory points?");
     CHECK(modal->leftLabel() == "No");
     CHECK(modal->rightLabel() == "Yes");
-    // #262: the walk voice starts with the walk (45c3f3), not after the answer; 45c9ed stops it before the
-    // modal, which the port's walk finishes under (QUALITY-LEDGER S38-6).
+    // #262: the walk voice starts with the walk (45c3f3) and stops before the question (45c9ed).
     CHECK(movementVoices(s) == voices + 1);
     CHECK(s.model().state.units[0].hexId == 506);
 }
@@ -82,6 +84,9 @@ TEST_CASE("#76 No keeps the unit and its undoable move, and plays no voice", "[s
     BattleScreenTestApi::modelForTest(s).state.vpOwner[506] = 0;  // already held: no 'N' sync
     const int voices = movementVoices(s);
     REQUIRE(s.devIssueMove(5, 6).ok);
+    REQUIRE(s.moveAnimating());
+    CHECK_FALSE(BattleScreenTestApi::boardExitModalOpen(s));
+    s.update(h.ctx, 10.0);
     REQUIRE(BattleScreenTestApi::boardExitModalOpen(s));
     const BattleState moved = s.model().state;
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // No (7)
@@ -102,6 +107,9 @@ TEST_CASE("#76 Yes exits the unit: VP added, off the board, no undo, the next un
     const int stops = BattleScreenTestApi::devWalkVoiceStopCount(s);
     const std::array<int, 2> vp = s.model().state.vpAccrued;
     REQUIRE(s.devIssueMove(5, 6).ok);
+    REQUIRE(s.moveAnimating());
+    CHECK_FALSE(BattleScreenTestApi::boardExitModalOpen(s));
+    s.update(h.ctx, 10.0);
     REQUIRE(BattleScreenTestApi::boardExitModalOpen(s));
     REQUIRE_FALSE(s.undoEmpty());
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // Yes (6)
@@ -140,6 +148,9 @@ TEST_CASE("#76 Yes on the side's last unit ends the battle at once (0046c670's t
     BattleScreen s(makeExitModel(/*secondConfed=*/false));
     enterAndSelect(s, h, 505);
     REQUIRE(s.devIssueMove(5, 6).ok);
+    REQUIRE(s.moveAnimating());
+    CHECK_FALSE(BattleScreenTestApi::boardExitModalOpen(s));
+    s.update(h.ctx, 10.0);
     REQUIRE(BattleScreenTestApi::boardExitModalOpen(s));
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
     CHECK(s.model().state.units[0].outcomeCode == kOutcomeExited);
@@ -154,6 +165,7 @@ TEST_CASE("#76 an AI seat never asks: 00477660 answers 0x76 with 7", "[stage38-c
     BattleScreen s(std::move(m));
     enterAndSelect(s, h, 505);
     REQUIRE(s.devIssueMove(5, 6).ok);
+    s.update(h.ctx, 10.0);
     CHECK_FALSE(BattleScreenTestApi::boardExitModalOpen(s));
     CHECK(s.model().state.units[0].hexId == 506);
     CHECK(s.model().state.units[0].outcomeCode == kOutcomeActive);
@@ -166,11 +178,14 @@ TEST_CASE("#76 with no AI seat both sides are asked (hotseat)", "[stage38-c]") {
     REQUIRE(s.model().state.currentSide == 1);
     enterAndSelect(s, h, 1010);
     REQUIRE(s.devIssueMove(10, 11).ok);
+    REQUIRE(s.moveAnimating());
+    CHECK_FALSE(BattleScreenTestApi::boardExitModalOpen(s));
+    s.update(h.ctx, 10.0);
     REQUIRE(BattleScreenTestApi::boardExitModalOpen(s));
     CHECK(BattleScreenTestApi::boardExitModal(s)->message() == "Do you wish to exit the board for 30 victory points?");
 }
 
-TEST_CASE("#76 the modal paints, opens from a map click, and the move keeps walking under it", "[stage38-c]") {
+TEST_CASE("#76 a map click finishes its walk before asking about the exit", "[stage38-c]") {
     Harness h;
     installMenuFont(h.ctx);
     BattleScreen s(makeExitModel(true));
@@ -182,15 +197,22 @@ TEST_CASE("#76 the modal paints, opens from a map click, and the move keeps walk
     REQUIRE(countIndex(before, 63) == 0);
 
     s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 6));
+    const auto moved = s.model().state;
+    s.handleEvent(h.ctx, UiEvent::ctrl('T'));
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));
+    CHECK(s.model().state == moved);
+    CHECK_FALSE(BattleScreenTestApi::confirmModalOpen(s));
+    CHECK(BattleScreenTestApi::devWalkVoiceStopCount(s) == 0);
+    REQUIRE(s.moveAnimating());
+    CHECK_FALSE(BattleScreenTestApi::boardExitModalOpen(s));
+    s.update(h.ctx, 10.0);
     REQUIRE(BattleScreenTestApi::boardExitModalOpen(s));
     IndexedFramebuffer open;
     s.render(h.ctx, open);
     CHECK(countIndex(open, 63) > 100);  // the wood-framed panel
 
-    REQUIRE(s.moveAnimating());
-    for (int i = 0; i < 20 && s.moveAnimating(); ++i) s.update(h.ctx, 0.25);
     CHECK_FALSE(s.moveAnimating());
-    CHECK(BattleScreenTestApi::boardExitModalOpen(s));
+    CHECK(BattleScreenTestApi::devWalkVoiceStopCount(s) == 1);
 
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));
     IndexedFramebuffer closed;
