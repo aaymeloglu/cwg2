@@ -303,3 +303,39 @@ resolutions; data-dat.md carries the `.scn` resolution and its vestige status
   (Since resolved in Task 19 — see udt.md/org.md: the field is a plain
   UNITTYPE id, no sentinel fallthrough; the "echelon sentinel" reading was
   refuted.)
+
+## Vacant posts after a temporary command (#417)
+
+Plan for the hospital pass: keep the #201 restoration for an available
+officer. Check both the single-command case and the overlapping commands
+that trigger a cycle on the following reload. Keep the tier scan intact.
+
+On BIGEAST side 0 with the ending history decay, Bull2H ends in a draw
+on turn 48 (10751/8370). The trace into Cross3 shows B. Kirby (1081)
+temporarily leading both Bee's Brigade (1074) and 2nd Division (1046).
+The 4th AL (1075) still names him as permanent commander. Its minted
+stand-in is gone after the write-back (`004adfb4..004ae049`, #189).
+
+When Bee recovers, `004ac790` reads his temporary commander at `004ac883`
+and sends Kirby back to his permanent post before reinstating Bee. At a
+vacancy the original reads a stale index. The port's #201 restoration
+gave Kirby the 4th AL while he still led the division. On the next
+resolve, the last org naming him (`00408d58`, `00408d80`) is the division,
+at row 171 after the regiment at row 75. Filling the Shenandoah Army
+command promotes Kirby, then Bee, then tries to promote Kirby again from
+the regiment. `004635ba` excludes only the current org. `004ad606` recurses
+back to the division before installing any of these replacements.
+
+In the port's recursive vacancy branch, the post being handed back still
+counts as one command. If the officer also commands another formation,
+leave the vacancy for the normal reload fill (`004ad4d0`). The same run
+then reaches Wilder4 and the campaign end in ten battles.
+
+### Skipping a promotion that reopens a vacancy (#417)
+
+Both `00462e60` (at `462edd`) and `004ad5b0` (at `4ad606`) refill a
+subordinate's home command before installing the promotion. The
+`4635ba` exclusion covers just the current command. Deviation 43 extends
+the check to earlier vacancies on this same chain. The leader lane
+keeps the existing seniority and tie rules, tests a second candidate,
+and checks the later tiers when all remaining promotions would loop.

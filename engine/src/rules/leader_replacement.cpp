@@ -3,9 +3,9 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <stdexcept>
 #include <string>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include "rules/combat_basics.h"  // unitClassOf, effectiveStrength
@@ -118,7 +118,7 @@ int tier1OwnPool(const BattleState& s, int orgIdx) {
 // Tier 2, 004634e0 (4634e0..4635f8): the commander of a directly subordinate,
 // same-branch org, health >= 99, whose +0x88 is not this org; lowest rank id, earliest
 // org on a tie. A regiment (level 3) never promotes.
-int tier2Subordinate(const BattleState& s, int orgIdx) {
+int tier2Subordinate(const BattleState& s, int orgIdx, const std::unordered_set<int>& vacancies) {
     const OrgState& org = s.orgs[size_t(orgIdx)];
     if (org.level == 3) return kNoIndex;  // 46351d/46352e
     int best = kNoIndex, bestRank = kNoneId;
@@ -131,7 +131,9 @@ int tier2Subordinate(const BattleState& s, int orgIdx) {
         if (org.level >= 0 && org.level <= 2 && sub.ancestorIds[size_t(org.level)] != org.id) continue;
         if (sub.branchId != org.branchId) continue;  // 4635a1
         const int L = sub.commanderIdx;
-        if (!validLeader(s, L) || leaderOrgIdx(s, L) == orgIdx) continue;  // 4635ba
+        // DEVIATION (#417): extend 4635ba to every open vacancy on this chain.
+        // Promoting this commander would have to fill the same post twice.
+        if (!validLeader(s, L) || vacancies.contains(leaderOrgIdx(s, L))) continue;
         const LeaderState& l = s.leaders[size_t(L)];
         if (l.health < 99) continue;         // 4635c2 cmp 0x63; jl
         if (l.rankId >= bestRank) continue;  // 4635cb jge
@@ -277,23 +279,20 @@ void applyReplacement(BattleState& s, int orgIdx, int unitIdx, int L, Apply appl
 
 // 00462e60 (462e60..462f87) with Apply::kCommanderAndUnit, or 004ad5b0 (4ad5b0..4ad6a6)
 // with Apply::kCommanderAndEmptyF18: the same tiers in the same order, first hit wins.
-// unitIdx -1 is the tier-2 refill, which replaces only the org's commander; it recurses
-// through the same entry, so with the same apply. `depth` counts refills: the original
-// recurses without a bound (462ec8..462edd push -1 and L's +0x88; 4ad5fe..4ad606 push
-// L's +0x88), nothing is written before the recursive call and tier 2's only exclusion is
-// 4635ba, so more refills than orgs is a cycle the original never leaves (only a corrupt
-// or hand-edited save can hold one). Port guard: it throws instead.
-void replaceOrgLeader(BattleState& s, int orgIdx, int unitIdx, Rng& rng, size_t depth, Apply apply) {
+// Tier 2 refills one subordinate before installing its commander (462edd, 4ad606).
+// Only one path is active. Every caller installs its choice as the recursion unwinds.
+void replaceOrgLeader(BattleState& s, int orgIdx, int unitIdx, Rng& rng, Apply apply,
+                      std::unordered_set<int> vacancies = {}) {
     if (!validOrg(s, orgIdx)) return;
-    if (depth > s.orgs.size()) throw std::logic_error("leader replacement: tier-2 refill cycle");
     const auto install = [&](int L) { applyReplacement(s, orgIdx, unitIdx, L, apply); };
     const auto takeFromPool = [&](int L) {
         removeFromOrgPool(s, L);
         install(L);
     };
     if (const int L = tier1OwnPool(s, orgIdx); L != kNoIndex) return takeFromPool(L);  // 462e8b
-    if (const int L = tier2Subordinate(s, orgIdx); L != kNoIndex) {  // 462eb6
-        replaceOrgLeader(s, leaderOrgIdx(s, L), -1, rng, depth + 1, apply);  // 462edd: refill first, no pool removal
+    vacancies.insert(orgIdx);
+    if (const int L = tier2Subordinate(s, orgIdx, vacancies); L != kNoIndex) {  // 462eb6
+        replaceOrgLeader(s, leaderOrgIdx(s, L), -1, rng, apply, std::move(vacancies));
         return install(L);
     }
     if (const int L = tier3SiblingPool(s, orgIdx); L != kNoIndex) return takeFromPool(L);  // 462ef5
@@ -315,7 +314,7 @@ int nextMintedLeaderId(std::span<const LeaderState> leaders, int side) {
 bool fillOrgCommand(BattleState& state, int orgIdx, Rng& rng, bool writeF18) {
     if (!validOrg(state, orgIdx)) return false;
     // 004ad5b0 with 004ad510, or 00462e60(org, -1) with 00463600 and unit -1 (no unit write).
-    replaceOrgLeader(state, orgIdx, -1, rng, 0, writeF18 ? Apply::kCommanderAndEmptyF18 : Apply::kCommanderAndUnit);
+    replaceOrgLeader(state, orgIdx, -1, rng, writeF18 ? Apply::kCommanderAndEmptyF18 : Apply::kCommanderAndUnit);
     return true;
 }
 
@@ -323,7 +322,7 @@ bool selectAndReplaceLeader(BattleState& state, int unitIdx, Rng& rng) {
     if (!validUnit(state, unitIdx)) return false;
     const int orgIdx = state.units[size_t(unitIdx)].orgIdx;  // roster +0x08 (462e80)
     if (!validOrg(state, orgIdx)) return false;              // a hand-built unit with no org
-    replaceOrgLeader(state, orgIdx, unitIdx, rng, 0, Apply::kCommanderAndUnit);
+    replaceOrgLeader(state, orgIdx, unitIdx, rng, Apply::kCommanderAndUnit);
     return true;
 }
 

@@ -17,6 +17,7 @@
 #include "gamedata/roster.h"
 #include "rules/battle_state.h"
 #include "rules/campaign_interlude.h"
+#include "rules/leader_replacement.h"
 #include "rules_test_util.h"
 #include "spread_fixture_text.h"
 
@@ -468,6 +469,42 @@ TEST_CASE("returns to duty: 632, and 004ac790 sends the temporary commander back
     CHECK(p.st.orgs[kRegiment].commanderIdx == oates);
     CHECK(p.st.orgs[kRegiment].poolIdx[0] == cussons);
     CHECK(p.L(5121).homeOrgId == 121);
+}
+
+TEST_CASE("A temporary commander returns to a vacant regiment only when free", "[interlude][campaign417]") {
+    // BIGEAST entering Cross3: the division comes after its regiments in the
+    // table. A commander named by both gets the division as his refill org.
+    Army a;
+    std::swap(a.orgs[kDivision], a.orgs[kRegiment2]);
+    a.leader(5122).rankId = kLtCol;  // the second regiment loses the seniority test
+    constexpr int division = kRegiment2;
+    for (const bool commandsDivision : {false, true}) {
+        CAPTURE(commandsDivision);
+        Pass p = build(a);
+        const int law = p.leader(5120), oates = p.leader(5121);
+        p.L(5120).outOfAction = true;
+        p.st.orgs[kBrigade].commanderIdx = oates;
+        p.st.orgs[kRegiment].commanderIdx = -1;
+        if (commandsDivision) p.st.orgs[division].commanderIdx = oates;
+        deriveHomeOrgIds(p.st);
+        ScriptedRng rng({});
+        p.run(rng);
+        CHECK(p.st.orgs[kBrigade].commanderIdx == law);
+        CHECK(p.st.orgs[kRegiment].u18LeaderIdx == oates);
+        CHECK(p.st.orgs[kRegiment].commanderIdx == (commandsDivision ? -1 : oates));
+        if (!commandsDivision) continue;
+
+        // A second command for Oates would send the brigade refill back
+        // to the division indefinitely when the corps is filled.
+        REQUIRE(p.st.orgs[division].commanderIdx == oates);
+        p.st.orgs[kCorps].commanderIdx = -1;
+        p.st.orgs[kCorps].u18LeaderIdx = -1;
+        p.st.orgs[division].u18LeaderIdx = oates;
+        deriveHomeOrgIds(p.st);
+        REQUIRE(fillOrgCommand(p.st, kCorps, rng));
+        CHECK(p.st.orgs[kCorps].commanderIdx == oates);
+        CHECK(p.st.orgs[division].commanderIdx == law);
+    }
 }
 
 TEST_CASE("004ac790: a returning leader who is not his org's f18 goes into its pool; with no room his "
