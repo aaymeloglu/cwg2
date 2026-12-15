@@ -188,6 +188,40 @@ TEST_CASE("A Specialist marks both occupants when its target choice selects just
     CHECK(st.units[2].attackedFromDir[size_t(dir)]);
 }
 
+TEST_CASE("Only a lone long-range defender takes the extra ranged fire multiplier", "[lone67]") {
+    CombatFixture t;
+    // The short wrapper runs Defender terrain damage before firing. Keep strength fixed here.
+    for (auto& row : t.terrFx.rows) row.defendDamage7 = row.defendDamage8 = 0;
+    // Keep the class fixed. 48eb59 tests the weapon's Range, independently of 00462700's severity.
+    const auto check = [&](int shooter, int target, bool stacked, bool rear, int expectedFire) {
+        CAPTURE(shooter, target, stacked, rear, expectedFire);
+        std::vector<CombatUnitSpec> defenders{{2000, 1, kDefenderHex, 9001, target, 2000}};
+        if (stacked) defenders.push_back({2001, 1, kDefenderHex, 9001, 501, 2000});
+        auto st = pairState(t, shooter, defenders);
+        for (auto& u : st.units) standInLine(u);
+        st.units[2].attackedFromDir.fill(rear);
+        const double severity = attackSeverity(st, 2, 0, expectedFire, t.unitTypes, t.weapons, t.terrFx,
+                                                t.transFx, t.tileInfo, t.map, {});
+        const int expectedKills = roundHalfAway(effectiveStrength(st.units[2]) * severity);
+        AttackTestSeam seam;
+        seam.attackerFirePower = {400, 400};
+        seam.defenderFirePower = {0};
+        seam.noLeaderHit = true;
+        AttackOptions opts;
+        opts.testSeam = &seam;
+        FixedRng rng(20);
+        const auto r = resolveAttack(st, 0, kDefenderHex,
+                                     {t.unitTypes, t.weapons, t.map, t.tileInfo, t.terrFx, t.transFx}, rng, nullptr, opts);
+        REQUIRE(r.ok);
+        CHECK(2000 - st.units[2].men == expectedKills);
+    };
+    check(505, 505, false, false, 600);
+    check(505, 505, false, true, 900);
+    check(505, 505, true, false, 400);
+    check(505, 502, false, false, 400);
+    check(502, 505, false, false, 400);
+}
+
 TEST_CASE("[corpus] 2FRED1 hex 1411 is an ordinary melee; KENNES1 Drury's Bn and King's Bde and 2VICKS1 hex 3201 "
           "are surprise attacks",
           "[stage16][dispatch][corpus]") {

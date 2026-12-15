@@ -1553,16 +1553,19 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
     // 00463840 calls 00434230(target, shooter), also for a non-adjacent shot.
     const int dir = defenders.empty() ? -1 : hexFacingDirection(result.defenderHexIdAtStart, attackerHexAtStart, t.map);
     for (int defenderIdx : defenders) {
-        if (state.units[size_t(defenderIdx)].men <= 0) continue;
+        const BattleUnit& defender = state.units[size_t(defenderIdx)];
+        if (defender.men <= 0) continue;
         // 48e1ed / 48ea9c classify each slot. Only Range 1 writes the attacked-from bytes.
         const auto reason = classifyAndMarkDefender(state, defenderIdx, dir, t.unitTypes, shortRange);
         if (reason == MeleeDispatchReason::kRear) result.rearAttack = true;
-        const double defenderScale = reason == MeleeDispatchReason::kOrdinary ? 1.0 : 1.5;
+        double defenderScale = reason == MeleeDispatchReason::kOrdinary ? 1.0 : 1.5;
+        // 48eb50..48eb68: a lone long-range defender takes another factor before the same rounding.
+        if (!shortRange && defenders.size() == 1 && weaponIntCol(defender, t.weapons, "Range", 0) > 1)
+            defenderScale *= 1.5;
         // A Range >= 1 attacker: the old gate's Range-0 term made the flag 0 (0048dee0 / 0048e740 pass 0).
         // 0048e740 (48eb98..48ebed) uses this defender slot's mark, after any scatter.
         const double forwardIndirectMultiplier =
-            opts.indirect ? indirectFireMultiplier(opts.indirect->hit, state.units[size_t(defenderIdx)].spotted,
-                                                    indirectLos) : 1.0;
+            opts.indirect ? indirectFireMultiplier(opts.indirect->hit, defender.spotted, indirectLos) : 1.0;
         const FirePowerContext fire{.formula = FirePowerFormula::kForward,
                                     .scaleDownFlag = false,
                                     .twoDefenderStack = twoDefenderStack,

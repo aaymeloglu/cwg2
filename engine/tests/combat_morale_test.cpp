@@ -3162,7 +3162,7 @@ TEST_CASE("resolveAttack: the kRangedMutual attacker check starts from the seed:
         BattleUnit& a = f.st.units[0];
         a.stat7 = a.stat8 = a.stat10 = a.stat11 = 100;
         standInLine(f.st.units[1]);  // isolate the seed from the 00463840 surprise bonus
-        f.st.units[1].men = f.st.units[1].origMen = 300;  // too strong to break
+        f.st.units[1].men = f.st.units[1].origMen = 500;  // stands even with the lone-target bonus
         a.outcomeCode = seed;
         const AttackResult r = f.attack(104);
         REQUIRE(r.ok);
