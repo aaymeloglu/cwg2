@@ -5,7 +5,7 @@
 
 #include "assets/indexed_image.h"
 #include "shell/screen.h"
-#include "ui/widget.h"  // Rect
+#include "shell/ui_widget_list.h"
 
 namespace cwg2 {
 
@@ -22,8 +22,8 @@ enum class TentHotspot { kNone, kReturn, kObjectives, kCasualty, kArmory, kReinf
 // to the tent or the battle.
 //
 // Hotspot rects are measured from capture 43; the original painted tent
-// uses a color-map hit test (00448e40). The port retains its measured rects
-// and the shared done-button return shortcut; caption rendering follows
+// uses a color-map hit test (00448e40). Rectangles serve as a missing-mask
+// fallback. The shared done-button shortcut remains. Caption rendering follows
 // the independently recovered message-window path (menu.md).
 class CommandTentScreen : public Screen {
 public:
@@ -71,6 +71,7 @@ private:
     TentHotspot paintedHit(int x, int y) const;
     void route(AppContext& ctx, TentHotspot h);
 
+    UiWidgetList widgets_;
     int side_;
     TentHotspot hovered_ = TentHotspot::kNone;
     std::function<void(AppContext&)> onReturn_;

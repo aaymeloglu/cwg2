@@ -22,6 +22,11 @@ UiEvent clickCenter(TentHotspot h) {
     const Rect r = CommandTentScreen::hotspotRect(h);
     return UiEvent::mouseDown(r.x + r.w / 2, r.y + r.h / 2);
 }
+void click(CommandTentScreen& s, AppContext& ctx, TentHotspot h) {
+    const auto e = clickCenter(h);
+    s.handleEvent(ctx, e);
+    s.handleEvent(ctx, UiEvent::mouseUp(e.x, e.y));
+}
 std::vector<uint8_t> tentPixels(const IndexedFramebuffer& fb) {
     std::vector<uint8_t> pixels;
     pixels.reserve(640 * 480);
@@ -99,9 +104,9 @@ TEST_CASE("return / objectives / casualty hotspots fire their route callbacks") 
     s.setOnCasualty([&](AppContext&) { ++cas; });
 
     AppContext ctx{};
-    s.handleEvent(ctx, clickCenter(TentHotspot::kReturn));
-    s.handleEvent(ctx, clickCenter(TentHotspot::kObjectives));
-    s.handleEvent(ctx, clickCenter(TentHotspot::kCasualty));
+    click(s, ctx, TentHotspot::kReturn);
+    click(s, ctx, TentHotspot::kObjectives);
+    click(s, ctx, TentHotspot::kCasualty);
     CHECK(ret == 1);
     CHECK(obj == 1);
     CHECK(cas == 1);
@@ -118,10 +123,28 @@ TEST_CASE("armory hotspot routes to the Armory, with no notice", "[stage42]") {
     RecordingScreenManager mgr;
     AppContext ctx{};
     ctx.screens = &mgr;
-    s.handleEvent(ctx, clickCenter(TentHotspot::kArmory));
+    click(s, ctx, TentHotspot::kArmory);
     CHECK(armory == 1);
     CHECK_FALSE(mgr.noticeShown);
     CHECK_FALSE(objFired);
+}
+
+TEST_CASE("Command Tent posts only on release inside the captured region", "[command-tent]") {
+    CommandTentScreen s(0);
+    AppContext ctx{};
+    int fired = 0;
+    s.setOnReturn([&](AppContext&) { ++fired; });
+    s.setOnArmory([&](AppContext&) { ++fired; });
+    const auto press = clickCenter(TentHotspot::kReturn);
+    const auto other = clickCenter(TentHotspot::kArmory);
+    s.handleEvent(ctx, press);
+    CHECK(fired == 0);
+    s.handleEvent(ctx, UiEvent::mouseMove(other.x, other.y));
+    s.handleEvent(ctx, UiEvent::mouseUp(other.x, other.y));
+    s.handleEvent(ctx, UiEvent::mouseUp(press.x, press.y));
+    CHECK(fired == 0);
+    click(s, ctx, TentHotspot::kReturn);
+    CHECK(fired == 1);
 }
 
 TEST_CASE("Escape returns to the game") {
@@ -145,11 +168,8 @@ TEST_CASE("backdrop art is side-keyed") {
 
 TEST_CASE("corpus: Command Tent captions use original panel and ink",
           "[corpus][command-tent]") {
-    const auto root = cwg2::test::corpusDataRoot() / "CWG2DATA";
-    const auto pics = root / "PICS";
-    for (const char* file : {"FONTS.LBM", "CCOMMAND.LBM", "UCOMMAND.LBM"})
-        if (!std::filesystem::exists(pics / file))
-            SKIP("game data not present at " + (pics / file).string());
+    const auto paths = cwg2::test::bundledGamePaths();
+    const auto pics = paths.picsDir();
     const auto sheet = loadLbm(pics / "FONTS.LBM");
     struct CaptionPin {
         TentHotspot hotspot;
@@ -172,7 +192,7 @@ TEST_CASE("corpus: Command Tent captions use original panel and ink",
         REQUIRE(art.width == 640);
         REQUIRE(art.height == 480);
         AppContext ctx{};
-        ctx.paths = GameDataPaths{root};
+        ctx.paths = paths;
         ctx.menuFont = std::make_unique<FontAtlas>(FontAtlas::carve(sheet, kMenuFontSpec));
         RecordingScreenManager rec;
         ctx.screens = &rec;
@@ -187,9 +207,14 @@ TEST_CASE("corpus: Command Tent captions use original panel and ink",
         CHECK(packRgba(ctx.palette.color(124)) == packRgba(Color{215, 163, 67}));
         CHECK(packRgba(ctx.palette.color(126)) == packRgba(Color{239, 207, 87}));
         std::array<std::vector<uint8_t>, 4> cleanCaptions;
+        const auto mask = loadLbm(pics / (side ? "U5COLOR.LBM" : "C5COLOR.LBM"));
         const auto hover = [&](TentHotspot hotspot) {
-            const Rect r = CommandTentScreen::hotspotRect(hotspot);
-            screen.handleEvent(ctx, UiEvent::mouseMove(r.x + r.w / 2, r.y + r.h / 2));
+            const int code = hotspot == TentHotspot::kReturn ? 2 : hotspot == TentHotspot::kObjectives ? 1
+                             : hotspot == TentHotspot::kCasualty ? 4 : 5;
+            const auto it = std::find(mask.pixels.begin(), mask.pixels.end(), code);
+            REQUIRE(it != mask.pixels.end());
+            const int offset = int(it - mask.pixels.begin());
+            screen.handleEvent(ctx, UiEvent::mouseMove(offset % mask.width, offset / mask.width));
         };
         for (size_t i = 0; i < pins.size(); ++i) {
             CAPTURE(i);
@@ -251,6 +276,6 @@ TEST_CASE("Stage 55 #290: a right press on a hotspot does nothing (004caeb0's wi
         s.handleEvent(ctx, UiEvent::mouseDown(left.x, left.y, /*right=*/true));
     }
     CHECK(fired == 0);
-    s.handleEvent(ctx, clickCenter(TentHotspot::kArmory));
+    click(s, ctx, TentHotspot::kArmory);
     CHECK(fired == 1);
 }

@@ -14,8 +14,7 @@ namespace {
 
 // Hotspot rects measured from capture 43 in 640x480 content pixels.
 // The painted tent is original phase 0x3d2; 0x3d5 is the separate cmdmap
-// screen. Keep the port's measured regions: original hover uses a color map
-// (00448e40), not the 0x3d5 done-button registration. Where regions overlap,
+// screen. These regions cover missing masks only. Where regions overlap,
 // hitTest's return->objectives->casualty->armory priority resolves the seam.
 //   return     = binocular officer on the chestnut horse (dominant fg-left group)
 //   objectives = the bearded officer on the grey/white horse (center)
@@ -76,6 +75,7 @@ const char* CommandTentScreen::backdropArtName(int side) {
 CommandTentScreen::CommandTentScreen(int side) : side_(side) {}
 
 void CommandTentScreen::enter(AppContext& ctx) {
+    widgets_ = {};
     artLoaded_ = false;
     hovered_ = TentHotspot::kNone;
 
@@ -140,26 +140,33 @@ int CommandTentScreen::maskIndex(int x, int y) const {
 }
 
 TentHotspot CommandTentScreen::paintedHit(int x, int y) const {
-    // 004fe490, 00448e40. The existing rectangles remain the fallback
-    // for the other four actions and for installations without a mask.
-    if (maskIndex(x, y) == 3) return TentHotspot::kReinforcements;
-    return hitTest(x, y);
+    if (mask_.pixels.empty() || kDoneRect.contains(x, y)) return hitTest(x, y);
+    // 004fe470..004fe4bf, 00448e40. Both sides use the same indices in different places.
+    switch (maskIndex(x, y)) {
+        case 1: return TentHotspot::kObjectives;
+        case 2: return TentHotspot::kReturn;
+        case 3: return TentHotspot::kReinforcements;
+        case 4: return TentHotspot::kCasualty;
+        case 5: return TentHotspot::kArmory;
+        default: return TentHotspot::kNone;
+    }
 }
 
 void CommandTentScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
-    if (e.type == UiEvent::MouseMove) {
+    if (!widgets_.captured() && e.type == UiEvent::MouseMove) {
         hovered_ = paintedHit(e.x, e.y);
-        const int index = maskIndex(e.x, e.y);
-        updateCursor(ctx, mask_.pixels.empty() ? hovered_ != TentHotspot::kNone : index >= 1 && index <= 5);
+        updateCursor(ctx, hovered_ != TentHotspot::kNone);
         return;
     }
     if (e.type == UiEvent::KeyDown && e.keycode == UiKey::Escape) {
         route(ctx, TentHotspot::kReturn);  // Escape = back to the game
         return;
     }
-    // The hotspots are ui.c widgets (004caeb0 calls 00447d60 first, then acts on their 0x508 commands),
-    // which take the left button only: a right press does nothing (#290).
-    if (e.type == UiEvent::MouseDown && !e.rightButton) route(ctx, paintedHit(e.x, e.y));
+    if (e.type != UiEvent::MouseDown && e.type != UiEvent::MouseUp) return;
+    const auto hit = paintedHit(e.x, e.y);
+    const int command = widgets_.handleMaskedEvent(e, hit == TentHotspot::kNone ? UiWidgetList::kNone
+                                                                               : static_cast<int>(hit));
+    if (command != UiWidgetList::kNone) route(ctx, static_cast<TentHotspot>(command));
 }
 
 void CommandTentScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {

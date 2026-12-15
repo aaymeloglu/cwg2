@@ -4908,6 +4908,7 @@ TEST_CASE("Task 13: the tent's casualty and objectives hotspots swap the overlay
     // (swapped to the mid-battle report), no phase change, battle intact.
     const Rect cas = CommandTentScreen::hotspotRect(TentHotspot::kCasualty);
     s.handleEvent(h.ctx, UiEvent::mouseDown(cas.x + cas.w / 2, cas.y + cas.h / 2));
+    s.handleEvent(h.ctx, UiEvent::mouseUp(cas.x + cas.w / 2, cas.y + cas.h / 2));
     CHECK(s.overlayOpen());
     CHECK_FALSE(mgr.lastRequested.has_value());
 
@@ -4919,6 +4920,7 @@ TEST_CASE("Task 13: the tent's casualty and objectives hotspots swap the overlay
     // model; no Battle handoff mid-battle) -- overlay stays open, battle intact.
     const Rect obj = CommandTentScreen::hotspotRect(TentHotspot::kObjectives);
     s.handleEvent(h.ctx, UiEvent::mouseDown(obj.x + obj.w / 2, obj.y + obj.h / 2));
+    s.handleEvent(h.ctx, UiEvent::mouseUp(obj.x + obj.w / 2, obj.y + obj.h / 2));
     CHECK(s.overlayOpen());
     CHECK_FALSE(mgr.lastRequested.has_value());
 }
@@ -4982,6 +4984,7 @@ TEST_CASE("Stage 46: the tent plays its side's tune and Taps plays over the casu
     h.ctx.music = taps.get();
     const Rect cas = CommandTentScreen::hotspotRect(TentHotspot::kCasualty);
     s.handleEvent(h.ctx, UiEvent::mouseDown(cas.x + cas.w / 2, cas.y + cas.h / 2));
+    s.handleEvent(h.ctx, UiEvent::mouseUp(cas.x + cas.w / 2, cas.y + cas.h / 2));
     CHECK_FALSE(taps->enabled());  // the casualty report started Taps
 
     auto backToTent = fresh();
@@ -4994,6 +4997,7 @@ TEST_CASE("Stage 46: the tent plays its side's tune and Taps plays over the casu
     h.ctx.music = objectives.get();
     const Rect obj = CommandTentScreen::hotspotRect(TentHotspot::kObjectives);
     s.handleEvent(h.ctx, UiEvent::mouseDown(obj.x + obj.w / 2, obj.y + obj.h / 2));
+    s.handleEvent(h.ctx, UiEvent::mouseUp(obj.x + obj.w / 2, obj.y + obj.h / 2));
     REQUIRE(s.overlayOpen());
     CHECK_FALSE(objectives->enabled());  // 0x3e0's id 2 (#185)
 
@@ -5018,6 +5022,7 @@ TEST_CASE("Stage 46: the tent plays its side's tune and Taps plays over the casu
     CHECK(silent->playing().empty());
     silent->seedPlaybackStateForTest("BATLHYMN.WAV", {}, 0, 0);
     s.handleEvent(h.ctx, UiEvent::mouseDown(cas.x + cas.w / 2, cas.y + cas.h / 2));
+    s.handleEvent(h.ctx, UiEvent::mouseUp(cas.x + cas.w / 2, cas.y + cas.h / 2));
     CHECK(silent->playing().empty());
     silent->seedPlaybackStateForTest("BATLHYMN.WAV", {}, 0, 0);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // the report -> the tent

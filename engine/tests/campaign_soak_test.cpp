@@ -891,14 +891,14 @@ void overlayTour(Proc& p) {
     }
     if (!is("the Command Tent after its menu item", tent())) return;
     p.renderOnce();
-    p.down(CommandTentScreen::hotspotRect(TentHotspot::kCasualty));
+    p.click(before.currentSide ? Rect{459, 237, 1, 1} : Rect{364, 166, 1, 1});  // Casualty mask
     if (is("the casualty report from the tent", dynamic_cast<ReportScreen*>(T::overlayForTest(*b)) != nullptr)) {
         p.renderOnce();
         p.key(UiKey::Enter);
         is("the tent after the casualty report", tent());
     }
     if (tent()) {
-        p.down(CommandTentScreen::hotspotRect(TentHotspot::kObjectives));
+        p.click(before.currentSide ? Rect{282, 212, 1, 1} : Rect{235, 201, 1, 1});  // Objectives mask
         if (is("the objectives report from the tent", dynamic_cast<BriefingScreen*>(T::overlayForTest(*b)) != nullptr)) {
             p.renderOnce();
             p.key(UiKey::Enter);
@@ -907,7 +907,7 @@ void overlayTour(Proc& p) {
         }
     }
     if (tent()) {
-        p.down(CommandTentScreen::hotspotRect(TentHotspot::kArmory));
+        p.click(before.currentSide ? Rect{9, 242, 1, 1} : Rect{546, 192, 1, 1});  // Armory mask
         auto* armory = dynamic_cast<ArmoryScreen*>(T::overlayForTest(*b));
         if (is("the view-only Armory from the tent", armory != nullptr)) {
             if (armory->tipsOpen()) p.key(UiKey::Enter);

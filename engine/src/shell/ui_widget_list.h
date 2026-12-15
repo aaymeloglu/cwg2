@@ -38,6 +38,8 @@ public:
 
     // A left mouse event; right-button events are not the widgets' (00447d60 takes 0x201/0x202 only).
     int handleEvent(const UiEvent& e);
+    // Kind 4 (00448e80) takes its command from the mask under the pointer.
+    int handleMaskedEvent(const UiEvent& e, int hitCommand);
     // One frame: the clock advances by `dtSeconds`, then main_IdleTick's 0x505 (004480c0) goes to the
     // captured widget at the last pointer position.
     int update(double dtSeconds);
@@ -46,7 +48,7 @@ public:
     bool pressed(int i) const { return widgets_[static_cast<size_t>(i)].pressed; }  // +0x24
     // 00448210: the sprite an enabled widget draws, its first plus +0x24.
     int sprite(int i) const { return widgets_[static_cast<size_t>(i)].firstSprite + (pressed(i) ? 1 : 0); }
-    bool captured() const { return captured_ != kNone; }
+    bool captured() const { return captured_ != kNone || maskedCommand_ != kNone; }
 
 private:
     struct Entry {
@@ -60,6 +62,7 @@ private:
     int idle();  // 0x505 to the captured widget
 
     std::vector<Entry> widgets_;
+    int maskedCommand_ = kNone;
     int captured_ = kNone;  // [0x5024d8]
     int mouseX_ = 0, mouseY_ = 0;  // the cached pointer [0x5f3e14], [0x5f3e18]
     double nowMs_ = 0;
