@@ -1425,3 +1425,12 @@ C(u) = 004650b0: n = 4*stat7(+0x74, 4650ce) + L[+0x6c](4650d5), int; C = n * 0.2
   (`0045bd70:30`). The `param_5 == 0` call of `004651c0` (D `:123`; a fail asks the `0x74` modal) has no
   port: `meleeDifficultyGatePasses` is called only from the melee ladder. Outside this stage's scope.
 
+## Panel handover (#131)
+
+`004bf710` clears both `005e1730` and `005f4d60` before its phase flip.
+`0042af20` then calls `0047b510` and `0047b590`. Empty panels get zero
+live rows. The per-side choices in `004f6bd4..004f6be8` survive and are
+copied back on selection. `0047b610` also clears a defender who is now on
+the playing side. Only the new queue head fills a panel at handover
+(`4bff05..4bff12`). Until the next inspection or attack, the empty
+defender blocks hover hints (`0042ae30`).

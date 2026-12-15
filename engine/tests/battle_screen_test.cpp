@@ -763,6 +763,52 @@ TEST_CASE("Stage 33: a left click on the current side's panel unit's hex toggles
     CHECK(s.undoEmpty());
 }
 
+TEST_CASE("#131: the outgoing selection leaves no range shading under the handover", "[panel131]") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    pressEnter(s, h.ctx);
+    REQUIRE(s.devMoveRangePtr());
+    s.devFinishEndTurn(h.ctx);
+    REQUIRE(s.turnModalOpen());
+    CHECK_FALSE(s.devMoveRangePtr());
+    CHECK_FALSE(s.devAttackRangePtr());
+    CHECK_FALSE(BattleScreenTestApi::devIndirectBlindPtr(s));
+}
+
+TEST_CASE("#131: handover clears both panels and restores row choices only on selection", "[panel131]") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    pressEnter(s, h.ctx);
+    REQUIRE(s.devSelectHex(1010));
+    REQUIRE(s.hud().lastSelected(0) == 0);
+    REQUIRE(s.hud().lastSelected(1) == 1);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(263, 386));
+    s.handleEvent(h.ctx, UiEvent::mouseDown(149 + 333, 398));
+    REQUIRE(s.hud().rowExpanded(0, BattleHud::PanelRow::kTerrain));
+    REQUIRE(s.hud().expandedView(1));
+    s.handleEvent(h.ctx, UiEvent::mouseMove(40, 398));
+    REQUIRE(s.hud().messageText() == "Toggle Leader Data");
+    s.devFinishEndTurn(h.ctx);
+    REQUIRE(s.turnModalOpen());
+    CHECK_FALSE(s.model().selectedUnit);
+    CHECK_FALSE(s.hud().lastSelected(0));
+    CHECK_FALSE(s.hud().lastSelected(1));
+    CHECK_FALSE(s.hud().rowExpanded(0, BattleHud::PanelRow::kTerrain));
+    CHECK_FALSE(s.hud().expandedView(1));
+    CHECK(s.hud().messageText().empty());
+    pressEnter(s, h.ctx);
+    REQUIRE(s.hud().lastSelected(1) == 1);
+    CHECK(s.hud().expandedView(1));
+    CHECK_FALSE(s.hud().lastSelected(0));
+    s.handleEvent(h.ctx, UiEvent::mouseMove(40, 398));
+    CHECK(s.hud().messageText().empty());
+    REQUIRE(s.devSelectHex(505));
+    CHECK(s.hud().rowExpanded(0, BattleHud::PanelRow::kTerrain));
+    CHECK(s.hud().lastSelected(1) == 1);
+}
+
 TEST_CASE("Stage 6 pass 4: attackable-shading reflects MOVE-AND-ATTACK reachability, "
           "not just current-position reach", "[battle_screen]") {
     // Owner's rule (item 5): an enemy is UNSHADED iff the selected unit can
