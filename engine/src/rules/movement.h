@@ -459,7 +459,7 @@ std::unordered_map<int, int> strictStackingMoveRange(const BattleState& state, i
 
 // The six neighbors of (col,row) in this game's own staggered layout --
 // movement.cpp's own private `neighborsOf`, promoted to a public API (Task
-// 8.5): the supply-pool ladder's friendly-neighbor-count gate
+// 8.5): the supply-pool ladder's enemy-neighbor-count gate
 // (FUN_00415960, orders.cpp's own citation) needs the SAME hex-topology
 // walk legalMoves' flood-fill already uses, and duplicating it a second
 // time in orders.cpp would violate the project's DRY directive for no

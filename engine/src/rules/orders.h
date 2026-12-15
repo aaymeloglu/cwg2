@@ -271,7 +271,7 @@ OrderResult checkRest(const BattleState& state, int unitIdx, const SpreadTable& 
 // but `chosenTier` comes from the command: the ladder pick (gameplay.md's
 // `36-resupply-modal.png`) when resupplyLadderAsked, else kNo; the AI and the
 // idle-unit sweep pass their own. Rejected (no state change) if the resolved cost for
-// the chosen tier (after the SAME friendly-neighbor/pool-affordability
+// the chosen tier (after the SAME enemy-neighbor/pool-affordability
 // gates resupplyLadder's own preview already reflects) exceeds
 // `state.supplyPool[unit.side]` -- orders.md's own "insufficient pool"
 // residual, resolved here as a hard refusal rather than a partial/clamped
@@ -321,7 +321,7 @@ struct BulkResupplyResult {
 // BattleUnit::movedThisHalf is this port's own bookkeeping flag for that
 // same observed gate, battle_state.h's own citation). Applies the SAME
 // per-unit supply-pool arithmetic applyRest uses (one call per eligible
-// unit, same friendly-neighbor gate, same weapon-derived cost), refusing
+// unit, same enemy-neighbor gate, same weapon-derived cost), refusing
 // (skipping, not aborting the whole pass) any single unit whose cost would
 // exceed the REMAINING pool at the point it's considered -- units are
 // processed in `state.units` order, so which units get funded when the

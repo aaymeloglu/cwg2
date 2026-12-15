@@ -33,33 +33,20 @@ constexpr std::array kSupplyTiers = {SupplyTier::kOver, SupplyTier::kFull, Suppl
                                      SupplyTier::kNo};
 
 
-// FUN_00415960 (drlform.c-adjacent, this task's own decompile read): walks
-// the unit's own six hex neighbors (movement.h's own hexNeighbors, the SAME
-// walk legalMoves' flood-fill uses) and counts how many hold a SAME-SIDE
-// occupant -- the friendly-congestion gate resupplyLadder's own citation
-// describes (3+ neighbors force No Supply; exactly 2 cap Over/Full down to
-// Half). Out-of-bounds neighbors are silently skipped (never counted),
-// matching every other bounds-tolerant reader in this codebase.
-int friendlyNeighborCount(const BattleState& state, const BattleUnit& unit, const ScenarioMap& map) {
+// 00415960 counts adjacent hexes where 004752d0 returns 2. It checks
+// the first occupant's side even in fog. enemyOccupied also tests spotting.
+int enemyNeighborCount(const BattleState& state, const BattleUnit& unit, const ScenarioMap& map) {
     const auto [col, row] = hexColRow(unit.hexId);
     int count = 0;
     for (const auto& [ncol, nrow] : hexNeighbors(col, row)) {
         if (!inMapBounds(map, ncol, nrow)) continue;
-        const std::vector<int>& occ = state.unitsAt(hexIdOf(ncol, nrow));
-        if (!occ.empty() && state.units[size_t(occ[0])].side == unit.side) ++count;
+        const auto& occ = state.unitsAt(hexIdOf(ncol, nrow));
+        if (!occ.empty() && state.units[size_t(occ.front())].side != unit.side) ++count;
     }
     return count;
 }
 
-// The resolved outcome of requesting `tier` for a unit currently at
-// `current`/`capacity` supply. FIX ROUND (spec review): FUN_004bd870 (cost)
-// and FUN_004bda70 (write) do NOT share one "effective tier" -- a fresh
-// side-by-side read of both bodies shows they apply the Over-downgrade and
-// the friendly-congestion cap in DIFFERENT ORDERS, against DIFFERENT
-// values, producing a genuine shipped-game asymmetry (below). `priceTier`
-// and `grantTier` are therefore reported SEPARATELY; a caller that
-// conflates them (this port's own original mistake) silently drops the
-// asymmetry.
+// The price and the amount granted differ with two adjacent enemy hexes.
 struct ResolvedTier {
     SupplyTier priceTier = SupplyTier::kNo;  // resolvePriceTier's own result
     SupplyTier grantTier = SupplyTier::kNo;  // resolveGrantTier's own result
@@ -67,45 +54,26 @@ struct ResolvedTier {
     int deficit = 0;    // deficitForTier(priceTier, ...), clamped >=0
 };
 
-// FUN_004bd870's own literal order: `iVar5 = param_2; if ((iVar1 < iVar2) &&
-// (param_2 == 0x410)) iVar5 = 0x411;` -- the Over-downgrade runs FIRST,
-// unconditionally. THEN `iVar4 = FUN_00415960(...); if (iVar4 < 3) { if
-// (1 < iVar4 && iVar5 < 0x412) iVar5 = 0x412; } else iVar5 = 0x414;` --
-// the congestion cap tests the ALREADY-DOWNGRADED tier: exactly 2
-// neighbors caps Over/Full (both < Half numerically) DOWN to Half; Qrtr/No
-// (both > Half) are untouched by this specific check.
-SupplyTier resolvePriceTier(SupplyTier requested, int current, int capacity, int friendlyNeighbors) {
+// 004bd870 downgrades Over below capacity, then caps the price at Half.
+SupplyTier resolvePriceTier(SupplyTier requested, int current, int capacity, int enemyNeighbors) {
     SupplyTier eff = requested;
     if (eff == SupplyTier::kOver && current < capacity) eff = SupplyTier::kFull;
-    if (friendlyNeighbors >= 3) {
+    if (enemyNeighbors >= 3) {
         eff = SupplyTier::kNo;
-    } else if (friendlyNeighbors == 2 && (eff == SupplyTier::kOver || eff == SupplyTier::kFull)) {
+    } else if (enemyNeighbors == 2 && (eff == SupplyTier::kOver || eff == SupplyTier::kFull)) {
         eff = SupplyTier::kHalf;
     }
     return eff;
 }
 
-// FUN_004bda70's own literal order (the DIVERGENCE from the cost fn):
-// `iVar4 = param_2;` -- starts from the RAW REQUEST, not yet downgraded.
-// `iVar3 = FUN_00415960(...); if (iVar3 < 3) { if (1 < iVar3 && 0x412 <
-// param_2) iVar4 = 0x412; } else iVar4 = 0x414;` -- the congestion check
-// tests `0x412 < param_2` (Qrtr or No, both > Half numerically) against
-// the UNMODIFIED request: exactly 2 neighbors RAISES a Qrtr/No request UP
-// to Half; it does NOT touch Over/Full (0x412 < 0x410/0x411 is false).
-// ONLY AFTER that does the Over-downgrade run: `if ((iVar4 == 0x410) &&
-// (iVar1 < iVar2)) iVar4 = 0x411;`, on whatever the congestion step left.
-// (A No request never reaches this function: resolveTier returns first, as 004bdc60 does.)
-// Net divergence from the price fn: requesting Full with exactly 2
-// same-side neighbors prices at Half (resolvePriceTier caps it) but GRANTS
-// Full in full (this check never fires for a Full request) -- a real
-// "bargain" the shipped game has, not a bug this port invented; the
-// mirror case (requesting Qrtr with 2 neighbors) grants Half's target
-// while pricing at the cheap Qrtr rate -- an even better bargain.
-SupplyTier resolveGrantTier(SupplyTier requested, int current, int capacity, int friendlyNeighbors) {
+// 004bda70 compares the requested tier in the opposite direction. With
+// two enemy neighbors Quarter grants Half, and Full still grants Full.
+// No bypasses this function in 004bdc60.
+SupplyTier resolveGrantTier(SupplyTier requested, int current, int capacity, int enemyNeighbors) {
     SupplyTier eff = requested;
-    if (friendlyNeighbors >= 3) {
+    if (enemyNeighbors >= 3) {
         eff = SupplyTier::kNo;
-    } else if (friendlyNeighbors == 2 && (eff == SupplyTier::kQrtr || eff == SupplyTier::kNo)) {
+    } else if (enemyNeighbors == 2 && (eff == SupplyTier::kQrtr || eff == SupplyTier::kNo)) {
         eff = SupplyTier::kHalf;
     }
     if (eff == SupplyTier::kOver && current < capacity) eff = SupplyTier::kFull;
@@ -138,9 +106,9 @@ int newSupplyForTier(SupplyTier tier, int current, int capacity) {
     return current;
 }
 
-ResolvedTier resolveTier(SupplyTier requested, int current, int capacity, int friendlyNeighbors) {
+ResolvedTier resolveTier(SupplyTier requested, int current, int capacity, int enemyNeighbors) {
     // "if (iVar1 < iVar2 + 2) { ... }" -- BOTH originals wrap their WHOLE
-    // remaining computation (congestion gate + switch) in this identical
+    // remaining computation (enemy limit + switch) in this identical
     // outer gate: already at/past the Over ceiling (capacity+2) means
     // nothing left to gain, zero cost, supply unchanged, regardless of what
     // was requested -- the one piece of this function genuinely shared
@@ -148,12 +116,12 @@ ResolvedTier resolveTier(SupplyTier requested, int current, int capacity, int fr
     if (current >= capacity + 2) return {requested, requested, current, 0};
     // ui_ConsumeSupplyPool (004bdc60), the only caller of both functions above, does nothing for a No
     // request (0x414): no cost, no write. Every resupply reaches it (the Dig In and Rest appliers
-    // 004bc690 / 004bb760, and the idle sweep 004c00b0 through 'R'), so 004bda70's raise of a congested
+    // 004bc690 / 004bb760, and the idle sweep 004c00b0 through 'R'), so 004bda70's raise of a blocked
     // No to Half is unreachable and No grants nothing.
     if (requested == SupplyTier::kNo) return {requested, requested, current, 0};
 
-    const SupplyTier priceTier = resolvePriceTier(requested, current, capacity, friendlyNeighbors);
-    const SupplyTier grantTier = resolveGrantTier(requested, current, capacity, friendlyNeighbors);
+    const SupplyTier priceTier = resolvePriceTier(requested, current, capacity, enemyNeighbors);
+    const SupplyTier grantTier = resolveGrantTier(requested, current, capacity, enemyNeighbors);
 
     ResolvedTier out;
     out.priceTier = priceTier;
@@ -192,7 +160,7 @@ ApplyResupplyResult applyResupplyToUnit(BattleState& state, int unitIdx, const W
                                         const ScenarioMap& map, SupplyTier tier) {
     if (tier == SupplyTier::kNo) return {true, 0};  // 004bdc60, even with a negative pool
     BattleUnit& unit = state.units[size_t(unitIdx)];
-    const int neighbors = friendlyNeighborCount(state, unit, map);
+    const int neighbors = enemyNeighborCount(state, unit, map);
     const ResolvedTier rt = resolveTier(tier, unit.supply, weapon.fullSupply, neighbors);
     const int cost = resupplyCostFor(weapon, rt.deficit, effectiveStrength(unit));
 
@@ -527,7 +495,7 @@ WeaponSupplyInfo weaponSupplyInfo(const BattleUnit& unit, const SpreadTable& wea
 
 std::array<SupplyTierOption, 5> resupplyLadder(const BattleState& state, const BattleUnit& unit,
                                                const ScenarioMap& map, const WeaponSupplyInfo& weapon) {
-    const int neighbors = friendlyNeighborCount(state, unit, map);
+    const int neighbors = enemyNeighborCount(state, unit, map);
     std::array<SupplyTierOption, 5> options;
     for (size_t i = 0; i < kSupplyTiers.size(); ++i) {
         const SupplyTier tier = kSupplyTiers[i];

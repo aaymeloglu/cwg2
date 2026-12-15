@@ -920,7 +920,7 @@ class-conditioned branch, and it is NOT an infantry gate:
   pass, none reads the OCCUPANT's class anywhere: `state_ExecuteMoveOrder`
   (`0045c1e0`, the move-order write path — applies MP/ZOC/viewport-recenter
   logic, no stacking-class read at all), `input_ApplyMoveCommand`
-  (`0044d4e0`), `FUN_00415960` (the friendly-neighbor-count supply-pool
+  (`0044d4e0`), `FUN_00415960` (the enemy-neighbor-count supply-pool
   gate — a hex tri-state classification loop, no class read),
   `loader_ReadUdtUnits`'s "Too many units per hex" load-time check
   (`00405ff0` — a flat `occupancy>1` scenario-authoring gate, class-
@@ -2023,49 +2023,28 @@ their call signature; a fresh decompile read this task settles both:
   from the capture alone), but grounded directly in the decompiled
   arithmetic rather than guessed.
 
-**The friendly-neighbor congestion gate — `FUN_00415960`, previously
-unnamed — and a real ASYMMETRY between the two functions above (spec-review
-fix round, corrected from this addendum's first draft, which wrongly
-unified the two into one symmetric rule).** `FUN_00415960` walks the
-acting unit's own six hex neighbors (`FUN_00474650`/`FUN_004752d0`, the
-SAME tri-state occupant classifier §2 already pinned) and counts same-side-
-occupied ones; both `FUN_004bd870`/`FUN_004bda70` read this count, and 3+
-same-side neighbors force the tier to No Supply in BOTH, unconditionally —
-that much IS shared. At exactly 2 neighbors, though, the two functions
-diverge, because they apply the Over-downgrade and the congestion check in
-DIFFERENT ORDERS, against DIFFERENT values:
-- `FUN_004bd870` (cost): `iVar5 = param_2; if ((iVar1<iVar2) &&
-  (param_2==0x410)) iVar5 = 0x411;` (Over→Full downgrade FIRST, always)
-  THEN `if (1<iVar4 && iVar5<0x412) iVar5 = 0x412;` — the congestion check
-  tests the ALREADY-DOWNGRADED tier: Over/Full (both numerically < Half)
-  get CAPPED DOWN to Half's price; Qrtr/No (both > Half) are untouched.
-- `FUN_004bda70` (write): `iVar4 = param_2;` (starts from the RAW request,
-  NOT yet downgraded) THEN `if (1<iVar3 && 0x412<param_2) iVar4 = 0x412;`
-  — tests the RAW request against the OPPOSITE inequality: Qrtr/No (both
-  > Half) get RAISED UP to Half's grant; Over/Full (both < Half) are
-  untouched by this check. ONLY AFTER that does the Over-downgrade run
-  (`if ((iVar4==0x410) && (iVar1<iVar2)) iVar4 = 0x411;`), on whatever the
-  congestion step left.
+**Enemy limits on supply (#391).** `00415960` takes the unit's side
+and tests all six neighbors (`00474650`), skipping off-map coordinates
+(`00475620`). It counts each hex where `004752d0` returns 2. That classifier
+returns 0 for empty and otherwise 2 minus the equality of first occupant
+side and unit side. Thus an enemy stack counts once, friendly units never
+count, and spotting is irrelevant. The ladder (`004bc930`), pricing
+(`004bd870`) and supply write (`004bda70`) use this same count.
 
-Net, real, shipped-game behavior at exactly 2 same-side neighbors: request
-Full → PRICED at Half's deficit but GRANTED Full's own target (a genuine
-bargain — the congestion check never fires for a Full request in the
-writer). Request Qrtr → PRICED at that cheap rate but GRANTED
-Half's own target anyway (an even better bargain — the writer's floor
-kicks in regardless of how little was asked for). A No request never gets
-here: the only caller, `004bdc60`, skips both functions for `0x414`
-(corrected Stage 54; the port's `resolveTier` returns first for No). Not previously surfaced
-anywhere in this file — a genuinely new mechanic, and evidently not a
-clean "congestion is bad" rule at all: the two functions' checks were
-seemingly written independently and never reconciled by the original
-developers. Ported as `friendlyNeighborCount` + separate
-`resolvePriceTier`/`resolveGrantTier` (`rules/orders.cpp`, reusing
-`movement.cpp`'s own `neighborsOf` hex-topology walk, promoted to the
-public `hexNeighbors`, `rules/movement.h`, to avoid a second private
-copy) — a first draft of this port unified both into one `resolveTier`
-returning a single "effective tier," which silently flattened this
-asymmetry; corrected after spec review, both directions now pinned by
-tests (`orders_test.cpp`).
+Three or more enemy hexes prevent all resupply. At exactly two, the
+pricing and grant functions use opposite comparisons with Half (`0x412`).
+
+- `004bd870` first downgrades Over to Full below capacity, then caps
+  Over and Full at Half for pricing.
+- `004bda70` first raises a Quarter request to Half, then downgrades
+  Over to Full below capacity. It grants a Full request in full. No
+  bypasses both functions at `004bdc60`.
+
+For example, an empty unit of capacity 8 with two enemy neighbors
+can choose Quarter and receive 4 supply for the price of 2. A computer
+order for Full receives 8 for the price of 4. `enemyNeighborCount`,
+`resolvePriceTier` and `resolveGrantTier` in `rules/orders.cpp` preserve
+that distinction. The shared `hexNeighbors` supplies the coordinate walk.
 
 **`supplyPool`'s own INITIAL value — RESOLVED (Stage 6 dyntrace
 2026-07-12).** A read-only lldb dyntrace at PRISTINE BULL1 turn 1 (before
@@ -3918,7 +3897,7 @@ A class-2 Dig In carries tier 0 with works flag 1 (4baed2..4baf22) and asks noth
 `0x411` for both orders. `ui_ApplyDigInEffects` (`004bc690`) and `ui_ApplyRestEffects` (`004bb760`)
 hand the tier to `ui_ConsumeSupplyPool` (`004bdc60`), which does nothing for `0x414` and otherwise
 debits `004bd870`'s cost and writes `004bda70`'s new supply. `004bda70` has no other caller, so its
-congestion branch that grants Half for a No request (`0x412 < param_2`) is unreachable. Port:
+two-enemy branch that grants Half for a No request (`0x412 < param_2`) is unreachable. Port:
 `resupplyLadderAsked`, `BattleScreen::orderWithResupply`; `resolveTier` grants and charges nothing for
 No, for every caller (the Dig In and Rest appliers, the end-of-half sweep, the ladder's preview).
 
