@@ -7284,7 +7284,7 @@ in the `00424370` shape with Tier A/B/C, the per-unit `leaderPoolIdx` copy, the 
   (41..60 takes the AI's Yes for both seats; the `0x67` question is not asked). `+0x94` is not
   modelled.
 - `selectAndReplaceLeader` → `replaceOrgLeader` ports 00462e60: tiers 1-5 and the mint in order,
-  the tier-2 refill (with a port depth guard; the original is unbounded), `00463600`'s apply
+  the tier-2 refill (with the port’s active vacancy check, deviation 43), `00463600`'s apply
   (installs the last row of the chosen id), `004637e0`'s pool clear and the mint
   (`00462f90`: 50/50/50, health 99, the BRANCH minimum rank for the org's side and level, id from
   `0041de30`, one portrait draw discarded).

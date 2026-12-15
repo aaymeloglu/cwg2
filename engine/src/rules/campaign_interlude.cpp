@@ -337,10 +337,15 @@ private:
             return addToPool(*o2, leader(L).id);
         }
         const int T = org(*o2).commanderIdx;  // 4ac883: +0x68, the temporary commander
-        // DEVIATION (#189, #201): a vacated post has no temporary commander to send back, and L, its
-        // f18, takes it back. The original reads the dropped stand-in here and takes the not-found
-        // branch below for him, so L is not reinstated, nor at the next reload (below).
+        // DEVIATION (#189, #201): restore L at a vacancy where 004ac790 reads a dropped stand-in.
         if (!validLeader(s_, T)) {
+            // A temporary commander still holds the post his caller is taking back.
+            // If he also commands another formation, leave this vacancy for the reload.
+            // Restoring him here creates a tier-2 refill cycle on BIGEAST (#417).
+            const auto commands = [&](const OrgState& candidate) {
+                return slotHoldsId(s_, candidate.commanderIdx, leader(L).id);
+            };
+            if (depth > 0 && std::count_if(s_.orgs.begin(), s_.orgs.end(), commands) > 1) return;
             org(*o2).commanderIdx = L;
             return;
         }

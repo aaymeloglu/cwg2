@@ -21,7 +21,7 @@ LeaderHealthBand leaderHealthBand(int health);
 // 004636b0, 004634e0 (with its refill), 00463390, 004632a0, 004631d0, then the mint
 // 00462f90, each applied by 00463600. The mint draws once from `rng`. Returns false
 // only when the unit has no resolved org (hand-built fixtures); otherwise a leader
-// is always installed. Throws std::logic_error on a tier-2 refill cycle (a port guard).
+// is always installed. Promotions skip candidates who would reopen a vacancy (#417).
 bool selectAndReplaceLeader(BattleState& state, int unitIdx, Rng& rng);
 
 // Stage 40: 004ad5b0, the org-index entry to the same tier chain, with 004ad510 as its apply
@@ -29,7 +29,7 @@ bool selectAndReplaceLeader(BattleState& state, int unitIdx, Rng& rng);
 // its f18 slot takes him only if empty, and no unit is written; a tier-2 refill recurses through
 // this entry. Callers: the hospital pass (on the parked BattleState, units present) and the
 // reload's fillVacancies (a transient BattleState with no units). Returns false only for an
-// invalid org. Throws std::logic_error on a tier-2 refill cycle, as selectAndReplaceLeader.
+// invalid org. The same vacancy check applies here as in selectAndReplaceLeader.
 // Stage 42: `writeF18` false is the Armory's dismissal, 00462e60(org, -1) (pins-armory-logic.md
 // §6.2): the same tiers, applied by 00463600 with no unit, which never writes f18, in the refill
 // recursion too.

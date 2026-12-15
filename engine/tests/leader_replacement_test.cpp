@@ -651,23 +651,41 @@ TEST_CASE("00462cf0 sets +0x90 on a replacement except at health 0", "[stage15][
     CHECK(run(99, 0) == std::pair{false, false});   // > 60
 }
 
-TEST_CASE("a tier-2 refill cycle stops at the port's depth guard instead of overflowing the stack",
-          "[stage15][leaders]") {
+TEST_CASE("A promotion skips a candidate who would reopen an earlier vacancy", "[leaders][campaign417]") {
     // Org order B, D, A, C: divisions A and C, brigade B under A and D under C. A is
     // commanded by D's commander and C by B's, so A promotes Lb and refills C (Lb's
-    // +0x88), C promotes Ld and refills A, and so on. Only a corrupt or hand-edited save
-    // reaches this; the original recurses without a bound.
+    // +0x88), C promotes Ld and refills A, and so on. The original recurses without a bound.
     Command c;
     c.leaders = {leaderRec(5001, 1008), leaderRec(5002, 1008)};
     c.orgs = {orgRec(20, 2, {1, 10, 20}, 5001), orgRec(40, 2, {1, 30, 40}, 5002),
               orgRec(10, 1, {1, 10, kNoneId}, 5002), orgRec(30, 1, {1, 30, kNoneId}, 5001)};
     c.units = {unitRec(1, 10, 5002, 101)};
-    Chain ch = build(c);
-    ScriptedRng rng({});
-    CHECK_THROWS_AS(selectAndReplaceLeader(ch.st, 0, rng), std::logic_error);
+    SECTION("the next eligible subordinate wins and his own pool fills the vacancy") {
+        c.leaders.push_back(leaderRec(5003, 1009));
+        c.leaders.push_back(leaderRec(5004, 1010));
+        c.orgs.push_back(orgRec(50, 2, {1, 30, 50}, 5003, poolOf(5004)));
+        Chain ch = build(c);
+        ScriptedRng rng({});
+        REQUIRE(selectAndReplaceLeader(ch.st, 0, rng));
+        CHECK(ch.org(10).commanderIdx == ch.leader(5001));
+        CHECK(ch.st.units[0].leaderIdx == ch.leader(5001));
+        CHECK(ch.org(30).commanderIdx == ch.leader(5003));
+        CHECK(ch.org(50).commanderIdx == ch.leader(5004));
+        CHECK(rng.calls.empty());
+    }
+    SECTION("reload continues to later tiers when every promotion would loop") {
+        Chain ch = build(c);
+        ScriptedRng rng({7});
+        REQUIRE(fillOrgCommand(ch.st, 2, rng));
+        CHECK(ch.org(10).commanderIdx == ch.leader(5001));
+        CHECK(ch.org(30).commanderIdx == 2);
+        REQUIRE(ch.st.leaders.size() == 3);
+        CHECK(ch.st.leaders.back().minted);
+        CHECK(rng.calls.size() == 1);
+    }
 }
 
-TEST_CASE("a legitimate three-level refill chain passes the depth guard", "[stage15][leaders]") {
+TEST_CASE("a legitimate three-level refill chain promotes in order", "[stage15][leaders]") {
     // Corps 100 promotes division commander 5110, whose refill promotes brigade
     // commander 5120, whose refill promotes regiment commander 5121, whose regiment mints.
     Command c;
