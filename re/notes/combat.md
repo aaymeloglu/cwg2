@@ -9267,9 +9267,11 @@ CR 0x1c before the check now reads the attacker after its terrain pair. No casua
 
 Audit findings, none needed for #50/#52/#53 (1D, the auditor's reading of `my_48e740.s`, `raw-48e740.txt`,
 `my_48dee0.s`); issue drafts unless noted:
-- **A1.** `0048e740` `48eb50..48eb68`: with one defender (`[0x519e78]` = 1) whose weapon Range > 1, the
-  forward fire is ×1.5 (`[0x4ea498]`). The port has only the two-defender arm. Observable on every ranged
-  attack on a lone artillery defender. (Addition to #67.)
+- **A1 (#67, ported).** In `0048e740`, `48eb50..48eb5c` requires exactly one
+  defender (`[00519e78] == 1`) with weapon Range > 1 (`ebp`). `48eb62`
+  multiplies the forward amount by 1.5 (`004ea498`). This stacks with
+  `48eab1` before the final rounding, independently of the both-long-range
+  multiplier inside `00462700`. The short wrapper and return shot skip it.
 - **A2.** `0048dee0` `48e0dc..48e112`: the defender terrain pair `00466870/00466730(D, 3)` runs before the
   forward shot (`48e129`); only the hot-lead pair follows it (`48e28f`/`48e2a4`). The port runs terrain
   after the shot, so short-range casualties on a non-zero O-/H-Defend hex differ (stat7/8 feed the
