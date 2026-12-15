@@ -190,9 +190,19 @@ advances. Only the phase and clock advance. There is no closing work,
 rally sweep, arrival or movement refresh (`4bf72d`, `4bf7b0`, `4bfecf`,
 `004c02d0`, [orders.md](orders.md) Stage 21).
 
-A mid-turn save resumes at the saved position in the port. The original
-load flag around `0040bfa0`'s advance and its effect on a spent save are
-tracked separately in #385.
-
 A sweep that has already ended the battle takes precedence over this
 check in the port. See [deviation 38](deviations.md).
+
+## Resuming a spent half (#385)
+
+The save loader (`0040bfa0`) sets `[0x4ed160]`, calls `004bf710(0)`, then
+clears the flag and restores the saved selection (`40c5c6`). An empty
+queue triggers another advance at `4c0006` before that flag clears.
+The clock advances while the guards above still suppress scoring,
+arrivals and movement refresh. If the other side has a selectable unit,
+play resumes on its half. If both queues stay empty, the clock can reach
+the turn limit without either player getting another order.
+
+Under [deviation 39](deviations.md), loading a mid-turn save keeps the
+saved side, turn and movement points. End Turn closes that half normally.
+The next handover uses the ordinary empty-queue check.
