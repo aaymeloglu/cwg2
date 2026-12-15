@@ -412,8 +412,15 @@ bool settleHalfStart(Proc& p, BattleStats* st) {
             continue;
         }
         BattleScreen* b = p.battle();
-        if (!b || BattleScreenTestApi::campaignSaveModal(*b) || b->overlayOpen() || !b->turnModalOpen()) return true;
+        if (!b || BattleScreenTestApi::campaignSaveModal(*b) || b->overlayOpen()) return true;
         if (b->aiControlled(b->model().state.currentSide) && !g->enterFirst()) return true;
+        // The opening rally sweep can queue a rout walk before the next notice. During
+        // that walk even a menu click is ignored, which looks like a refused save.
+        if (!b->turnModalOpen()) {
+            if (!b->moveAnimating()) return true;
+            p.screens->update(p.ctx, 1000.0);
+            continue;
+        }
         if (st) st->note(BattleScreenTestApi::turnModalText(*b));
         p.key(UiKey::Enter);
         if (b->modalOkFlashing()) p.screens->update(p.ctx, 1.0);
