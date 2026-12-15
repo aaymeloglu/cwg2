@@ -23,24 +23,15 @@ namespace cwg2 {
 
 struct MapReportPaint;
 
-// Unit and grid outlines. The original uses sprite_PutSpriteClipped
-// (00454970, DAT_005f4e90). generate() traces the 71x61 and 36x31
-// rings recovered from memory (battlefield.md, map-zoom.md).
+// 00454970 registers MOUSE01 records 4 and 5 for the grid and unit outlines.
+// Generate the four ink variants once per palette and scale (map-overlays.md).
 class UnitChromeSet {
 public:
     enum class Outline { kBlueAtRest, kWhiteSelected, kRedSelectedEnemy, kGrid };
 
-    // outline()-only test seam: a caller-supplied ring sheet, laid out at
-    // generate()'s own kOutlineCellW/H pitch (map_renderer.cpp) — used where
-    // a test wants to control the exact ring pixels (e.g. proving draw
-    // order) rather than exercising generate()'s real geometry.
     static UnitChromeSet forTestOutline(IndexedImage sheet);
-    // The real, production ring art: grid ink 0x76 and three unit outline states
-    // into a small generated sheet, coloured via nearestIndex against
-    // battlefield.md's directly-sampled oracle RGB triples (blue (0,0,245),
-    // white (255,255,255), red (234,51,35) — see map_renderer.cpp's own
-    // citation).
-    static UnitChromeSet generate(const std::array<Color, 256>& palette, bool halfZoom = false);
+    static UnitChromeSet generate(const std::array<Color, 256>& palette, const IndexedImage* mouse01,
+                                  bool halfZoom = false);
 
     // Friendly at-rest (blue) / friendly selected (white) / enemy selected
     // (red) hex outline.

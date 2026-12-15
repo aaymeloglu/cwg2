@@ -410,18 +410,11 @@ All PBM 8-bit indexed, 256-color:
 5. **VP/objective flag markers.** 0045ae60 and 0045b110 use MAPBITS
    and the live VP pair and owner (map-objectives.md). Both 00451ea0
    day/night overlay records are transparent (map-overlays.md).
-6. **Hex outline chrome — resolved.** Outlines are **sprites**, not
-   line-drawn hexagons. `render_DrawUnitOutline` (004b9990) draws the
-   friendly at-rest (blue, frame `-4`) / selected (white, frame `-1`) outline
-   from sheet `DAT_005f4e90`/half `DAT_005acde0` (pixel table
-   `DAT_005812f0`) via `sprite_PutSpriteClipped`. The red selected-enemy
-   outline (frame `0xfb`) is the analogous call in `render_RedrawHexUnits (004b9420)` (live
-   single-hex-plus-units refresh), gated on `g_CurrentPhase` in
-   {0x3a2,0x3a3} and hex == `DAT_005f2910` (the selected/target hex). Art
-   source: an unnamed small UI-overlay sheet (loaded by `FUN_00454970` into
-   `DAT_005f4e90`) shared with the hex grid (ink `0x76`, see battle-display.md) and
-   the VP-flag icon (gap 5) — the exact `.lbm` filename for this sheet was
-   not chased down (recorded as a follow-up for the fidelity pass, Task 13).
+6. **Hex outline chrome.** MOUSE01.LBM records 4 and 5 are the full
+   and half masks. The third argument of sprite_PutSpriteClipped is ink.
+   004b9990 uses 0xfc or 0xff for friendly units, 004b9420 uses 0xfb
+   for a selected enemy and 004b7a40 uses 0x76 for the grid. See
+   map-overlays.md for the cuts and vertical offsets.
 7. **Stacking re-read — resolved, corrects a real error.** See the Q2 draw-
    chain correction above: the branch direction in the original read was
    inverted. `sprite_DrawUnit` draws the **figure** (not the box/counter)
@@ -447,7 +440,5 @@ All PBM 8-bit indexed, 256-color:
   outside the map.
 - **Open gap:** the writer of per-hex `screenX/screenY` (+0x64/+0x68) — not
   located even after Task 2's pass; render.md tracks it as a non-blocking
-  closed lead (coords are recomputable from the 53/30 stagger constants). The
-  hex-outline/VP-flag sheet's exact `.lbm` filename (gap 6) — a fidelity-pass
-  follow-up. Combat-flash animation (if any) lives in the combat/drlcmbt
-  lane, not traced here.
+  closed lead (coords are recomputable from the 53/30 stagger constants).
+  Combat-flash animation (if any) lives in the combat/drlcmbt lane.

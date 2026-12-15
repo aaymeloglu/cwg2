@@ -445,7 +445,7 @@ BattleScreen::PeriodArt BattleScreen::mapArt(const GameDataPaths& paths, bool ni
         for (const int overlay : hex.list3) (void)tiles.cellForTileId(overlay);
     }
     return {std::move(tiles), ModifierCells::load(paths, night, halfZoom),
-            MapBitsSet::load(paths, night, halfZoom), UnitChromeSet::generate(palette, halfZoom)};
+            MapBitsSet::load(paths, night, halfZoom), UnitChromeSet::generate(palette, hud_.buttonSheet(), halfZoom)};
 }
 
 void BattleScreen::toggleZoom(AppContext& ctx) {
@@ -2423,6 +2423,8 @@ void BattleScreen::enter(AppContext& ctx) {
         tileInfo_ = loadTileInfo(ctx.paths.spreadDir() / "TILEINFO.TXT");
         terrFx_ = loadTerrFx(ctx.paths.spreadDir() / "TERRFX.TXT");
         transFx_ = loadTransFx(ctx.paths.spreadDir() / "TRANSFX.TXT");
+        // The HUD and both map zooms share MOUSE01 (00454970).
+        hud_.load(ctx.paths);
         // Every load path (new battle, restore) picks the art from the live turn's
         // TURNTIME flag; a save's own `night=` key is not read back.
         // DEVIATION (#151): the original shows mismatched day/night art after a
@@ -2498,11 +2500,6 @@ void BattleScreen::enter(AppContext& ctx) {
         camera_.emplace(model_.set.map.info.xsize, model_.set.map.info.ysize);
         centerCameraOnFirstPlayerUnit();
 
-        // Task 11: BattleHud's own SCRNPART.LBM load is best-effort (a flat-
-        // fill fallback, never a blocked screen -- see battle_hud.h).
-        // Round-3: also loads the leader-portrait and terrain-thumbnail
-        // sheets (both day and night; the paint picks, #134).
-        hud_.load(ctx.paths);
         hud_.resetMinimap(model_.set.map.info.xsize, model_.set.map.info.ysize);
         // Task 13 live-session round 2: side-mirrored button strip
         // (battle_hud.h's setCurrentSide citation) and the minimap's real

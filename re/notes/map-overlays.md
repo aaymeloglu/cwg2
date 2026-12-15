@@ -25,3 +25,22 @@ visible victory-point flags come from MAPBITS (map-objectives.md).
   the two blank slots in the round-5b memory capture (battlefield.md).
   The asset test checks the cuts with an adjacent nonempty ring as a
   control. No additional schedule reader is needed in the renderer.
+
+## Grid and unit masks (#393)
+
+00454a82..00454adc registers MOUSE01 records 4 and 5. The full mask
+is (290,137) sized 71 by 61 with 190 nonzero pixels. The half mask is
+(370,164) sized 36 by 31 with 96. Both use index 66 for every mark.
+
+004b48d8..004b48ff writes the supplied ink on nonzero pixels. The
+third argument is a color, so all four outlines share a mask at each
+scale. 004b7a40 uses 0x76 for the grid, 004b9990 uses 0xfc and 0xff
+for friendly units and 004b9420 uses 0xfb for the selected enemy.
+The latter two routines place the mask one pixel above the tile
+(4b9b95, 4b9aa1 and 4b9686, 4b95f9). The port retains its nearest
+battle-palette equivalents for the three unit colors. The shipped
+MAINSCRN and NMAINSCR CMAPs have green placeholders at 0xfb and 0xfc.
+
+Use the HUD's decoded MOUSE01 and compare the recolored cells pixel
+by pixel at both scales. For a missing or undersized HUD sheet use
+the same mask's left edge insets, mirrored on the right with filled caps.
