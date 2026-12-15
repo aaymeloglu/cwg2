@@ -444,11 +444,9 @@ slots −1), then adds the owner's post-drift `list8[side]` to `[0x7d0fb0]` (gra
 reading (map_renderer.cpp's round-1 caveat) is settled: the ownership WRITER
 `state_ExecuteMoveOrder` (`0045c1e0`) stores the occupying unit's `.side`
 (0/1) into the hex ownership slot on every occupied hex, so the flag is drawn
-in the OWNING side's colors once captured (matches the oracle). The
-`render_DrawHexGridOverlay` (`00451ea0`) `& 0x30 == 0` "clear/neutral"
-condition gates a SEPARATE neutral-objective reticle overlay, not this
-owned-side flag — no contradiction. map_renderer.cpp's comment updated to the
-single confirmed reading.
+in the OWNING side's colors once captured (matches the oracle). See
+map-objectives.md for the three owner cuts. The separate 00451ea0
+day/night cells are transparent (map-overlays.md).
 
 **End-check ORDER — ported verbatim (Task 12), `rules/turn.h`'s
 `TurnController::checkBattleEnd`.** Confirmed by reading `state_CheckBattleEnd`

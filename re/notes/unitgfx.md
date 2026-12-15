@@ -407,17 +407,9 @@ All PBM 8-bit indexed, 256-color:
    load by `FUN_00412950` against `g_MapLabels`, cached per-hex. Full writeup
    in docs/formats/mlb.md "Label placement on the map"; mhx.md field 9's row
    updated to match.
-5. **VP/objective flag markers — resolved.** Source field:
-   `g_HexFlagGrid[hex]`'s low byte, bits `0x10` (side-0 capture) / `0x20`
-   (side-1 capture) / `0x30` (either) — the same per-hex flag dword that
-   drives the water/terrain-FX bits (`0x10000`+) read elsewhere
-   (`FUN_004532d0`). `render_DrawHexGridOverlay` (00451ea0) draws the flag
-   icon (`sprite_PutSprite`, sheets `DAT_004f2c40`/`DAT_004f2c44` selected by
-   a turn-schedule weather field) whenever `DAT_005f4e4c` (a "show VP
-   markers" toggle) is set and the hex's capture bits are unset (neutral), or
-   during the `g_CurrentPhase==0x3b3` scoring phase keyed by
-   `g_CurrentPlayer` and the specific `0x10`/`0x20` bit. Same sheet/mechanism
-   family as the hex-outline chrome (gap 6). Recorded in render.md/battlefield.md.
+5. **VP/objective flag markers.** 0045ae60 and 0045b110 use MAPBITS
+   and the live VP pair and owner (map-objectives.md). Both 00451ea0
+   day/night overlay records are transparent (map-overlays.md).
 6. **Hex outline chrome — resolved.** Outlines are **sprites**, not
    line-drawn hexagons. `render_DrawUnitOutline` (004b9990) draws the
    friendly at-rest (blue, frame `-4`) / selected (white, frame `-1`) outline

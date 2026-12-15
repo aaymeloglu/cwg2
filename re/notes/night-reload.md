@@ -179,7 +179,7 @@ All callers below are from the callgraph and the `E8` scan.
   `00467c80`, `00490430`, `00491260`, `004a7bb0`), the advance itself, and the
   loaders above.
 - **A second schedule table** at `[0x5e01b0]` (stride 0x10, `+0xc == 3`).
-  - Readers: `render_DrawHexGridOverlay` `00451ea0` (VP-flag day/night cell),
+  - Readers: `render_DrawHexGridOverlay` `00451ea0` (transparent day/night cells, map-overlays.md),
     `audio_SpeechCommand` `004b09c0`, `004196f0`, `004d2700`, `004c4050`, and
     about 20 editor and UI functions.
   - It sits in `.bss`, and the imm32 scan finds only reads, so its writer is not

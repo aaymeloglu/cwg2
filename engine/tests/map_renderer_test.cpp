@@ -5,6 +5,7 @@
 // needing real corpus art.
 #include <catch2/catch_test_macros.hpp>
 
+#include "assets/lbm.h"
 #include "battle/camera.h"
 #include "battle/hex_geometry.h"
 #include "battle/map_bits.h"
@@ -1515,6 +1516,22 @@ TEST_CASE("renderUnits: a Gfx id# of 0xb/0xc alone does NOT force the figure —
 
     const ScreenXY pos = hexToScreen(cam, 1, 1);
     REQUIRE(fb.pixel(pos.x, pos.y) == 55);  // the counter drew, not the figure
+}
+
+TEST_CASE("MOUSE01 day and night map overlays both skip every pixel", "[map-overlays]") {
+    const auto sheet = loadLbm(test::bundledGamePaths().picsDir() / "MOUSE01.LBM");
+    REQUIRE(sheet.width == 640);
+    REQUIRE(sheet.height == 480);
+    const auto nonzero = [&](int x, int y, int w, int h) {
+        int count = 0;
+        for (int row = y; row < y + h; ++row)
+            for (int col = x; col < x + w; ++col)
+                count += sheet.pixels[row * sheet.width + col] != 0;
+        return count;
+    };
+    CHECK(nonzero(455, 136, 70, 60) == 0);   // 004f2c40, day
+    CHECK(nonzero(530, 136, 70, 60) == 0);   // 004f2c44, night
+    CHECK(nonzero(290, 137, 71, 61) == 190); // the grid on the same sheet
 }
 
 // ============================================================================
