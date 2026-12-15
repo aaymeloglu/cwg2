@@ -303,7 +303,7 @@ int bestAdjacentAttackHex(const BattleState& state, int unitIdx, const SpreadTab
 // target computer, ai.md "opened"): the PINNED default -- any class other
 // than HQ(4)/Engineer(2) returns the unit's own current hex (a no-op
 // target). // APPROXIMATION (owner-ruled, ai.md's own HQ/Engineer helpers
-// FUN_00435aa0/00436070/00435e60/00435c80/00435d70 are UNOPENED): this port
+// FUN_00435aa0/00436070/00435e60/00435d70 are UNOPENED): this port
 // applies the SAME pinned default to every class, including HQ/Engineer --
 // ai.md's own note flags the HQ branch's tail as "possibly vestigial" even
 // in the original (its N-step walk call uses a literal N=0, a functional
@@ -392,8 +392,8 @@ std::optional<int> bestScoredFriendlyHex(const BattleState& state, int unitIdx, 
                                          const AiPrefs& prefs, const AiMapContext& mapCtx,
                                          int globalStrategy, bool excludeOwnHex, AiTargetUsage* usage);
 
-// Case 0xc's own `>=1` branch combinator: best-scoring candidate from
-// findWeakEnemyObjectiveHexes, scored via scoreAttackTargetHex.
+// 00436610 takes the highest-scoring weak objective with fewer than two
+// claims. After exhaustion it reuses the first. Only an empty list returns nullopt.
 std::optional<int> bestScoredWeakEnemyObjectiveHex(const BattleState& state, int unitIdx,
                                                    const AiMapContext& mapCtx, AiTargetUsage* usage);
 

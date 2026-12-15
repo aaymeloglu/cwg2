@@ -1326,9 +1326,7 @@ TEST_CASE("production wiring: AiTurnDriver threads a REAL AiMapContext into "
     // unit's OWN current hex (505); the enemy at 1515 then sits well outside
     // radius 10 of THAT centerHex, so even nearestUnusedEnemyTarget's own
     // fallback finds no candidate -- landing on `AiAction::kAttackNearbyTarget`
-    // targeting hex 505 (the FUN_00435c80 stand-in, ai_planner.cpp's own
-    // citation), not 606. Either way the mutated result is NOT
-    // `(kAttack, vpHex)` -- confirmed by actually reverting and re-running.
+    // targeting the only enemy at 1515 (00435c80), missing both assertions.
     CHECK(it->action == AiAction::kAttack);
     CHECK(it->targetHex == vpHex);
 }
