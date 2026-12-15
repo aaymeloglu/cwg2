@@ -1519,6 +1519,7 @@ std::vector<int> fixupDefenderSet(const BattleState& state, int attackerIdx, int
 // even when 0048e740's attacker check (48f251) does not run. Port bound (#11): one attacker slot; the
 // second ([0x519e7c] == 2, A1 at 0x519e3c, seeded from the stack mate at 4960a2) is not modelled.
 struct BrokenSides {
+    std::vector<DefenderOutcomeInput> defenderOutcomes;
     bool defenders = true;
     bool attacker = false;
     int attackerSlot = 0;  // [0x519e48] at the tail: 00462190's attacker input (46231d..46237a)
@@ -1634,6 +1635,7 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
     for (int defenderIdx : defenders) {
         const CombatOutcomeKind kind = resolveDefenderMorale(in, result, defenderIdx, attackerIdx, attackerHexAtStart,
                                                              /*coverRearState=*/false, routCheckRuns);
+        broken.defenderOutcomes.push_back({menHeldAtTail(in, defenderIdx), kind});
         if (kind == CombatOutcomeKind::kNone) broken.defenders = false;
         if (kind == CombatOutcomeKind::kNone && weaponIntCol(state.units[size_t(defenderIdx)], t.weapons, "Range", 0) > 1)
             attackerOpponentIdx = defenderIdx;
@@ -1978,14 +1980,6 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     result.attackerFirePowerDelta = firepowerAfter.attacker - firepowerBefore.attacker;
     result.defenderFirePowerDelta = firepowerAfter.defenders - firepowerBefore.defenders;
 
-    // "Morale/VPs" row (combat.h's own comboMoraleAndVp citation): captured
-    // after everything, before returning (for the ranged and short wrappers
-    // the Firepower sample's moment too; melee took that one before its tail
-    // refresh) -- a primary defender destroyed this attack already
-    // has `men==0` here (00498be0's trapped zero-out), so it
-    // contributes 0 to the attacker's term (a disclosed approximation, see
-    // comboMoraleAndVp's own citation). No primary defender (empty target
-    // hex) -> both deltas stay 0 (comboMoraleAndVp(0, kNone, 0, kNone)).
     // Men as 00462190's record copies and 0048f7a0 hold them: before the port's early zeroing of a trapped
     // defender or the 48cd74-deleted attacker (the original deletes them only at the tail, 0046c670).
     const auto aggregateMen = [&](int idx) { return menHeldAtTail(in, idx); };
@@ -2021,15 +2015,15 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         // `DAT_004f9ef8` pin) -- true only on friendly fire (an indirect miss
         // scattered onto a friendly-occupied hex, P-12), false for every attack
         // on an enemy-occupied hex.
-        // The outcome-class half (audit F6): melee weighs every defender slot by its own final slot outcome
-        // (1, 2, 5; anything else 0); the ranged and short wrappers keep the primary's presentation kind.
+        // 462390..46240e and 46257c..462668 weigh every slot, including the second
+        // defender when only that unit broke. The primary still selects the side.
         std::vector<DefenderOutcomeInput> defenderOutcomes;
-        if (isMeleeDispatch(result.dispatch)) {
+        if (broken) {
+            defenderOutcomes = std::move(broken->defenderOutcomes);
+        } else {
             for (size_t i = 0; i < defenders.size() && i < result.defenderSlotOutcome.size(); ++i)
                 defenderOutcomes.push_back(
                     {aggregateMen(defenders[i]), meleeSlotOutcomeKind(result.defenderSlotOutcome[i])});
-        } else {
-            defenderOutcomes.push_back({aggregateMen(primaryDefenderIdx), result.defenderOutcomeKind});
         }
         const MoraleDelta morale = comboMoraleAndVp(attackerMen, aggregateAttackerOutcome, defenderOutcomes,
                                                     attackerCasualtyRatio, defenderCasualtyRatios,

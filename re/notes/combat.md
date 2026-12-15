@@ -9153,8 +9153,11 @@ Health then org at every pair. Each hot-lead pair uses the victim and that shot'
     outcome term and the casualty-ratio lifetime ratio).
   Reachable only with two defenders and a held Charge (the first two) or a trap (the third).
   Stage 24 (#64): the first two are original defects, not ported; see orders.md "Stage 24".
-- Ranged `0048e740`'s `00462190` loops every defender slot; the port weighs only the primary there
-  (audit F6 fixed the melee path only; with #53).
+- Ranged and short scoring (#67). The calls before `48f560` and `48e562` use the same
+  defender loops as melee (`462390..46240e`, `46257c..462668`). Each slot contributes
+  separately, including a broken second unit behind a standing first unit. Keep the
+  per-defender resolutions through the tail, reuse `menHeldAtTail` and `comboMoraleAndVp`,
+  and check both pools and both VP writes while retaining the primary for presentation.
 - `00462190` reads each unit's men as its record copies hold them (`48b70e` / `48c307` / `48d0a6` /
   `48dcba`), before the tail's `0046c670`: the port zeroes a trapped defender at the trap and the
   `48cd74`-deleted attacker at the tail, so it keeps their men in `AttackStepInputs::menBeforeRemoval`
