@@ -181,8 +181,7 @@ int moveCost(const BattleUnit& unit, const SpreadTable& unitTypes, const Scenari
 
 // The result of resolving+summing one TerrFxRow field across `hexId`'s
 // resolved terrain id(s) (see terrainEffectSum below): `resolved` false means
-// the hex/unit/class didn't resolve to ANY row (never invent a value in that
-// case -- moveCost's own "never invent a missing row's cost" contract);
+// the hex, class or a required terrain row is missing. A zero word needs no rows.
 // `total` and `allRowsNonZero` are only meaningful when `resolved` is true.
 //
 // Stage 10 Task 5: `allRowsNonZero` is populated by the SAME per-row walk
@@ -207,8 +206,7 @@ struct TerrainEffectSum {
 // The Dig In?/Rest legality predicate (Stage 10 Task 5): see
 // TerrainEffectSum::allRowsNonZero's own citation above for why this is an
 // all-rows boolean rather than `sum.total != 0`. False whenever the hex/
-// unit/class didn't resolve to any row -- never invent a value for an
-// unresolved case (matching every other reader's contract in this file).
+// unit/class is unresolved. An empty terrain word keeps both gates open.
 bool terrainAllRowsNonZero(const TerrainEffectSum& sum);
 
 // Stage 10 Task 4: the extra context terrainEffectSum's own [RE 00414bc0]
@@ -270,8 +268,8 @@ struct TerrainModContext {
 // Stage 14 Lane D [RE 00414c40 -> 004147a0(hex+0xc)]: the decomposed word is
 // the hex's own MHX field-2 terrain word `MapHex::u2`, never the TILEINFO-
 // derived `effectiveTerrFxMask` (which drops the Grass bit on every shipped
-// tree hex, e.g. u2 32769 Grass|Tree vs tile mask 32768). `u2 == 0` resolves
-// nothing. `tileInfo` is no longer read: after Lane D no rules code reads
+// tree hex, e.g. u2 32769 Grass|Tree vs tile mask 32768). A zero word
+// still receives the .TMD overlay (#68). After Lane D no rules code reads
 // TileInfoTable at all (every rules/ mention only forwards it). It stays in
 // the signature to avoid a large signature sweep, tracked as a ledger WATCH
 // row (added at T8).

@@ -382,7 +382,10 @@ TEST_CASE("Attack budget preserves raw negative zero and unresolved semantics", 
     }
     // A remainder of one in the attack budget is not a movement debit.
     auto p = requirePlan(f,102); CHECK(p.mpAfterAttackBudget == 1); CHECK(p.finalAttackMp == 0);
-    f.setTile(102, 999);
+    f.setTile(102, 999);  // zero word, no terrain modifier
+    p = requirePlan(f,102);
+    CHECK(p.attackCostResolved); CHECK(p.attackCost == 0);
+    f.hex(102).u2 = 0x100000;  // nonzero word absent from the fixture's TRANSFX table
     p = requirePlan(f,102);
     CHECK_FALSE(p.attackCostResolved); CHECK(p.attackCost == 0);
     CHECK(p.mpAfterFormation == 4); CHECK(p.mpAfterAttackBudget == 4);

@@ -590,8 +590,8 @@ TEST_CASE("applyDigIn refuses when the hex's terrain mask doesn't resolve to any
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
     ScenarioMap map = makeUniformMap(3, 3);
-    const TileInfoTable emptyTileInfo;  // no row for tileId 1 -> effectiveTerrFxMask is nullopt
-    for (MapHex& h : map.hexes) rules_test::setHexTerrain(h, h.tileId, emptyTileInfo);  // -> u2 0
+    const TileInfoTable emptyTileInfo;
+    for (MapHex& h : map.hexes) h.u2 = 2;  // no TRANSFX entry for this nonzero word
     const TerrFxTable terrFx = makeTerrFx(3, 1, 1);
     const TransFxTable transFx = makeUniformTransFx();
 
@@ -759,8 +759,8 @@ TEST_CASE("applyRest refuses when the hex's terrain mask doesn't resolve to any 
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
     ScenarioMap map = makeUniformMap(3, 3);
-    const TileInfoTable emptyTileInfo;  // no row for tileId 1 -> effectiveTerrFxMask is nullopt
-    for (MapHex& h : map.hexes) rules_test::setHexTerrain(h, h.tileId, emptyTileInfo);  // -> u2 0
+    const TileInfoTable emptyTileInfo;
+    for (MapHex& h : map.hexes) h.u2 = 2;  // no TRANSFX entry for this nonzero word
     const TerrFxTable terrFx = makeTerrFx(3, 1, 1);
     const TransFxTable transFx = makeUniformTransFx();
 
