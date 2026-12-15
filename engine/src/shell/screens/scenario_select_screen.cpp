@@ -169,6 +169,8 @@ void ScenarioSelectScreen::enter(AppContext& ctx) {
                       tc.face, tc.lite, tc.dark);
     histList_.setSkin(&*listSkin_);
     altList_.setSkin(&*listSkin_);
+    controls_.addList(histList_, *listSkin_, 10);
+    controls_.addList(altList_, *listSkin_, 11);
     histList_.onSelect = [this](int) {
         altList_.clearSelection();
         selectedHistorical_ = true;
@@ -284,10 +286,10 @@ void ScenarioSelectScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
         case SelectControls::kSidePicked: updateStatus(); return;
         default: break;
     }
-    if (e.type == UiEvent::MouseDown && !e.rightButton) {
-        if (histList_.bounds.contains(e.x, e.y)) histList_.handleEvent(e);
-        else if (altList_.bounds.contains(e.x, e.y)) altList_.handleEvent(e);
-    }
+}
+
+void ScenarioSelectScreen::update(AppContext&, double dtSeconds) {
+    controls_.update(dtSeconds);
 }
 
 void ScenarioSelectScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
@@ -374,6 +376,10 @@ void ScenarioSelectScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
     if (ctx.menuFont) {
         histList_.render(fb, ctx.style, *ctx.menuFont);
         altList_.render(fb, ctx.style, *ctx.menuFont);
+    }
+    if (artLoaded_ && listSkin_) {
+        controls_.drawPressedArrow(fb, atlas_, histList_, *listSkin_);
+        controls_.drawPressedArrow(fb, atlas_, altList_, *listSkin_);
     }
 }
 

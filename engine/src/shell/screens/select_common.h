@@ -35,7 +35,10 @@ public:
     explicit SelectControls(ArmySide fixedSide = ArmySide::None);
     static Rect buttonRect(int id);
     ArmySide side() const { return side_; }
-    // Returns the plate id, kSidePicked for a flag, or UiWidgetList::kNone.
+    void addList(ListBox& list, const ListSkin& skin, int command) { widgets_.addList(list, skin, command); }
+    int update(double dt) { return widgets_.update(dt); }
+    void drawPressedArrow(IndexedFramebuffer&, const IndexedImage&, const ListBox&, const ListSkin&) const;
+    // Returns a plate id, list command, kSidePicked for a flag, or UiWidgetList::kNone.
     static constexpr int kSidePicked = 5;
     int handleEvent(const UiEvent&, const IndexedImage& atlas);
     void render(IndexedFramebuffer&, const IndexedImage& atlas) const;

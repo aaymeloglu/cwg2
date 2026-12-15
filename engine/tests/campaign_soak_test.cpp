@@ -816,7 +816,7 @@ bool selectAndLoad(Proc& p, LoadSaveShellScreen& loadRef, const fs::path& file) 
     const Rect well = LoadSaveShellScreen::wellRect();
     for (long i = 0; i <= it - names.begin(); ++i) p.key(UiKey::Down);
     if (load->nameText() != stem) {  // the keyboard did not select it: click the first row
-        p.ev(UiEvent::mouseDown(well.x + WellListSkin::kFrameInset + 4, well.y + WellListSkin::kFrameInset + 4));
+        p.ev(UiEvent::mouseDown(well.x + WoodListSkin::kContentLeft + 4, well.y + WoodListSkin::kContentTop + 4));
     }
     if (load->nameText() != stem) {
         DEFECT("could not select " << stem << " on the load screen (name field '" << load->nameText() << "')");

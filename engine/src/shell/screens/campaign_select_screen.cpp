@@ -157,6 +157,7 @@ void CampaignSelectScreen::enter(AppContext& ctx) {
     listSkin_.emplace(ctx.menuFont.get(), kInkDark, kInkLight, kSelFill,
                       tc.face, tc.lite, tc.dark);
     list_.setSkin(&*listSkin_);
+    controls_.addList(list_, *listSkin_, 10);
     list_.setItems(rowNames_);
 
     // At rest (no selection) the screen shows DEFAULT.MRT, the no-selection
@@ -345,13 +346,14 @@ void CampaignSelectScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
         case kBtnOptions: ctx.screens->requestPhase(GamePhase::Options); return;
         case kBtnBack: ctx.screens->requestPhase(GamePhase::MainMenu); return;
         case kBtnStart: start(ctx); return;
+        case 10: syncSelection(ctx); return;
         case SelectControls::kSidePicked: updateStatus(); return;
         default: break;
     }
-    if (e.type == UiEvent::MouseDown && !e.rightButton && kWell.contains(e.x, e.y)) {
-        list_.handleEvent(e);
-        syncSelection(ctx);
-    }
+}
+
+void CampaignSelectScreen::update(AppContext& ctx, double dtSeconds) {
+    if (controls_.update(dtSeconds) != UiWidgetList::kNone) syncSelection(ctx);
 }
 
 void CampaignSelectScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
@@ -420,6 +422,7 @@ void CampaignSelectScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
     // baked gutter. Guarded on the menu font (the skin's row font); the style
     // arg is unused in skinned mode.
     if (ctx.menuFont) list_.render(fb, ctx.style, *ctx.menuFont);
+    if (artLoaded_ && listSkin_) controls_.drawPressedArrow(fb, atlas_, list_, *listSkin_);
 }
 
 }  // namespace cwg2

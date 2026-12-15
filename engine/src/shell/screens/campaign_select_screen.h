@@ -45,6 +45,7 @@ class CampaignSelectScreen : public Screen {
 public:
     GamePhase phase() const override { return GamePhase::CampaignSelect; }
     void enter(AppContext&) override;
+    void update(AppContext&, double dtSeconds) override;
     void handleEvent(AppContext&, const UiEvent&) override;
     void render(AppContext&, IndexedFramebuffer&) override;
     bool wantsPaletteCycle() const override { return false; }

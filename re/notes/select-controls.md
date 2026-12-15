@@ -22,3 +22,31 @@ off restores the remembered state and dragging back draws 2. Release
 outside resets to 0 without posting. Release inside posts the command
 (`4486a3..448733`). `004d7fb0` resets the previous flag on a change of
 side. Choosing a flag does not commit until release.
+
+## Captured rows and scrollbars (#269)
+
+004d89b0 makes a kind 2 list with a kind 3 bar. Rows use the height of
+005e0618 plus 2 (9 + 2, see fonts.md). The page step is one less than
+the number of visible rows, with a minimum of one. These tables all
+give a 184 × 110 list and an 11 × 110 bar.
+
+| Screen | Table | List origin | Bar x | Command |
+| --- | --- | --- | --- | --- |
+| Campaign choice | 004f3df8 | 21,129 | 216 | 10 |
+| Campaign or historical scenario | 004ff808 | 21,129 | 216 | 10 |
+| Alternate scenario | 004ff828 | 412,129 | 607 | 11 |
+| Load and Save | 004ff2e8 | 130,179 | 325 | 12 |
+
+0044889c..00448910 clamps the row under a press, captured motion or idle
+tick to the item range. Selection uses the previous scroll position.
+00448960 steps the view when the pointer leaves the visible rows and
+the linked bar's 31 ms timer permits. A change posts the list command.
+Release posts again without recalculating selection (0044891b..00448947).
+
+00448c19 stores the pressed part from 00448c80. Motion and idle repeat
+only over that part, except that a captured thumb continues outside
+the bar (00448b4b..00448bd7). The two arrow zones step one row and the
+track pages by nine. Thumb travel is height minus 33. The drag calculation
+subtracts 16 from the pointer offset and rounds to the nearest row
+(00448dc0). The port runs one idle tick on a tap batched into one frame,
+as for the briefing arrows.

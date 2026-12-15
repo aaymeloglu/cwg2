@@ -37,9 +37,8 @@ constexpr Rect kPanel{100, 120, 437, 239};
 constexpr Rect kNameField{114, 154, 231, 20};
 constexpr int kMaxNameLen = 8;
 
-// Gold list well below the name field. Same gold-well helpers (frame inset 12,
-// gutter 20, row pitch 13) the parchment select screens use — the load well is
-// the same kind of well, just at a different rect.
+// WoodListSkin places the 004ff2e8 list and bar inside this panel.
+constexpr int kSaveListCommand = 12;
 constexpr Rect kWell{112, 178, 231, 126};
 
 // The three embossed plates along the bottom of the panel.
@@ -102,9 +101,9 @@ void LoadSaveShellScreen::enter(AppContext& ctx) {
     saves_.clear();
     // 004d4e90 builds three kind-0 buttons from 004ff270. The port draws
     // its own plates at buttonRect(id), so the sprite base is unused.
-    buttons_ = UiWidgetList{};
+    widgets_ = UiWidgetList{};
     for (int id : {kDeleteButton, kBackButton, kLoadButton})
-        buttons_.add(UiWidgetList::Kind::kButton, buttonRect(id), id, 0);
+        widgets_.add(UiWidgetList::Kind::kButton, buttonRect(id), id, 0);
     list_ = ListBox(kWell);
     nameField_ = EditBox{kNameField};
     nameField_.setMaxLength(kMaxNameLen);
@@ -148,6 +147,7 @@ void LoadSaveShellScreen::enter(AppContext& ctx) {
     // never captured — adopted here and noted for the fidelity check).
     listSkin_.emplace(ctx.menuFont.get(), cInk_, cCream_, cSel_, cGoldDark_);
     list_.setSkin(&*listSkin_);
+    widgets_.addList(list_, *listSkin_, kSaveListCommand);
     list_.onSelect = [this](int row) { nameField_.setText(saves_[row]); };
     list_.setItems(saves_);
 
@@ -368,13 +368,19 @@ void LoadSaveShellScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
     }
     // 004d4580 dispatches the widgets' 0x508 commands. A plate only
     // posts on release inside the widget that took the press (00448400).
-    switch (buttons_.handleEvent(e)) {
+    switch (widgets_.handleEvent(e)) {
+        case kSaveListCommand:
+            // 004d4580 case 0xc also restores the name on a same-row release.
+            if (e.type == UiEvent::MouseUp && list_.selected() >= 0) list_.onSelect(list_.selected());
+            return;
         case kDeleteButton: openDeleteConfirm(ctx); return;
         case kBackButton: dismiss(ctx); return;
         case kLoadButton: primaryAction(ctx); return;
     }
-    if (e.type == UiEvent::MouseDown && !e.rightButton && kWell.contains(e.x, e.y))
-        list_.handleEvent(e);
+}
+
+void LoadSaveShellScreen::update(AppContext&, double dtSeconds) {
+    if (!deleteConfirm_) widgets_.update(dtSeconds);
 }
 
 void LoadSaveShellScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
@@ -395,10 +401,24 @@ void LoadSaveShellScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
     fillRect(fb, kWell.x, kWell.y, kWell.w, kWell.h, cGold_);
     drawSunkenBevel(fb, kWell, cGoldLite_, cWoodDark_);
 
+    // The wood panel uses its own palette. Draw the two 004489c0 arrow
+    // states with the same raised and inset bevels as its plates.
+    if (listSkin_) {
+        const Rect bar = listSkin_->gutterRect(kWell);
+        for (int dir : {-1, 1}) {
+            const Rect box{bar.x, dir < 0 ? bar.y : bar.y + bar.h - 11, 11, 11};
+            const bool pressed = widgets_.pressedArrow(list_) == dir;
+            if (pressed) drawSunkenBevel(fb, box, cGoldLite_, cWoodDark_);
+            else drawRaisedBevel(fb, box, cGoldLite_, cWoodDark_);
+            for (int i = 0; i < 3; ++i)
+                hLine(fb, box.x + 5 - i, box.y + 5 + dir * (1 - i) + pressed, 2 * i + 1, cInk_);
+        }
+    }
+
     // Only enabled plates show the inset bevel while held.
     struct Plate { Rect r; const char* label; bool enabled; bool pressed; };
     const auto plate = [&](int id, const char* label, bool enabled) {
-        return Plate{buttonRect(id), label, enabled, enabled && buttons_.pressed(id - 1)};
+        return Plate{buttonRect(id), label, enabled, enabled && widgets_.pressed(id - 1)};
     };
     const bool saveMode = mode_ == LoadSaveShellMode::kSave;
     const Plate plates[] = {

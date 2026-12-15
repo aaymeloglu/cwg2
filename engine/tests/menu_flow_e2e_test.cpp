@@ -628,8 +628,8 @@ void saveLoadResume(ForcedEnd end) {
         auto* load = dynamic_cast<LoadSaveShellScreen*>(screens.current());
         REQUIRE(load != nullptr);
         const Rect well = LoadSaveShellScreen::wellRect();
-        screens.handleEvent(ctx, UiEvent::mouseDown(well.x + WellListSkin::kFrameInset + 4,
-                                                    well.y + WellListSkin::kFrameInset + 4));
+        screens.handleEvent(ctx, UiEvent::mouseDown(well.x + WoodListSkin::kContentLeft + 4,
+                                                    well.y + WoodListSkin::kContentTop + 4));
         REQUIRE(load->nameText() == "RESUME");
         clickRect(screens, ctx, button);
         REQUIRE_FALSE(screens.noticeOpen());
@@ -729,8 +729,8 @@ void loadOnlySave(ScreenManager& screens, AppContext& ctx, const std::string& na
     auto* load = dynamic_cast<LoadSaveShellScreen*>(screens.current());
     REQUIRE(load != nullptr);
     const Rect well = LoadSaveShellScreen::wellRect();
-    screens.handleEvent(ctx, UiEvent::mouseDown(well.x + WellListSkin::kFrameInset + 4,
-                                                well.y + WellListSkin::kFrameInset + 4));
+    screens.handleEvent(ctx, UiEvent::mouseDown(well.x + WoodListSkin::kContentLeft + 4,
+                                                well.y + WoodListSkin::kContentTop + 4));
     REQUIRE(load->nameText() == name);
     clickRect(screens, ctx, LoadSaveShellScreen::buttonRect(kLoadButton));
     REQUIRE_FALSE(screens.noticeOpen());

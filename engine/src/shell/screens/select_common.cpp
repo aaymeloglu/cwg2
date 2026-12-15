@@ -5,6 +5,7 @@
 #include "render/blit.h"
 #include "render/palette.h"   // nearestIndex
 #include "ui/font_atlas.h"
+#include "ui/listbox.h"
 
 namespace cwg2 {
 namespace {
@@ -85,6 +86,16 @@ int SelectControls::handleEvent(const UiEvent& e, const IndexedImage& atlas) {
         }
     }
     return UiWidgetList::kNone;
+}
+
+void SelectControls::drawPressedArrow(IndexedFramebuffer& fb, const IndexedImage& atlas,
+                                      const ListBox& list, const ListSkin& skin) const {
+    const int arrow = widgets_.pressedArrow(list);
+    if (!arrow) return;
+    const Rect bar = skin.gutterRect(list.bounds);
+    // 004ff620, cuts 1 and 4. The idle arrows are baked into STARTJ.
+    blitImageRect(fb, atlas, arrow < 0 ? 306 : 331, 254, 10, 11, bar.x,
+                  arrow < 0 ? bar.y : bar.y + bar.h - 11, true);
 }
 
 void SelectControls::render(IndexedFramebuffer& fb, const IndexedImage& atlas) const {

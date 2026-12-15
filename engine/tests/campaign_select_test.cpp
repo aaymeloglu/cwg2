@@ -44,7 +44,6 @@ void clickAt(CampaignSelectScreen& s, AppContext& ctx, const Rect& r) {
 // rows follow from that height over the row pitch — not from the gold frame
 // inset (Task 22 FIX: row top-inset + gutter-excluded hit region).
 constexpr int kRowH = WellListSkin::kRowHeight;
-constexpr int kGutter = WellListSkin::kGutter;
 constexpr int kCTop = ParchmentListSkin::kContentTop;
 constexpr int kCBot = ParchmentListSkin::kContentBot;
 const int kVisible =
@@ -343,12 +342,12 @@ TEST_CASE("campaign: a click in the scroll gutter selects no row", "[corpus]") {
     // (nothing selected) the gutter click only scrolls, leaving the selection
     // empty; before the fix the full-well-width content rect selected row 0 here.
     const Rect w = CampaignSelectScreen::wellRect();
-    const int gutterX = w.x + w.w - kGutter / 2;  // in the channel/gutter column
+    const int gutterX = w.x + 211;  // in the channel/gutter column
     s.handleEvent(ctx, UiEvent::mouseDown(gutterX, w.y + kCTop + 3));
     CHECK(s.selectedRow() == -1);
 }
 
-TEST_CASE("campaign: gutter clicks jump the scroll view proportionally",
+TEST_CASE("campaign: held scroll arrows step one row and stop on release",
           "[corpus]") {
     if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
 
@@ -361,15 +360,20 @@ TEST_CASE("campaign: gutter clicks jump the scroll view proportionally",
 
     REQUIRE(s.campaignCount() > kVisible);  // 17 campaigns > 9 visible rows
     const Rect w = CampaignSelectScreen::wellRect();
-    const int gutterX = w.x + w.w - kGutter / 2;
+    const int gutterX = w.x + 211;
     const int inY = w.y + kCTop;
     const int inH = w.h - kCTop - kCBot;
-    const int maxTop = s.campaignCount() - kVisible;
-
-    s.handleEvent(ctx, UiEvent::mouseDown(gutterX, inY + inH));  // bottom → last
-    CHECK(s.topRow() == maxTop);
-    s.handleEvent(ctx, UiEvent::mouseDown(gutterX, inY));        // top → row 0
-    CHECK(s.topRow() == 0);
+    s.handleEvent(ctx, UiEvent::mouseDown(gutterX, inY + inH));
+    s.update(ctx, 0.01);
+    CHECK(s.topRow() == 1);
+    s.update(ctx, 0.032);
+    CHECK(s.topRow() == 2);
+    s.handleEvent(ctx, UiEvent::mouseUp(gutterX, inY + inH));
+    s.update(ctx, 0.1);
+    CHECK(s.topRow() == 2);
+    s.handleEvent(ctx, UiEvent::mouseDown(gutterX, inY));
+    s.handleEvent(ctx, UiEvent::mouseUp(gutterX, inY));
+    CHECK(s.topRow() == 1);
     CHECK(s.selectedRow() == -1);  // a gutter click only scrolls
 }
 

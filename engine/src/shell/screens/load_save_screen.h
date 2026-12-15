@@ -57,6 +57,7 @@ class LoadSaveShellScreen : public Screen {
 public:
     GamePhase phase() const override { return GamePhase::LoadSaveShell; }
     void enter(AppContext&) override;
+    void update(AppContext&, double dtSeconds) override;
     void handleEvent(AppContext&, const UiEvent&) override;
     void render(AppContext&, IndexedFramebuffer&) override;
     bool wantsPaletteCycle() const override { return false; }
@@ -147,7 +148,7 @@ private:
     bool artLoaded_ = false;
 
     std::vector<std::string> saves_;  // save-file stems, sorted, de-duplicated
-    UiWidgetList buttons_;  // in LoadSaveButtonId order (one-based)
+    UiWidgetList widgets_;  // plates in LoadSaveButtonId order, then the save list
     ListBox list_{Rect{}};            // the save-list well (wood-skinned)
     std::optional<WoodListSkin> listSkin_;  // built in enter() (needs palette)
     EditBox nameField_{Rect{}};       // name field model + input; owns the caret

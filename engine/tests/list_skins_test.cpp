@@ -6,6 +6,7 @@
 #include "shell/screens/list_skins.h"
 #include "ui/font_atlas.h"
 #include "ui/listbox.h"
+#include "shell/ui_widget_list.h"
 
 using namespace cwg2;
 
@@ -34,19 +35,15 @@ ListBox makeList(const ListSkin& skin, int items) {
 TEST_CASE("ParchmentListSkin reproduces the recessed parchment well geometry") {
     auto skin = makeSkin();
     Rect in = skin.contentRect(kWell);
-    // Recessed parchment area (Task 22 FIX): {x+kContentLeft, y+kContentTop,
-    // w-kContentLeft-kContentRightInset, h-kContentTop-kContentBot} — below the
-    // baked header/inner-frame top, left of the scroll channel.
-    CHECK(in.x == 22);
+    CHECK(in.x == 21);
     CHECK(in.y == 129);
-    CHECK(in.w == 229 - 12 - 27);
-    CHECK(in.h == 152 - 28 - 15);
-    // 8 rows fit (109 / 13).
+    CHECK(in.w == 184);
+    CHECK(in.h == 110);
     Rect g = skin.gutterRect(kWell);
-    CHECK(g.x == in.x + in.w);           // gutter right of the content
-    CHECK(g.x + g.w == kWell.x + kWell.w);
-    CHECK(g.y == kWell.y);               // full well height (x-only trigger)
-    CHECK(g.h == kWell.h);
+    CHECK(g.x == 216);
+    CHECK(g.w == 11);
+    CHECK(g.y == in.y);
+    CHECK(g.h == in.h);
 }
 
 TEST_CASE("skinned ListBox: a click selects the row under it") {
@@ -66,60 +63,73 @@ TEST_CASE("skinned ListBox: frame and dead-zone clicks select nothing") {
     // Left gold frame (x inside frame, left of the recessed content) at a row y.
     lb.handleEvent(UiEvent::mouseDown(kWell.x + 4, kWell.y + 30));
     CHECK(lb.selected() == -1);
-    // Below the last visible row (8 rows from the content top) but inside the well.
-    const int deadY = kWell.y + 28 + 8 * 13 + 1;
+    // Below the last visible row (10 rows from the content top) but inside the well.
+    const int deadY = kWell.y + 28 + 10 * 11 + 1;
     REQUIRE(deadY < kWell.y + kWell.h);
     lb.handleEvent(UiEvent::mouseDown(kWell.x + 30, deadY));
     CHECK(lb.selected() == -1);
 }
 
-TEST_CASE("skinned ListBox: gutter click jumps the view proportionally") {
+TEST_CASE("Captured scrollbar pages, tracks its thumb outside and leaves selection alone") {
     auto skin = makeSkin();
-    auto lb = makeList(skin, 30);        // 30 items, 8 visible => overflows
-    const Rect in = skin.contentRect(kWell);
-    const int gx = kWell.x + kWell.w - WellListSkin::kGutter / 2;
-    const int maxTop = 30 - 8;
-    lb.handleEvent(UiEvent::mouseDown(gx, in.y + in.h));   // bottom → last page
-    CHECK(lb.topIndex() == maxTop);
-    lb.handleEvent(UiEvent::mouseDown(gx, in.y));          // top → row 0
-    CHECK(lb.topIndex() == 0);
-    CHECK(lb.selected() == -1);          // a gutter click only scrolls
+    auto list = makeList(skin, 30);
+    UiWidgetList widgets;
+    widgets.addList(list, skin, 10);
+    widgets.handleEvent(UiEvent::mouseDown(220, 207));
+    widgets.update(0.01);
+    CHECK(list.topIndex() == 9);  // page = ten rows minus one
+    widgets.handleEvent(UiEvent::mouseMove(220, 238));  // no change from page to arrow
+    widgets.update(0.04);
+    CHECK(list.topIndex() == 9);
+    widgets.handleEvent(UiEvent::mouseUp(220, 238));
+    const Rect thumb = skin.thumbRect(kWell, 30, 9, 10);
+    CHECK(thumb.y == 174);
+    widgets.handleEvent(UiEvent::mouseDown(220, thumb.y + 5));
+    widgets.update(0.04);
+    widgets.handleEvent(UiEvent::mouseMove(400, 400));
+    widgets.update(0.04);
+    CHECK(list.topIndex() == 20);
+    widgets.handleEvent(UiEvent::mouseUp(400, 400));
+    CHECK(list.selected() == -1);
+    CHECK(skin.thumbRect(kWell, 30, 20, 10).y == 217);
 }
 
-TEST_CASE("skinned ListBox: wheel scrolls, thumbRect empty only when the list fits") {
+TEST_CASE("Captured rows post on change and release and scroll on the 31 ms timer") {
     auto skin = makeSkin();
-    auto lb = makeList(skin, 30);
-    lb.handleEvent(UiEvent::mouseWheel(kWell.x + 30, kWell.y + 30, -1));
-    CHECK(lb.topIndex() == ListBox::kWheelRows);
-    // A list that fits yields no thumb; an overflowing one yields a real rect.
-    CHECK(skin.thumbRect(kWell, /*items=*/5, /*top=*/0, /*visible=*/9).w == 0);
-    Rect t = skin.thumbRect(kWell, /*items=*/30, /*top=*/0, /*visible=*/9);
-    CHECK(t.w == WellListSkin::kThumbW);
-    CHECK(t.h >= WellListSkin::kThumbMinH);
+    auto list = makeList(skin, 30);
+    UiWidgetList widgets;
+    widgets.addList(list, skin, 10);
+    CHECK(widgets.handleEvent(UiEvent::mouseDown(205, 129)) == 10);
+    CHECK(list.selected() == 0);
+    CHECK(widgets.handleEvent(UiEvent::mouseMove(205, 129)) == UiWidgetList::kNone);
+    CHECK(widgets.handleEvent(UiEvent::mouseMove(440, 242)) == 10);
+    CHECK(list.selected() == 10);
+    CHECK(list.topIndex() == 1);
+    widgets.update(0.031);
+    CHECK(list.topIndex() == 1);
+    widgets.update(0.001);
+    CHECK(list.topIndex() == 2);
+    CHECK(widgets.handleEvent(UiEvent::mouseUp(440, 242)) == 10);
+    CHECK_FALSE(widgets.captured());
+    widgets.handleEvent(UiEvent::mouseDown(218, 238));
+    CHECK(widgets.pressedArrow(list) == 1);
+    widgets.update(0.02);  // 00448960 just used the linked bar's timer
+    CHECK(list.topIndex() == 2);
+    widgets.update(0.012);
+    CHECK(list.topIndex() == 3);
+    widgets.handleEvent(UiEvent::mouseMove(0, 0));
+    CHECK(widgets.pressedArrow(list) == 0);
 }
 
-// Regression pin (Task 22 FIX: scrollbar-thumb): the parchment thumb must sit in
-// the baked STARTJ channel, NOT on the well's right frame border, and must travel
-// only between the baked arrow boxes. These are concrete geometry asserts so the
-// thumb can't silently drift back onto the frame or over an arrow box.
-TEST_CASE("ParchmentListSkin thumb sits in the baked channel, clear of the arrow boxes") {
+TEST_CASE("skinned ListBox wheel scrolling and thumb visibility") {
     auto skin = makeSkin();
-    // Channel x: the thumb's right edge is kChannelRightInset (13) px in from the
-    // well's right edge, kThumbW (10) wide, so thumbX == right - 23 (== x216 for
-    // the historical well). This is the assert that catches a drift back to the
-    // frame border, where the pre-fix thumb (x223, on the border) landed.
-    const Rect top = skin.thumbRect(kWell, /*items=*/30, /*top=*/0, /*visible=*/9);
-    CHECK(top.x == kWell.x + kWell.w - 23);
-    CHECK(top.x + top.w == kWell.x + kWell.w -
-                               ParchmentListSkin::kChannelRightInset);
-    // At topIndex 0 the thumb sits at the track top, below the up-arrow box.
-    CHECK(top.y == kWell.y + ParchmentListSkin::kTrackTopInset);
-
-    // At the max topIndex the thumb bottoms out exactly at the track bottom —
-    // b.y + (b.h - kTrackBotInset) == y227, one px above the down-arrow box (y228),
-    // never over it.
-    const int maxTop = 30 - 9;
-    const Rect bot = skin.thumbRect(kWell, /*items=*/30, maxTop, /*visible=*/9);
-    CHECK(bot.y + bot.h == kWell.y + kWell.h - ParchmentListSkin::kTrackBotInset);
-    CHECK(bot.y + bot.h == 227);
+    auto list = makeList(skin, 30);
+    list.handleEvent(UiEvent::mouseWheel(kWell.x + 30, kWell.y + 30, -1));
+    CHECK(list.topIndex() == ListBox::kWheelRows);
+    CHECK(skin.thumbRect(kWell, 10, 0, 10).w == 0);
+    const Rect top = skin.thumbRect(kWell, 30, 0, 10);
+    CHECK(top.x == 216);
+    CHECK(top.y == 140);
+    CHECK(top.w == 11);
+    CHECK(top.h == 11);
 }

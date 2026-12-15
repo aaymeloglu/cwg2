@@ -67,11 +67,11 @@ void installGrayPalette(Harness& h) {
 }
 
 // Framebuffer point at the center of the k-th visible list row. The well
-// interior is inside the gold frame (kFrameInset) and each row is kRowHeight.
+// interior and row height are the ones drawn by WoodListSkin.
 UiEvent rowClick(int k) {
     const Rect w = LoadSaveShellScreen::wellRect();
-    const int inX = w.x + WellListSkin::kFrameInset;
-    const int inY = w.y + WellListSkin::kFrameInset;
+    const int inX = w.x + WoodListSkin::kContentLeft;
+    const int inY = w.y + WoodListSkin::kContentTop;
     return UiEvent::mouseDown(inX + 4, inY + k * WellListSkin::kRowHeight + 4);
 }
 // Center of a button.
@@ -219,7 +219,7 @@ TEST_CASE("selecting a row fills the name field with the save name") {
     CHECK(s.deleteEnabled());
 }
 
-TEST_CASE("a click in the well's dead zone below the last row selects nothing") {
+TEST_CASE("a press below the last save clamps to it") {
     Harness h;
     TempDir dir("loadsave_deadzone");
     seedSaves(h, dir);  // only two rows
@@ -227,8 +227,30 @@ TEST_CASE("a click in the well's dead zone below the last row selects nothing") 
     s.enter(h.ctx);
 
     s.handleEvent(h.ctx, rowClick(5));  // well below both entries
-    CHECK(s.selectedRow() == -1);
-    CHECK_FALSE(s.loadEnabled());
+    CHECK(s.selectedRow() == 1);
+    CHECK(s.nameText() == "BRAVO");
+    s.handleEvent(h.ctx, UiEvent::mouseMove(rowClick(0).x, rowClick(0).y));
+    CHECK(s.selectedRow() == 0);
+    CHECK(s.nameText() == "ALPHA");
+    CHECK(s.loadEnabled());
+}
+
+TEST_CASE("Releasing the same save row restores its edited name") {
+    Harness h;
+    TempDir dir("loadsave_reselect");
+    seedSaves(h, dir);
+    h.ctx.pendingLoadSaveMode = LoadSaveShellMode::kSave;
+    LoadSaveShellScreen s;
+    s.enter(h.ctx);
+    const auto row = rowClick(0);
+    s.handleEvent(h.ctx, row);
+    s.handleEvent(h.ctx, UiEvent::mouseUp(row.x, row.y));
+    s.handleEvent(h.ctx, UiEvent::text('X'));
+    REQUIRE(s.nameText() != "ALPHA");
+    s.handleEvent(h.ctx, row);
+    CHECK(s.nameText() != "ALPHA");
+    s.handleEvent(h.ctx, UiEvent::mouseUp(row.x, row.y));
+    CHECK(s.nameText() == "ALPHA");
 }
 
 TEST_CASE("keyboard navigation lands on the top row then clamps at both ends") {
