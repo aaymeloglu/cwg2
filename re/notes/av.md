@@ -192,8 +192,9 @@ Port: `SfxPlayer::playLooped`/`stop` (keyed by filename, not row id) and
 `BattleScreenInput::startWalkVoice`/`stopWalkVoice`. The M order's voice ends with its animation
 (`BattleScreen::endMoveAnimation`). For an approach, `00416c10` builds M at `416ddf`, then
 an optional F at `416e7c`, then A. The port resolves and logs combat immediately, but presents its
-voices, clips and notices only after the approach stops at `45cb64` (#299). A plain move's exit
-question likewise waits until its stop at `45c9ed`. The port snaps retreat moves and flights, so their voice is bounded
+voices, clips and notices only after the approach stops at `45cb64` (#299). For either a plain move or an
+approach, a board-exit question follows the stop at `45c9ed` and precedes any combat cues (#174).
+The port snaps retreat moves and flights, so their voice is bounded
 at stepped hexes x `kMoveStepSeconds` (`RetreatMove::hexes`, `RoutFlight::hexes`): the port's own step
 time standing in for the animated walk, whose per-hex time is 15-16 frames x the move-speed slider
 `[0x5f3df3]` ms (`004c4d00`; the slider is #296). A walk of no stepped hex only stops. Coordinator

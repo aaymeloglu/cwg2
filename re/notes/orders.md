@@ -40,6 +40,14 @@ switch **is** the order-type inventory:
 | `'X'` 0x58 | — | `FUN_0044cd50` | unpinned, not traced this pass |
 | `'Y'` 0x59 | `input_BuildRallyCommand` `0044c3d0` | `input_ApplyRallyCommand` `0044c850` | **RESOLVED (Stage 8 Task 5 A1 probe)** — successful-Rally consequence: same VP/morale delta as `'B'`, PLUS clears the unit's own `+0xac` outcome code to 0 (roster field `combat.cpp`/`map_renderer.cpp` pin as 0=active/2=routed/3=killed/5=destroyed) — this is the ONLY writer of `+0xac==0` in the whole corpus |
 
+**Exit on an attack approach (#174).** `00416c10` submits M, optional F and A in order.
+M passes zero for `useFlee` (`44d53b`, `44d558..44d55f`), so the same exit offer as a plain move
+applies at `45c960..45cb26`. Yes submits E at `45cb1e`. The dispatcher guards re-entry at
+`44bd26..44bd3f` and dequeues at `44bd56`, so E follows A. `0044cfa0` reads the current hex
+at `44cfe2` with no outcome check. The award at `44d024..44d045` can differ from the offer if
+combat changes the hex or its value. The port snapshots the offer before resolving combat, presents
+the question after the walk (#299), and applies an accepted exit after combat presentation.
+
 `'G'`/`'X'` remain **bounded dead ends**: identified as real order tags with
 real handlers, but their exact semantics weren't chased this pass (scope was
 the gameplay.md-surfaced mechanics — dig-in, rest, formation, move, attack,

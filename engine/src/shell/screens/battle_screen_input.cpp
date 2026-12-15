@@ -200,16 +200,20 @@ OrderResult BattleScreenInput::applyMovePath(int unitIdx, std::vector<int> path)
 
     // 0045cdd0 can interrupt a move on first contact. Animate and check only the walked prefix.
     if (sel.hexId != path.back()) path.erase(std::find(path.begin(), path.end(), sel.hexId) + 1, path.end());
-    // 0045c1e0's board-exit offer (45c960..45cb26), human seats only (rules/board_exit.h).
-    if (!model_.state.aiControlled[size_t(model_.state.currentSide)]) {
-        if (const std::optional<int> value = boardExitOffer(model_.state, unitIdx, path, ruleTables()))
-            pendingBoardExit_ = PendingBoardExit{unitIdx, *value};
-    }
+    checkBoardExit(unitIdx, path);
     finishMove(unitIdx, path, originHex, outcomeCodeBefore);
     // 0044d4e0's tail. With the exit modal up it waits for the answer: No runs it; on Yes the unit
     // leaves, and what the tail would select is 0044cfa0's pick (BattleScreen::onBoardExitModalDismissed).
     if (!pendingBoardExit_) closeOrder(unitIdx);
     return result;
+}
+
+void BattleScreenInput::checkBoardExit(int unitIdx, const std::vector<int>& path) {
+    // 0045c1e0's board-exit offer (45c960..45cb26), human seats only (rules/board_exit.h).
+    if (!model_.state.aiControlled[size_t(model_.state.currentSide)]) {
+        if (const std::optional<int> value = boardExitOffer(model_.state, unitIdx, path, ruleTables()))
+            pendingBoardExit_ = PendingBoardExit{unitIdx, *value};
+    }
 }
 
 std::optional<BoardExitResult> BattleScreenInput::resolvePendingBoardExit(bool yes) {
@@ -222,8 +226,7 @@ std::optional<BoardExitResult> BattleScreenInput::resolvePendingBoardExit(bool y
         closeOrder(pending.unitIdx);
         return std::nullopt;
     }
-    // Answer 6: 'E' is submitted (45caf3, 45cb1e) and applied after the 'M' (§6.7), which has
-    // already run here.
+    // Answer 6: 'E' is submitted (45caf3, 45cb1e) behind the move and any attack (#174).
     const BoardExitResult result = applyBoardExit(model_.state, pending.unitIdx, model_.set.map, &undo_);
     hud_.setUndoEnabled(!undo_.empty());
     return result;  // the caller clears the selection, then recomputes the move range

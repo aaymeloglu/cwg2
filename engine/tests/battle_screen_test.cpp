@@ -1908,6 +1908,79 @@ std::vector<std::string> drainAllModals(Harness& h, BattleScreen& s) {
 }
 }  // namespace
 
+TEST_CASE("#174 an exit offered on the approach waits behind the attack", "[battle_screen]") {
+    using T = BattleScreenTestApi;
+    Harness h;
+    Prefs prefs;
+    h.ctx.prefs = &prefs;
+    bool yes = true;
+    bool capture = false;
+    bool computer = false;
+    bool refuse = false;
+    SECTION("Yes scores the captured hex after the report") { capture = true; }
+    SECTION("Yes with reports disabled exits after the clips") { prefs.combatReport = CombatReport::Never; }
+    SECTION("No leaves the attack in place") { yes = false; }
+    SECTION("the computer declines without asking") {
+        computer = true;
+        yes = false;
+    }
+    SECTION("a refusal after the move does not drop the exit") { refuse = true; }
+    CAPTURE(yes, capture, computer, refuse, prefs.combatReport);
+
+    ScenarioSet set = makeMoveAndAttackSet(5);
+    hexAt(set.map, 506)->list18 = {1, 0};
+    hexAt(set.map, 506)->list8 = {40, 0};
+    hexAt(set.map, 507)->list8 = {70, 0};
+    BattleModel m = buildFixtureModel(std::move(set), /*playerSide=*/0, /*supply=*/8);
+    rules_test::passMeleeLadder(m.state.units[0]);
+    if (!capture) standFirm(m.state.units[1]);
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    selectKeepingStat9(s, [&] { pressEnter(s, h.ctx); });
+    auto& state = T::modelForTest(s).state;
+    state.units[0].supply = computer ? 3 : 8;  // below the AI Charge threshold
+    state.setVpPair(506, {45, 0});
+    selectKeepingStat9(s, [&] { REQUIRE(s.devSelectHex(505)); });
+    if (computer) T::setAiSide(s, 0, true);
+    if (refuse) T::setAfterApproachMoveForTest(s, [](BattleState& st) { st.units[0].fired = true; });
+    int clips = 0;
+    h.ctx.playClip = [&](const std::string&) {
+        CHECK_FALSE(T::boardExitModalOpen(s));
+        CHECK(state.units[0].outcomeCode != kOutcomeExited);
+        ++clips;
+    };
+    const auto attack = s.devIssueAttack(h.ctx, 5, 7);
+    INFO(attack.reason);
+    REQUIRE(attack.ok == !refuse);
+    REQUIRE(s.moveAnimating());
+    CHECK_FALSE(T::boardExitModalOpen(s));
+    s.update(h.ctx, 10.0);
+    REQUIRE_FALSE(s.moveAnimating());
+    REQUIRE(state.units[0].fired);
+    REQUIRE(state.units[0].hexId == (capture ? 507 : 506));
+    const int vp = state.vpAccrued[0];
+    const int award = state.vpValueAt(s.model().set.map, state.units[0].hexId, 0);
+    if (capture) REQUIRE(award != 45);
+    if (!computer) {
+        REQUIRE(T::boardExitModalOpen(s));
+        CHECK(T::boardExitModal(s)->message() == "Do you wish to exit the board for 45 victory points?");
+        CHECK(T::devWalkVoiceStopCount(s) == 1);
+        CHECK(T::devUnitVoiceCount(s, SoundFxAction::kAttack) == 0);
+        CHECK(clips == 0);
+        s.handleEvent(h.ctx, UiEvent::key(yes ? UiKey::Enter : UiKey::Escape));
+    }
+    CHECK_FALSE(T::boardExitModalOpen(s));
+    if (!refuse && prefs.combatReport == CombatReport::Always) {
+        REQUIRE(s.turnModalOpen());
+        CHECK(state.units[0].outcomeCode != kOutcomeExited);
+    }
+    drainAllModals(h, s);  // retreat notices can still show with reports off
+    CHECK_FALSE(s.turnModalOpen());
+    CHECK((clips > 0) == !refuse);
+    CHECK((state.units[0].outcomeCode == kOutcomeExited) == yes);
+    CHECK(state.vpAccrued[0] == vp + (yes ? award : 0));
+}
+
 TEST_CASE("[RE 00498990 498b21..498b53]: a withdrawing attacker (kRetreat) shows string 29; an "
           "attacker rout or destroy shows neither retreat notice") {
     Harness h;

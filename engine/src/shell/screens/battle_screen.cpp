@@ -1263,7 +1263,7 @@ void BattleScreen::beginHalfModalSequence(AppContext& ctx, const EndHalfResult& 
         }
         modalQueuePurpose_ = ModalQueuePurpose::kSweepBattleEnd;
         pendingSweepBattleEnd_ = result.battleEnd;
-        openNextModal();
+        openNextModal(ctx);
         return;
     }
 
@@ -1271,7 +1271,7 @@ void BattleScreen::beginHalfModalSequence(AppContext& ctx, const EndHalfResult& 
     if (const std::string msg = buildArrivalMessage(result.arrivals); !msg.empty())
         queueNotice(0, msg);
 
-    openNextModal();
+    openNextModal(ctx);
 }
 
 void BattleScreen::runQueuedActions(AppContext& ctx) {
@@ -1282,15 +1282,15 @@ void BattleScreen::runQueuedActions(AppContext& ctx) {
     }
 }
 
-void BattleScreen::openNextModal() {
+void BattleScreen::openNextModal(AppContext& ctx) {
     if (modalQueue_.empty()) {
         // 0048aba0 -> 004175e0 -> 0042af20, after the last notice, or
         // immediately after the clips when reports are disabled (#276).
         if (modalQueuePurpose_ == ModalQueuePurpose::kAttackResult) hud_.releaseChargeIcon();
-        // Every modal in this sequence has been shown and dismissed --
-        // kHalfTransition resumes normal play for the (possibly new)
-        // current side; kAttackResult (Stage 6 Task 10 Commit D) leaves
-        // selection/camera exactly where they were.
+        // 0044bd20 dispatches the queued E after A, including a second-ladder refusal (#174).
+        if ((modalQueuePurpose_ == ModalQueuePurpose::kAttackResult ||
+             modalQueuePurpose_ == ModalQueuePurpose::kAttackRefusal) && input_.pendingBoardExit() && !moveAnim_)
+            finishBoardExit(ctx, true);
         if (modalQueuePurpose_ == ModalQueuePurpose::kHalfTransition) {
             selectFirstPlayerUnit();
             centerCameraOnFirstPlayerUnit();
@@ -1542,10 +1542,8 @@ void BattleScreen::showAttackResult(AppContext& ctx, const AttackResult& result)
 
     if (!result.ok) {
         // 00490330 routes its message arms through 004b55a0 (audience 0).
-        if (const auto text = attackRefusalModalText(result.refusal, result.reason)) {
-            queueNotice(0, *text);
-            openNextModal();
-        }
+        if (const auto text = attackRefusalModalText(result.refusal, result.reason)) queueNotice(0, *text);
+        openNextModal(ctx);
         return;
     }
 
@@ -1578,7 +1576,7 @@ void BattleScreen::showAttackResult(AppContext& ctx, const AttackResult& result)
         pendingAttackTable_ = buildAttackResultModal(result);
         modalQueue_.push_back(formatAttackResultModal(result));
     }
-    openNextModal();
+    openNextModal(ctx);
 }
 
 std::vector<std::string> BattleScreen::battleMusicList(bool night, int side, MusicMode music) {
@@ -1899,7 +1897,7 @@ void BattleScreen::onTurnModalDismissed(AppContext& ctx) {
         openEndgameReport(ctx, end, battleTurnCount(ctx.paths, model_.set.info));
         return;
     }
-    openNextModal();
+    openNextModal(ctx);
 }
 
 void BattleScreen::onConfirmModalDismissed(AppContext& ctx) {
@@ -2167,13 +2165,13 @@ void BattleScreen::dispatchAttackOutcome(AppContext& ctx, const std::optional<At
     } else if (input_.pendingChargeAttack()) {
         openChargeModal();
     } else if (input_.pendingOrderNotice()) {
-        openOrderNotice();
+        openOrderNotice(ctx);
     } else if (result) {
         presentAttackResult(ctx, *result);
     }
 }
 
-void BattleScreen::openOrderNotice() {
+void BattleScreen::openOrderNotice(AppContext& ctx) {
     const auto& pending = input_.pendingOrderNotice();
     if (!pending) return;
     modalQueue_.clear();
@@ -2181,7 +2179,7 @@ void BattleScreen::openOrderNotice() {
     modalQueuePurpose_ = ModalQueuePurpose::kOrderNotice;
     for (const auto& notice : {pending->notice, pending->ammunitionNotice})
         if (notice) queueNotice(3, ladderNoticeBody(notice->bodyId), ladderNoticeTitle(notice->titleId));
-    openNextModal();
+    openNextModal(ctx);
 }
 
 void BattleScreen::openFlankWarningModal() {
@@ -2212,6 +2210,21 @@ void BattleScreen::openBoardExitModal() {
 void BattleScreen::onBoardExitModalDismissed(AppContext& ctx) {
     const bool yes = confirmModal_->confirmed();
     closeModal();
+    if (auto attack = std::exchange(attackAfterExitPrompt_, std::nullopt)) {
+        // The attack already ran its order tail. No drops the offer without closing the move twice.
+        if (!yes) input_.clearPendingBoardExit();
+        presentAfterApproach(ctx, *attack);
+        return;
+    }
+    finishBoardExit(ctx, yes);
+}
+
+void BattleScreen::presentAfterApproach(AppContext& ctx, const AttackResult& attack) {
+    input_.presentAttackCue(attack);
+    showAttackResult(ctx, attack);
+}
+
+void BattleScreen::finishBoardExit(AppContext& ctx, bool yes) {
     // #175, 0044cfa0 (44d05c..44d0cf, X1): the next unit is taken from the queue before the delete, with
     // the exiting unit as the selection; a pick that is the exiting unit itself is none.
     std::optional<int> next;
@@ -2324,6 +2337,7 @@ void BattleScreen::enter(AppContext& ctx) {
     unitCycle_.reset();  // a load or a new battle rebuilds the queue (40c4dd)
     input_.clearPendingAutoSkip();
     input_.clearPendingBoardExit();
+    attackAfterExitPrompt_.reset();
     // Stage 6 Task 13: no overlay open at battle start.
     overlay_.reset();
     pendingOverlay_ = OverlayTransition::kNone;
@@ -2953,11 +2967,11 @@ void BattleScreen::update(AppContext& ctx, double dtSeconds) {
         if (moveAnim_->step >= moveAnim_->path.size()) {
             auto attack = std::move(moveAnim_->followingAttack);
             endMoveAnimation();
-            if (attack) {
-                input_.presentAttackCue(*attack);
-                showAttackResult(ctx, *attack);
-            } else if (input_.pendingBoardExit()) {
+            if (input_.pendingBoardExit()) {
+                attackAfterExitPrompt_ = std::move(attack);
                 openBoardExitModal();
+            } else if (attack) {
+                presentAfterApproach(ctx, *attack);
             }
         }
         return;

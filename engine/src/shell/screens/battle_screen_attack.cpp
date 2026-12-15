@@ -440,8 +440,6 @@ AttackResult BattleScreenInput::executeAttackPlan(const AttackPlan& plan, StackT
         const auto& attacker = model_.state.units[size_t(plan.attackerIdx)];
         const int outcomeBefore = attacker.outcomeCode;
         opts.beforeApproach = ApproachStats{attacker.stat7, attacker.stat8, attacker.stat9};
-        // PORT BOUND (#76): the approach M runs 0045c1e0, whose board-exit offer (45c960..45cb26) could
-        // ask here, with 'E' queued after the A. The port never offers the exit on an approach move.
         const auto moved = executeMovePath(model_.state, plan.attackerIdx, plan.movement.path,
                                            ruleTables(), &undo_, statRollInputsForRules());
         if (!moved.ok) return rejectAttackPlan(moved);
@@ -455,6 +453,8 @@ AttackResult BattleScreenInput::executeAttackPlan(const AttackPlan& plan, StackT
             closeOrder(plan.attackerIdx);
             return {};
         }
+        // The approach M also passes useFlee = 0 at 44d53b..44d55f (#174).
+        checkBoardExit(plan.attackerIdx, plan.movement.path);
         finishMove(plan.attackerIdx, plan.movement.path, plan.movement.originHexId, outcomeBefore);
         if (afterApproachMoveForTest_) afterApproachMoveForTest_(model_.state);
     }
