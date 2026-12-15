@@ -596,6 +596,23 @@ TEST_CASE("004975e0 uses Move for the withdrawal and keeps only its mode", "[wit
         CHECK(withdrawalMovePath(b.state, u, b.tables()) == std::vector<int>{1011, 1012, 1013, 1014});
         CHECK(b.state.units[u].fleeMode == 2);
     }
+    SECTION("the collapsed stop and its predecessor both forbid stacking") {
+        b.add(1014, 0);
+        b.add(1013, 0);
+        CHECK(withdrawalMovePath(b.state, u, b.tables()) == std::vector<int>{1011, 1012});
+    }
+    SECTION("a compatible friend still permits the collapsed stop") {
+        const int artillery = b.add(1014, 0);
+        b.state.units[artillery].unitTypeIdx = 4;  // Stack 2
+        CHECK(withdrawalMovePath(b.state, u, b.tables()) == std::vector<int>{1011, 1012, 1013, 1014});
+    }
+    SECTION("no legal stop leaves the mover in place") {
+        for (int id = 1011; id <= 1014; ++id) b.add(id, 0);
+        CHECK(withdrawalMovePath(b.state, u, b.tables()).empty());
+        const auto path = aiMovePath(b.state, u, 1017, b.tables());
+        REQUIRE(path);
+        CHECK(path->empty());  // valid stop in place, not Dig In
+    }
     SECTION("a previous supply mode ignores a newly available HQ and chooses supply afresh") {
         addCommandingHq(b.state, u, 1007, 1);
         b.state.units[u].fleeMode = 2;

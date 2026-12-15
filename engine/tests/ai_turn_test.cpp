@@ -1456,6 +1456,14 @@ TEST_CASE("AI movement follows the path to the target and backs off a blocked st
         r.run(order);
         CHECK(r.unit().hexId == 509);
     }
+    SECTION("a collapsed last point backs off a transit-only stop and charges just the walked steps") {
+        state.moveUnit(1, 509);
+        r.run(order);
+        CHECK(r.unit().hexId == 508);
+        CHECK(r.unit().mp == 2);
+        CHECK(state.unitsAt(509) == std::vector<int>{1});
+        CHECK(r.unit().movedThisHalf);
+    }
     SECTION("a transit-only destination backs off to its predecessor") {
         state.moveUnit(1, 508);
         order.targetHex = 508;

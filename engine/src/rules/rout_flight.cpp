@@ -220,18 +220,20 @@ std::optional<std::vector<int>> ordinaryMovePath(const BattleState& state, int u
     if (!pathExists(reach, target)) return std::nullopt;
     const BattleUnit& unit = state.units[size_t(unitIdx)];
     const auto path = fleeBuffer(reach, unit.hexId, target);
-    const PathStepCost cost = [&](int from, int to, int) { return reach.costAt(to) - reach.costAt(from); };
+    // DEVIATION (#407): charge the executor's 1 MP collapse (45c665)
+    // before 00498000 checks the stop. Otherwise 45cfd4 can place the
+    // unit on a transit-only friend one step short of a legal destination.
+    const PathStepCost cost = [&](int from, int to, int live) {
+        const int step = reach.costAt(to) - reach.costAt(from);
+        return live - mpAfterDebit(live, step);
+    };
     const int stop = stopHexAlongPath(state, unitIdx, path, unit.mp, cost, /*fleeFlag=*/false, t);
     if (stop == kNoFleeTarget) return std::nullopt;
     if (stop == unit.hexId) return std::vector<int>{};
 
-    // The ordinary 'M' uses the same cheapest prefix up to the stop, but the
-    // executor collapses 1 MP to zero (45c665). In that case the last step,
-    // necessarily a one-point step, never runs. Submit only the walked prefix.
     const auto last = std::find(path.begin(), path.end(), stop);
     if (last == path.end()) return std::nullopt;
-    const bool shortStep = last != path.begin() + 1 && reach.costAt(*(last - 1)) == unit.mp - 1;
-    return std::vector<int>(path.begin() + 1, shortStep ? last : last + 1);
+    return std::vector<int>(path.begin() + 1, last + 1);
 }
 
 }  // namespace
