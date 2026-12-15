@@ -1294,8 +1294,8 @@ and headless, grind and replay runs never draw, so the renderer is the wrong pla
    This is the one entry the shell, the AI driver, `attack_grind.cpp:193` and the oracle replay all
    share. It gives 1018's 75 in a1.
    - The `0048e740` tail has no CR 0x1c, so every ranged attacker's final stat9 changes.
-   - **Leave D0 out (port bound).** Its tail store is only the asynchronous `WM_PAINT`, and no dump
-     needs it:
+   - **D0 belongs to the shell (#131).** Its tail store comes from the asynchronous `WM_PAINT`.
+     The rules replay does not need a second store.
      - a1's 2021 = 72 is `0048e740`'s in-loop defender CR 0x1c (`48f15f push 0x1c`, `48f161 call
        00492130`, before `00463df0`). The port's refresh at the post-a1 stats (77/72, 977 men, history 0,
        6959) gives 72 (E).
@@ -1311,8 +1311,7 @@ and headless, grind and replay runs never draw, so the renderer is the wrong pla
 **Port bounds and side findings (not in scope).**
 - #161 moved 00449cb0 into rules. Both rules-only turns and the opening
   of the attack grind now apply the same queue-head store as the screen.
-- The original sets `g_DefendingUnitNum = D0` at every attack tail; the port's enemy panel
-  (`lastSelected_`) does not follow it. This is a UI divergence and an issue-draft candidate.
+- #131 follows the primary defender in the shell after combat, as detailed below.
 - Once #42 lands, its `00467a60` org-wide credits change a shown unit's inputs without a store, and
   only a repaint updates them. Port bound.
 
@@ -1383,8 +1382,6 @@ C(u) = 004650b0: n = 4*stat7(+0x74, 4650ce) + L[+0x6c](4650d5), int; C = n * 0.2
     no test was run.
   - AI and HUD screenshot churn: group averages and FP numbers.
   - `melee_oracle_test`'s a1 "not established" note becomes a positive check of 75.
-- **Ask before growing:** porting `00449cb0` into rules for headless turn runs, and following D0 in the
-  enemy panel after attacks.
 
 ### Stage 37 outcome
 
@@ -1413,10 +1410,15 @@ C(u) = 004650b0: n = 4*stat7(+0x74, 4650ce) + L[+0x6c](4650d5), int; C = n * 0.2
   the rounding bits (`or ah, 0x0c`: truncate) around its `fistp` and restores them. None of them is on this
   path. The port's build is an open question: #166 (arm64 floating-point contraction against x87 double
   rounding).
-- **Port bound:** the defender's (D0) store comes only from the asynchronous `WM_PAINT` and is not ported.
-  The synchronous `0x503` does not reach it: its sends from an attack go to `5f28f4`, `5f28fc` and
-  `5f4d7c`, not to the panel handles `5e05f0` / `5e05f8`, so no attack tail repaints a panel synchronously
-  and the asynchronous bound in "Asynchronous (both panels)" above stands.
+- **Defender panel (#131).** The synchronous `0x503` targets `5f28f4`, `5f28fc` and `5f4d7c`.
+  The panel handles `5e05f0` and `5e05f8` receive a later `WM_PAINT`. The shell represents that
+  paint at the end of a committed attack. `0048aba0`, `0048c510` and `0048dee0` select the primary
+  defender, clearing the panel on removal. `0048e740` leaves the inspected enemy alone on empty
+  or friendly impacts. Deletion clears the selection in `004a7890`. A hidden unit fails
+  `004b79b0`, so only a visible defender gets the `0049d120` morale store at `49d31b`.
+- **Orders during inspection (#131).** `0044a790` retains the playing side's `005e1730` when
+  selecting an enemy. ButtonBar1 (`004bad20`), the Orders menu and D/R/F use that unit as the
+  panel icons already do. On success `004175e0` returns selection to the acting unit.
 - **Known missing store sites (not wired in the port).** The Select Next / Select Previous menu items
   (#164) and the Auto-Select Next Unit option (#165; `DAT_005f3e05`, default 1 in the original, a `false`
   pref in the port that nothing reads) each select a unit, so each would store. Neither exists in the port,

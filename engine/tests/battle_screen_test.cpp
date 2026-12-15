@@ -1477,6 +1477,80 @@ BattleModel makeAdjacentAttackModel() {
     return m;
 }
 
+TEST_CASE("#131: only a visible defender panel stores morale", "[combat131]") {
+    Harness h;
+    BattleScreen s(makeAdjacentAttackModel());
+    s.enter(h.ctx);
+    pressEnter(s, h.ctx);
+    auto& state = BattleScreenTestApi::modelForTest(s).state;
+    auto& input = BattleScreenTestApi::input(s);
+    state.fogOfWar = true;
+    BattleUnit& defender = state.units[1];
+    defender.spotted = false;
+    defender.stat9 = 90;
+    const int refreshed = BattleScreenTestApi::refreshedStat9ForTest(s, 1);
+    REQUIRE(refreshed != defender.stat9);
+    input.noteCombatSelection(0, 1);
+    CHECK(s.hud().lastSelected(1) == 1);
+    CHECK(defender.stat9 == 90);
+    defender.spotted = true;
+    input.noteCombatSelection(0, 1);
+    CHECK(defender.stat9 == refreshed);
+    input.noteCombatSelection(0, -1);  // empty impact
+    CHECK(s.hud().lastSelected(1) == 1);
+    input.noteCombatSelection(0, 0);   // friendly impact
+    CHECK(s.hud().lastSelected(1) == 1);
+    CHECK(s.hud().lastSelected(0) == 0);
+    state.units[0].outcomeCode = kOutcomeRemoved;
+    input.noteCombatSelection(0, 1);
+    CHECK_FALSE(s.hud().lastSelected(0));
+    CHECK_FALSE(s.model().selectedUnit);
+}
+
+TEST_CASE("#131: committed combat replaces the inspected enemy with its primary defender", "[combat131]") {
+    Harness h;
+    ScenarioSet set = makeSet();
+    UnitRecord other = set.roster.units[1];
+    other.id = 3;
+    set.roster.units[1].hexId = 506;
+    set.roster.units[0].men = set.roster.units[1].men = 100;
+    set.roster.units.push_back(other);
+    BattleModel m = buildFixtureModel(std::move(set), 0, 8);
+    rules_test::passWorthiness(m.state.units[0]);
+    BattleScreen s(std::move(m), 1);
+    s.enter(h.ctx);
+    selectKeepingStat9(s, [&] {
+        pressEnter(s, h.ctx);
+        REQUIRE(s.devSelectHex(1010));
+        REQUIRE(s.devSelectHex(505));
+    });
+    constexpr int inspected = 2;
+    REQUIRE(s.hud().lastSelected(1) == inspected);
+    BattleState& state = BattleScreenTestApi::modelForTest(s).state;
+    SECTION("survivor gets the post-combat morale store") {
+        REQUIRE(s.devIssueAttack(h.ctx, 5, 6).ok);
+        REQUIRE_FALSE(state.removedFromRoster(state.units[1]));
+        CHECK(s.hud().lastSelected(1) == 1);
+        CHECK(state.units[1].stat9 == BattleScreenTestApi::refreshedStat9ForTest(s, 1));
+    }
+    SECTION("a removed defender leaves an empty panel") {
+        auto& map = BattleScreenTestApi::modelForTest(s).set.map;
+        for (int hex : {405, 406, 407, 507, 605, 606, 607})
+            cwg2::test::setHarnessHexTerrain(rules_test::hexRef(map, hex), -1);
+        state.units[1].stat7 = state.units[1].stat8 = state.units[1].stat9 = 1;
+        state.units[1].outcomeCode = kOutcomeRouted;
+        REQUIRE(s.devIssueAttack(h.ctx, 5, 6).ok);
+        REQUIRE(state.removedFromRoster(state.units[1]));
+        CHECK_FALSE(s.hud().lastSelected(1));
+    }
+    SECTION("refusal leaves the inspection alone") {
+        state.units[0].fired = true;
+        REQUIRE_FALSE(s.devIssueAttack(h.ctx, 5, 6).ok);
+        CHECK(s.hud().lastSelected(1) == inspected);
+    }
+    CHECK(s.hud().lastSelected(0) == 0);
+}
+
 TEST_CASE("Stage 6 Task 10 Commit D: a legal attack on an adjacent enemy reduces its strength, "
          "marks fired, clears undo, and opens the result modal") {
     Harness h;
@@ -4340,6 +4414,37 @@ TEST_CASE("Stage 9 Task 11 [RE]: devIssueAttack (via finalizeAttack/resolveAttac
     REQUIRE(rAdvanced.ok);
     CHECK(sAdvanced.model().state.units[1].stat7 == stat7Before2);
     CHECK(sAdvanced.model().state.units[1].stat8 == stat8Before2);
+}
+
+TEST_CASE("#131: ButtonBar1 still orders the playing unit during enemy inspection", "[orders131]") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    pressEnter(s, h.ctx);
+    BattleScreenTestApi::setSupplyPoolForTest(s, 0, 10000);
+    REQUIRE(s.devSelectHex(1010));
+    REQUIRE(s.model().selectedUnit == 1);
+    REQUIRE(s.hud().lastSelected(0) == 0);
+    const BattleUnit enemy = s.model().state.units[1];
+    SECTION("Rest") {
+        REQUIRE(typeOrderKey(s, h.ctx, 'R'));
+        REQUIRE(s.resupplyModalOpen());
+        pressEnter(s, h.ctx);
+        CHECK(s.model().state.units[0].mp == 0);
+    }
+    SECTION("Dig In") {
+        REQUIRE(pressHudButton(s, h.ctx, BattleHud::kDigInButtonIndex));
+        if (s.resupplyModalOpen()) pressEnter(s, h.ctx);
+        CHECK(s.model().state.units[0].mp == 0);
+    }
+    SECTION("Formation") {
+        const auto before = s.model().state.units[0].formation;
+        REQUIRE(typeOrderKey(s, h.ctx, 'F'));
+        CHECK(s.model().state.units[0].formation != before);
+    }
+    CHECK(s.model().selectedUnit == 0);
+    CHECK(s.hud().lastSelected(1) == 1);
+    CHECK(s.model().state.units[1] == enemy);
 }
 
 TEST_CASE("Task 8.5: the 'R' hotkey opens the rest-and-resupply ladder modal") {
