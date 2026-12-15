@@ -659,9 +659,22 @@ void BattleHud::resetMinimap(int mapCols, int mapRows) {
     minimapDragging_ = false;
 }
 
+void BattleHud::clearPanelSelections() {
+    for (int side : {0, 1}) noteSelection(side, -1);
+}
+
 void BattleHud::noteSelection(int side, int stateIdx) {
     if (side < 0 || side > 1) return;
-    lastSelected_[size_t(side)] = stateIdx;
+    const auto index = size_t(side);
+    if (stateIdx < 0) {
+        lastSelected_[index].reset();
+        rowExpanded_[index] = {};
+        panelHint_.clear();
+        panelHoverArea_ = -1;
+    } else {
+        lastSelected_[index] = stateIdx;
+        rowExpanded_[index] = savedRows_[index];
+    }
 }
 
 Rect BattleHud::bottomBarRect() { return {0, kBarY, kPanelW * 2, kBarH}; }
@@ -871,6 +884,7 @@ void BattleHud::toggleRow(int side, PanelRow row) {
     const bool empty = lastSelected_[size_t(side)].value_or(-1) < 0;
     bool& on = rowExpanded_[size_t(side)][size_t(row)];
     on = empty || !on;
+    savedRows_[size_t(side)][size_t(row)] = on;
 }
 
 void BattleHud::toggleAllRows(int side) {

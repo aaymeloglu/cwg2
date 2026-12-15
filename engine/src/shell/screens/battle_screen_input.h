@@ -312,6 +312,8 @@ public:
         refreshUnitMorale(model_.state, unitIdx, ruleTables());
     }
 
+    void noteCombatSelection(int attackerIdx, int defenderIdx);
+
     // Paid human consent binds the complete route, Charge terms, and unit
     // values until the response. No is 00464a70's code 5 (No_sir, no gameplay
     // change); Yes must validate the accepted request before any movement or
@@ -399,7 +401,7 @@ public:
     // g_DefendingUnitNum): the port's is that side's panel unit, hud_.lastSelected(currentSide)
     // (resolvePanelUnit). Each icon asks the check above for it; nullopt with none.
     std::optional<BattleHud::ButtonBar1Art> buttonBar1Art() const;
-    // The selected unit when it belongs to the side playing the half (the orders' common gate).
+    // The playing unit for ButtonBar1 orders, including during an enemy inspection (#131).
     std::optional<int> ownSideSelection() const;
     // The panel selection persists when inspecting the other side (00417010).
     // Returns nullopt for an unset or stale index.

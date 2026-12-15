@@ -290,12 +290,9 @@ public:
     // the map size is known) -- resets any prior drag/focus.
     void resetMinimap(int mapCols, int mapRows);
 
-    // battlefield.md: "each [panel] persists independently -- selecting an
-    // enemy unit fills the right panel and leaves the left alone." BattleScreen
-    // calls this for `unit.side` whenever model.selectedUnit changes to a unit
-    // on that side; Task 12's right-click selection is the only other future
-    // caller. `stateIdx` indexes model.state.units (Task 6), matching
-    // model.selectedUnit's own index space.
+    // 004bf710 clears both panel slots at handover. Within a half, inspecting
+    // an enemy changes only the defender panel (0044a790).
+    void clearPanelSelections();
     void noteSelection(int side, int stateIdx);
     // Manual-guard, not .at() -- matches noteSelection's own bounds check and
     // every other range check in this file (hoverButtonIndex, buttonRect):
@@ -633,6 +630,8 @@ private:
     std::array<std::optional<HeldCharge>, 2> heldCharge_{};  // see holdChargeIcon()
     // See rowExpanded()'s citation: [side][row], true = row state 2.
     std::array<std::array<bool, kPanelRows>, 2> rowExpanded_{};
+    // 0047b510 / 0047b590 restore these per-side preferences when a panel fills.
+    std::array<std::array<bool, kPanelRows>, 2> savedRows_{};
     std::string mapHint_;
     // #144: input_RouteMsgBarHover (0044fa80) redispatches only when the area
     // changes, so the panel hint is computed on entering an area and kept;

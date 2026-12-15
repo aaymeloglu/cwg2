@@ -92,6 +92,28 @@ AttackResult BattleScreenInput::resolvePendingChargeAttack(bool yes) {
     return proceedWithPlan(pending.attackPlan, pending.choice, true, charge.rollsUsed);
 }
 
+void BattleScreenInput::noteCombatSelection(int attackerIdx, int defenderIdx) {
+    const BattleState& state = model_.state;
+    const BattleUnit& attacker = state.units[size_t(attackerIdx)];
+    // 0048aba0 / 004a7890 clear a deleted attacker, including the unit
+    // that ButtonBar1 would otherwise retain during enemy inspection.
+    if (state.removedFromRoster(attacker)) {
+        model_.selectedUnit.reset();
+        showSelection(attacker.side, -1);
+    }
+    // 0048e740 leaves the inspected enemy alone on empty or friendly impacts.
+    // Model the ensuing 0049d120 paint here, outside the rules replay.
+    if (defenderIdx < 0) return;
+    const BattleUnit& defender = state.units[size_t(defenderIdx)];
+    if (defender.side == attacker.side) return;
+    if (state.removedFromRoster(defender))
+        showSelection(defender.side, -1);
+    else if (state.unitVisible(defender))
+        noteSelection(defender.side, defenderIdx);
+    else
+        showSelection(defender.side, defenderIdx);  // 004b79b0 gates the paint and morale store
+}
+
 AttackResult BattleScreenInput::finalizeAttack(int unitIdx, int toHexId, AttackOptions opts) {
     // The real Prefs::difficulty + turn-schedule day-phase boost (setPaths/
     // setPrefs's own citation), threaded into resolveAttack's own per-attack
@@ -117,10 +139,11 @@ AttackResult BattleScreenInput::finalizeAttack(int unitIdx, int toHexId, AttackO
         accepted ? selectedUnitMode(model_.state, unitIdx, unitTypes_) : UnitPanelMode::kNone;
     const AttackResult result = resolveAttack(model_.state, unitIdx, toHexId, liveRuleTables(), rng_, &undo_, opts);
     if (result.ok) {
+        noteCombatSelection(unitIdx, result.defenderIdx);
         // The wrappers' 00490290 and input_SelectUnitAndSync (0048aba0:407,760)
         // reset the attacker's panel after every executed attack.
         resetCharge(attackerSide);
-        if (result.charged) hud_.holdChargeIcon(attackerSide, unitIdx, modeBefore);
+        if (result.charged && model_.selectedUnit == unitIdx) hud_.holdChargeIcon(attackerSide, unitIdx, modeBefore);
         hud_.setUndoEnabled(!undo_.empty());  // resolveAttack CLEARS undo_ on success (gameplay.md §5)
         recomputeMoveRange();  // the attacker's MP/fired state changed -- shading follows
         // Stage 11 Task 5: one CHARGE| line per COMMITTED charge (mirroring

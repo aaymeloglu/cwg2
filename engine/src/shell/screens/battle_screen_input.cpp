@@ -299,8 +299,10 @@ void BattleScreenInput::finishMove(int unitIdx, const std::vector<int>& path, in
 std::optional<int> BattleScreenInput::ownSideSelection() const {
     if (!model_.selectedUnit) return std::nullopt;
     const int unitIdx = *model_.selectedUnit;
-    if (model_.state.units[size_t(unitIdx)].side != model_.state.currentSide) return std::nullopt;
-    return unitIdx;
+    if (model_.state.units[size_t(unitIdx)].side == model_.state.currentSide) return unitIdx;
+    // Inspecting an enemy changes the map cursor, but 0044a790 keeps
+    // DAT_005e1730 for ButtonBar1, its keys and the Orders menu.
+    return resolvePanelUnit(model_.state.currentSide);
 }
 
 // 0045db30, 004bb9d0 and 004bb500 gate both the button art and the orders on 004ffa08.
@@ -345,6 +347,7 @@ OrderResult BattleScreenInput::issueFormationToggle() {
     resetCharge(model_.state.currentSide);  // 0045dc00:85 -> input_SelectUnitAndSync -> 0042af20
 
     hud_.setUndoEnabled(!undo_.empty());
+    model_.selectedUnit = unitIdx;  // input_SelectUnitAndSync returns to the acting unit (#131)
     // orders.md §3b: formation shifts the terrain-cost table's own lookup
     // axis -- the shading overlay must recompute, same as after a move.
     recomputeMoveRange();
@@ -367,6 +370,7 @@ OrderResult BattleScreenInput::issueRest(SupplyTier tier, const std::function<vo
     hud_.setUndoEnabled(!undo_.empty());
     const bool humanHalf = !model_.state.aiControlled[size_t(model_.state.currentSide)];  // 004c0a10() == 0
     if (humanHalf) resetCharge(model_.state.currentSide);  // 44ccaf: 004175e0 -> 0042af20
+    model_.selectedUnit = unitIdx;  // input_SelectUnitAndSync returns to the acting unit (#131)
     recomputeMoveRange();                                   // MP just zeroed
     if (humanHalf) {
         playUnitVoice(unitIdx, SoundFxAction::kRest);  // 44cc51
@@ -389,6 +393,7 @@ OrderResult BattleScreenInput::issueDigIn(SupplyTier tier, const std::function<v
 
     hud_.setUndoEnabled(!undo_.empty());  // orders.h: applyDigIn CLEARS undo_ on success
     resetCharge(model_.state.currentSide);  // 0044cda0:25 -> input_SelectUnitAndSync -> 0042af20
+    model_.selectedUnit = unitIdx;  // input_SelectUnitAndSync returns to the acting unit (#131)
     recomputeMoveRange();  // MP just zeroed -> everything shades
     // 0044cda0 tests visibility (004b79b0) on both seats, including computer orders.
     if (model_.state.unitVisible(unitIdx)) {

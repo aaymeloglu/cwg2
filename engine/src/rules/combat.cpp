@@ -2127,8 +2127,8 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // 48d298, 48deae, 48e722, 48f738), and the selection's panel draw stores a refreshed stat9 (0044a790 ->
     // 0049de60 -> 0049d120 49d31b), after the deletions. A removed attacker always has 0 men in the port
     // (retreat.cpp, melee_resolution.cpp), so `men > 0` is the removal guard. A 0-men attacker that was not
-    // removed is port bound 4 (evicted): the original would still draw and store it. Port bound: the defender
-    // (D0) is drawn only at the next WM_PAINT, which the port does not model.
+    // removed is port bound 4 (evicted): the original would still draw and store it. The defender
+    // (D0) is drawn at the next WM_PAINT, represented by the shell in finalizeAttack (#131).
     if (attacker.men > 0) refreshUnitMorale(state, attackerIdx, tables);
     if (isMeleeDispatch(result.dispatch)) result.attackerFinalHexId = attacker.hexId;
     result.ok = true;
