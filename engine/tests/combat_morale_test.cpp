@@ -1464,10 +1464,12 @@ struct TwoDefenderVolley {
 };
 }  // namespace
 
-TEST_CASE("Ranged fire records a break by the second defender alone", "[stack328]") {
+TEST_CASE("Ranged fire scores a break by the second defender alone", "[stack328][stack67]") {
     TwoDefenderVolley v(502, 506, 200, 200);
     auto& second = v.f.st.units[2];
     second.stat7 = second.stat8 = second.stat9 = 1;
+    const auto pools = v.f.st.moralePool;
+    const auto vp = v.f.st.vpAccrued;
     const auto r = v.f.attack(104);
     REQUIRE(r.ok);
     REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kNone);
@@ -1477,6 +1479,21 @@ TEST_CASE("Ranged fire records a break by the second defender alone", "[stack328
     CHECK(r.defenderBreaks.front().retreatHexId >= 0);
     REQUIRE_FALSE(r.routFlights.empty());
     CHECK(r.defenderBreaks.front().fled == (r.routFlights.front().exit == RoutExit::kFled));
+
+    // The small losses here round the lifetime-ratio term to zero.
+    // Only the second slot contributes a rout bonus and penalty.
+    REQUIRE(r.attackerOutcomeKind == CombatOutcomeKind::kNone);
+    REQUIRE(r.attackerCasualties == 0);
+    REQUIRE(r.defenderCasualties < 10);
+    REQUIRE(second.men > 0);
+    const int gain = r.defenderCasualties + roundHalfAway(second.men * 0.30);
+    const int loss = roundHalfAway(r.defenderCasualties * 0.75) + roundHalfAway(second.men * 0.15);
+    CHECK(r.attackerMoraleChange == gain);
+    CHECK(r.defenderMoraleChange == -loss);
+    CHECK(v.f.st.moralePool[0] == pools[0] + gain);
+    CHECK(v.f.st.moralePool[1] == pools[1] - loss);
+    CHECK(v.f.st.vpAccrued[0] == vp[0] + roundHalfAway(gain * 0.1));
+    CHECK(v.f.st.vpAccrued[1] == vp[1] - roundHalfAway(loss * 0.1));
 }
 
 TEST_CASE("resolveAttack: the kRangedMutual attacker check runs against the last standing Range > 1 "

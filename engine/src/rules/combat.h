@@ -1088,7 +1088,7 @@ struct AttackResult {
     // Clips and trapped notices follow every break, including a secondary
     // defender in exchange 1 before the primary breaks in exchange 2.
     std::vector<DefenderBreak> defenderBreaks;
-    // The primary summary remains the input to morale, the log and the grind.
+    // The log and grind display the primary. Morale weighs each defender separately.
     CombatOutcomeKind defenderOutcomeKind = CombatOutcomeKind::kNone;
     int defenderRetreatHexId = -1;
     bool defenderTrappedDestroyed = false;
