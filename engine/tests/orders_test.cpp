@@ -906,6 +906,60 @@ TEST_CASE("#272 [RE 0044cda0 -> 004bb9d0, 0044cbf0 -> 004bb690]: the appliers re
 
 // ---- #281: the Dig In / Rest ladder is asked below Full Supply + 2; tier No consumes nothing ----
 
+TEST_CASE("Over Supply credits the request even when the grant falls to Full", "[history42]") {
+    DigInRestFixture f;
+    for (auto tier : {SupplyTier::kNo, SupplyTier::kQrtr, SupplyTier::kHalf, SupplyTier::kFull, SupplyTier::kOver}) {
+        CAPTURE(int(tier));
+        auto state = f.st;
+        const auto result = endTurnBulkResupply(state, 0, f.map, f.weapons, tier);
+        REQUIRE(result.unitsResupplied == 1);
+        CHECK(state.units[0].historyStat == (tier == SupplyTier::kOver ? 8 : 0));
+        if (tier == SupplyTier::kOver) CHECK(state.units[0].supply == 8);
+    }
+    f.st.supplyPool[0] = 0;
+    CHECK(endTurnBulkResupply(f.st, 0, f.map, f.weapons, SupplyTier::kOver).unitsResupplied == 0);
+    CHECK(f.st.units[0].historyStat == 0);
+}
+
+TEST_CASE("Over Supply clamps arrived allies and credits only the actor", "[history42]") {
+    DigInRestFixture f;
+    f.st.units[0].historyStat = 95;
+    BattleUnit peer = f.st.units[0];
+    peer.movedThisHalf = true;  // these units receive no supply orders
+    peer.hexId = 1;
+    peer.historyStat = 22;
+    f.st.addUnit(peer);
+    peer.hexId = 2;
+    peer.historyStat = 105;
+    f.st.addUnit(peer);
+    peer.hexId = 101;
+    peer.arrivalTurn = 2;
+    f.st.addUnit(peer);
+    peer.hexId = 102;
+    peer.arrivalTurn = 0;
+    peer.side = 1;
+    f.st.addUnit(peer);
+    REQUIRE(endTurnBulkResupply(f.st, 0, f.map, f.weapons, SupplyTier::kOver).unitsResupplied == 1);
+    CHECK(f.st.units[0].historyStat == 100);
+    CHECK(f.st.units[1].historyStat == 22);
+    CHECK(f.st.units[2].historyStat == 100);
+    CHECK(f.st.units[3].historyStat == 105);
+    CHECK(f.st.units[4].historyStat == 105);
+}
+
+TEST_CASE("The Rest morale store already sees Over Supply history", "[history42]") {
+    DigInRestFixture f;
+    f.st = buildBattleState(makeSetWithLeader({makeUnit(1000, 0, 0, 9001, 501, 8)}, f.unitTypes, f.weapons));
+    f.st.supplyPool[0] = 10000;
+    auto rest = [&](SupplyTier tier) {
+        auto state = f.st;
+        REQUIRE(applyRest(state, 0, f.unitTypes, f.map, f.tileInfo, f.terrFx, f.transFx, f.weapons,
+                          tier, kBeginnerNoLog, nullptr).ok);
+        return state.units[0].stat9;
+    };
+    CHECK(rest(SupplyTier::kOver) == rest(SupplyTier::kFull) + 2);
+}
+
 TEST_CASE("#281 [RE 004bad20 4baf75..4bafa8, 4bb11c..4bb145]: the buttons ask the ladder while supply is below "
           "the weapon's Full Supply + 2", "[stage54]") {
     const WeaponSupplyInfo weapon{/*fullSupply=*/8, /*supplyCost=*/5};

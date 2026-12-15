@@ -143,6 +143,17 @@ int resupplyCostFor(const WeaponSupplyInfo& weapon, int deficit, int strength) {
     return (weapon.supplyCost * deficit * strength) / weapon.fullSupply;
 }
 
+// 00467a60 for events with only a unit term. 00467bb0 clamps every
+// arrived member of the side, even when its own increment is zero.
+void applyOrderHistory(BattleState& state, const BattleUnit& actor, int amount) {
+    const int side = validOrg(state, actor.orgIdx) ? state.orgs[size_t(actor.orgIdx)].side : actor.side;
+    for (BattleUnit& unit : state.units) {
+        if (unit.side != side || unit.arrivalTurn != 0 || state.removedFromRoster(unit)) continue;
+        const long long delta = &unit == &actor ? amount : 0;
+        unit.historyStat = int(std::clamp<long long>(unit.historyStat + delta, -100, 100));
+    }
+}
+
 // The port checks affordability before 004bdc60's grant and debit.
 // A rejected request leaves both untouched so the caller can retry.
 struct ApplyResupplyResult {
@@ -160,6 +171,8 @@ ApplyResupplyResult applyResupplyToUnit(BattleState& state, int unitIdx, const W
 
     if (cost > state.supplyPool[size_t(unit.side)]) return {false, 0};
 
+    // 4bdc71..4bdc86 tests the requested tier before either downgrade.
+    if (tier == SupplyTier::kOver) applyOrderHistory(state, unit, 8);
     unit.supply = rt.newSupply;
     state.supplyPool[size_t(unit.side)] -= cost;
     return {true, cost};
