@@ -709,12 +709,21 @@ std::optional<fs::path> writeFromPanel(Proc& p, const std::string& name) {
     return file;
 }
 
+// #249, #246: the HUD buttons are refused on computer halves except side 0 in autoplay.
+bool expectPanelRefusal(const BattleState& s) {
+    return s.aiControlled[s.currentSide] && !(s.currentSide == 0 && s.aiControlled[1]);
+}
+
 // Clicks the battle menu's entry for `command` (showing the bar first). False when the bar or the
 // entry is not there.
 bool menuCommand(Proc& p, int command) {
     BattleScreen* b = p.battle();
     if (!b) return false;
-    if (!b->menuBar().barVisible()) p.hudButton(BattleHud::kMenuButtonIndex, b->model().state.currentSide);
+    if (!b->menuBar().barVisible()) {
+        // Exercise the entries as if the player had left the bar open before the computer took over.
+        if (expectPanelRefusal(b->model().state)) b->devShowMenuBar();
+        else p.hudButton(BattleHud::kMenuButtonIndex, b->model().state.currentSide);
+    }
     if (!b->menuBar().barVisible()) return false;
     const auto& cols = b->menuBar().columns();
     for (int c = 0; c < int(cols.size()); ++c)
@@ -885,8 +894,7 @@ void overlayTour(Proc& p) {
     // #246: the menu requires the picked side's half. In autoplay only side 0 passes
     // the additional panel gate, even when the player picked side 1.
     const int side = before.currentSide;
-    const bool autoplay = before.aiControlled[0] && before.aiControlled[1];
-    if (side != before.viewerSide() || (before.aiControlled[side] && !(autoplay && side == 0))) {
+    if (side != before.viewerSide() || expectPanelRefusal(before)) {
         is("silent refusal of the Command Tent", !b->overlayOpen() && !p.screens->noticeOpen());
         is("an unchanged battle after refusal", b->model().state == before);
         return;

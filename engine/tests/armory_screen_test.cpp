@@ -952,16 +952,7 @@ ArmoryScreen* armoryOverlay(const BattleScreen& s) {
 }
 
 void openWeaponPurchase(BattleScreen& s, AppContext& ctx) {
-    REQUIRE(pressHudButton(s, ctx, BattleHud::kMenuButtonIndex));
-    const Rect col = s.menuBar().headerRect(3);  // Officer's Reports
-    s.handleEvent(ctx, UiEvent::mouseDown(col.x + col.w / 2, col.y + col.h / 2));
-    const auto& entries = s.menuBar().columns()[3].entries;
-    int entry = -1;
-    for (int i = 0; i < int(entries.size()); ++i)
-        if (entries[size_t(i)].command == menu_cmd::kWeaponPurchase) entry = i;
-    REQUIRE(entry >= 0);
-    const Rect r = s.menuBar().entryRect(3, entry);
-    s.handleEvent(ctx, UiEvent::mouseDown(r.x + r.w / 2, r.y + r.h / 2));
+    REQUIRE(cwg2::test::clickMenuItem(s, ctx, menu_cmd::kWeaponPurchase));
 }
 
 }  // namespace
@@ -1016,6 +1007,7 @@ TEST_CASE("armory: Weapon Purchase Screen (Ctrl-W) opens the Armory over the bat
 
     std::unique_ptr<BattleScreen> holder2;
     BattleScreen& ai = openBattle(h, holder2, prefs);
+    REQUIRE(pressHudButton(ai, h.ctx, BattleHud::kMenuButtonIndex));  // leave the bar open for the AI half
     BattleScreenTestApi::setAiSide(ai, BattleScreenTestApi::modelForTest(ai).state.currentSide, true);
     openWeaponPurchase(ai, h.ctx);
     CHECK_FALSE(ai.overlayOpen());
