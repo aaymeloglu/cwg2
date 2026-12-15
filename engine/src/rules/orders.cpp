@@ -190,6 +190,7 @@ struct ApplyResupplyResult {
 
 ApplyResupplyResult applyResupplyToUnit(BattleState& state, int unitIdx, const WeaponSupplyInfo& weapon,
                                         const ScenarioMap& map, SupplyTier tier) {
+    if (tier == SupplyTier::kNo) return {true, 0};  // 004bdc60, even with a negative pool
     BattleUnit& unit = state.units[size_t(unitIdx)];
     const int neighbors = friendlyNeighborCount(state, unit, map);
     const ResolvedTier rt = resolveTier(tier, unit.supply, weapon.fullSupply, neighbors);
@@ -530,19 +531,26 @@ std::array<SupplyTierOption, 5> resupplyLadder(const BattleState& state, const B
     std::array<SupplyTierOption, 5> options;
     for (size_t i = 0; i < kSupplyTiers.size(); ++i) {
         const SupplyTier tier = kSupplyTiers[i];
-        // SupplyTierOption's own citation: Over previews as unavailable
-        // (not silently substituted with Full's numbers) when not yet at
-        // capacity, a UI-clarity choice distinct from the APPLY-time
-        // auto-downgrade resolveTier itself performs for the other rungs.
-        if (tier == SupplyTier::kOver && unit.supply < weapon.fullSupply) {
-            options[i] = {tier, unit.supply, 0, false};
-            continue;
-        }
+        const bool available = tier != SupplyTier::kOver || unit.supply >= weapon.fullSupply;
+        const bool limited = neighbors >= 3 ? tier != SupplyTier::kNo
+                                            : neighbors == 2 && tier < SupplyTier::kHalf;
         const ResolvedTier rt = resolveTier(tier, unit.supply, weapon.fullSupply, neighbors);
         const int cost = resupplyCostFor(weapon, rt.deficit, effectiveStrength(unit));
-        options[i] = {tier, rt.newSupply, cost, true};
+        options[i] = {tier, available ? rt.newSupply : unit.supply, available ? cost : 0, available, limited};
     }
     return options;
+}
+
+SupplyTier unitResupplyDefault(const std::array<SupplyTierOption, 5>& ladder, int pool) {
+    // 004bc930: the last qualifying row wins. Over can only qualify at
+    // capacity, when all the other costs are zero.
+    SupplyTier selected = SupplyTier::kNo;
+    for (SupplyTier tier : {SupplyTier::kOver, SupplyTier::kNo, SupplyTier::kQrtr,
+                            SupplyTier::kHalf, SupplyTier::kFull}) {
+        const auto& row = ladder[size_t(tier)];
+        if (row.available && !row.limited && row.cost != 0 && row.cost <= pool) selected = tier;
+    }
+    return selected;
 }
 
 namespace {

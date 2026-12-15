@@ -27,17 +27,22 @@ const char* tierName(SupplyTier t) {
 
 // "Full Supply - 157" / "Over Supply - Full Supply required" -- gameplay.md
 // `36-resupply-modal.png`'s own verbatim row shape.
-std::string tierLabel(const SupplyTierOption& o) {
+std::string tierLabel(const SupplyTierOption& o, int pool, bool singleUnit) {
     std::string label = tierName(o.tier);
     label += " - ";
-    label += o.available ? std::to_string(o.cost) : "Full Supply required";
+    if (o.limited) return label + "Limited by Enemy";
+    if (!o.available) return label + "Full Supply required";
+    label += std::to_string(o.cost);
+    if (singleUnit && o.cost > pool) label += " lack of supply";
     return label;
 }
 
 }  // namespace
 
-ResupplyModal::ResupplyModal(int poolAvailable, std::string prompt, std::array<SupplyTierOption, 5> options)
-    : poolAvailable_(poolAvailable), prompt_(std::move(prompt)), options_(options) {}
+ResupplyModal::ResupplyModal(int poolAvailable, std::string prompt, std::array<SupplyTierOption, 5> options,
+                             std::optional<SupplyTier> firstAllowed)
+    : poolAvailable_(poolAvailable), prompt_(std::move(prompt)), options_(options),
+      firstAllowed_(firstAllowed), selectedIndex_(int(firstAllowed.value_or(SupplyTier::kFull))) {}
 
 void ResupplyModal::confirm() {
     confirmed_ = true;
@@ -53,6 +58,15 @@ std::optional<std::vector<UiEvent>> ResupplyModal::advanceOkPress(AppContext&, d
 void ResupplyModal::handleEvent(AppContext&, const UiEvent& e) {
     if (ok_.handleEvent(e)) return;
     if (e.type == UiEvent::KeyDown) {
+        if (firstAllowed_) {
+            // 004bd382: Up/Down and Shift+Tab/Tab send the neighboring
+            // row through the click handler. Escape has no command.
+            const bool up = e.keycode == UiKey::Up || (e.keycode == UiKey::Tab && e.shift);
+            const bool down = e.keycode == UiKey::Down || (e.keycode == UiKey::Tab && !e.shift);
+            if (up && selectedIndex_ > 0) selectTier(SupplyTier(selectedIndex_ - 1));
+            if (down && selectedIndex_ < int(SupplyTier::kNo)) selectTier(SupplyTier(selectedIndex_ + 1));
+            return;
+        }
         if (e.isRepeat) return;
         if (e.keycode == UiKey::Escape) {
             dismissed_ = true;
@@ -86,12 +100,12 @@ void ResupplyModal::layout(AppContext& ctx) {
     auto* radios = widgets_.add(std::make_unique<RadioGroup>());
     for (size_t i = 0; i < options_.size(); ++i) {
         const Rect row{panel_.x + kPad, y, textW, kRadioRowH};
-        radios->addOption(row, tierLabel(options_[i]));
+        radios->addOption(row, tierLabel(options_[i], poolAvailable_, firstAllowed_.has_value()));
         optionRects_[i] = row;
         y += kRadioRowH;
     }
     radios->setSelected(selectedIndex_);
-    radios->onChange = [this](int i) { selectedIndex_ = i; };
+    radios->onChange = [this](int i) { selectTier(SupplyTier(i)); };
     // The tier rows are body text, not button labels: on the wood skin they
     // must read in the gold body ink (oracle 36-resupply-modal.png shows every
     // row gold), NOT WoodStyle::textColor()'s dark-brown OK-button ink that
@@ -104,7 +118,8 @@ void ResupplyModal::layout(AppContext& ctx) {
 }
 
 void ResupplyModal::selectTier(SupplyTier tier) {
-    selectedIndex_ = static_cast<int>(tier);
+    // 004bd50c: a blocked click leaves the previous selection intact.
+    if (!firstAllowed_ || tier >= *firstAllowed_) selectedIndex_ = int(tier);
     if (radios_) radios_->setSelected(selectedIndex_);
 }
 

@@ -627,7 +627,7 @@ int runScreenshotMode(const GameDataPaths& paths, BattleModel model, const std::
         }
     }
     if (rest) {
-        if (auto* battle = dynamic_cast<BattleScreen*>(screens.current())) battle->devOpenRestModal();
+        if (auto* battle = dynamic_cast<BattleScreen*>(screens.current())) battle->devOpenRestModal(ctx);
     }
 
     // Stage 6 Task 13 overlay screenshots (--tent/--casualty/--endgame): open

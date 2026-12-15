@@ -310,6 +310,7 @@ TEST_CASE("Next and Previous are refused on the AI's half and under a modal", "[
     CHECK(press(s, h, "=") == std::vector<int>{kD});
 
     // The resupply ladder owns menu clicks too (004bc930, 004bde40).
+    BattleScreenTestApi::setSupplyPoolForTest(s, 0, 10000);  // an affordable rung opens the ladder (#303)
     REQUIRE(typeOrderKey(s, h.ctx, 'r'));
     REQUIRE(s.resupplyModalOpen());
     clickMenu(s, h, menu_cmd::kSelectNextUnit);
@@ -426,6 +427,7 @@ TEST_CASE("the Formation, Dig In and Rest tails flag a spent unit", "[stage45][t
     CHECK(done(s, kD));
 
     REQUIRE(press(s, h, "=") == std::vector<int>{kC});
+    BattleScreenTestApi::setSupplyPoolForTest(s, 0, 10000);  // an affordable rung opens the ladder (#303)
     REQUIRE(typeOrderKey(s, h.ctx, 'r'));
     REQUIRE(s.resupplyModalOpen());
     BattleScreenTestApi::devConfirmResupply(s, h.ctx, SupplyTier::kNo);
@@ -578,6 +580,7 @@ TEST_CASE("Skip with a selection outside the queue flags nothing and starts from
     CHECK_FALSE(done(s, kA));
     BattleScreenTestApi::setAiSide(s, 0, false);
 
+    BattleScreenTestApi::setSupplyPoolForTest(s, 0, 10000);  // an affordable rung opens the ladder (#303)
     REQUIRE(typeOrderKey(s, h.ctx, 'r'));
     REQUIRE(s.resupplyModalOpen());
     clickMenu(s, h, menu_cmd::kSkipUnit);
@@ -752,6 +755,7 @@ TEST_CASE("#165 the Rest and Attack tails skip once their modals are gone", "[st
     REQUIRE_FALSE(s.turnModalOpen());
     CHECK(selected(s) == kD);
 
+    BattleScreenTestApi::setSupplyPoolForTest(s, 0, 10000);  // an affordable rung opens the ladder (#303)
     REQUIRE(typeOrderKey(s, h.ctx, 'r'));
     REQUIRE(s.resupplyModalOpen());
     BattleScreenTestApi::devConfirmResupply(s, h.ctx, SupplyTier::kNo);

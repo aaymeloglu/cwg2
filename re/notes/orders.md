@@ -3928,6 +3928,31 @@ the OK's press flash (`00485090`, av.md, #280); there is no cancel. Its default 
 affordable rung with a nonzero cost in the order Over, No, Qrtr, Half, Full; when no rung qualifies it
 closes at once and returns `0x414`.
 
+### Single-unit supply ladder (#303)
+
+On creation, `004bc930` stores the acting side's signed pool in `004fd2e4`.
+Each cost from `004bd870` must be nonzero and no greater than the pool.
+Over also requires at least Full supply. Two adjacent opponents
+(`00415960`) rule out Over and Full, three or more rule out every refill.
+The last qualifying row in the scan above sets the selection (`004fcd7c`).
+The smallest qualifying command sets the upper limit (`004fd2e8`).
+For a single unit these coincide because Over can qualify only when
+Full and all lower rows cost zero.
+
+Up and Shift+Tab move toward that limit, Down and Tab toward No.
+The click handler rejects a higher row even when the player clicks it
+directly (`004bd382..004bd50c`). Lower rows remain selectable at zero
+cost. The labels use strings 174–183, 652 and 653. When the list has no
+qualifying row the window gives notice 667 (three or more opponents),
+696 (two), or 697 (otherwise) and returns No without waiting for OK.
+
+`004bdc60` subtracts the cost from the unit's side without a balance
+check. The human input limit above prevents an overdraft here. The
+computer submits Full directly (`00476e60`), so a cost of 50 against
+10 points leaves −40. A later single-unit ladder compares costs against
+that signed balance and exits at No before displaying the header
+(string 170, signed decimal). The end-turn dialog is separate (`004bde40`).
+
 ### Opening and half-start selection (#161)
 
 004bf710 runs 00449cb0 at 4bff05, installs queue[0] at 4bff0e and
