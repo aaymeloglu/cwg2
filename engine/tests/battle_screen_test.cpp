@@ -3825,11 +3825,19 @@ TEST_CASE("#255 [RE 004bad20 0x357, 4bb251..4bb271]: Formation flashes without t
     }
 }
 
+static const std::string kEngineerTypes =
+    "ID\tGfx id#\tclass\tStack\t3Sizes?\tDescription\tForm Change\tMP\r\n"
+    "9001\t1\t2\t1\t0\tEngineer\t1\t5\r\n"
+    "9002\t1\t1\t1\t0\tCavalry\t1\t5\r\n";
+
 static void addEngineerTiles(Harness& h) {
     writeTextFile(h.dir / "SPREAD" / "TILEINFO.TXT",
                   kTileInfoText + "1096\t524288\tAbatis\t0\t0\t0\t9999999\t0\t1\t9999999\t0\t0\t0\t0\t0\t0\r\n");
     writeTextFile(h.dir / "SPREAD" / "TRANSFX.TXT",
                   kTransFxText + "524289\t0\t21\t0\tGrass/Abatis\t\t\r\n");
+    writeTextFile(h.dir / "SPREAD" / "TERRFX.TXT",
+                  kTerrFxText + "1\tGrass\t2\t0\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
+                                "1\tGrass\t2\t1\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n");
 }
 
 TEST_CASE("#255 [RE 004bad20 0x355, 4baed2 / 4baf37]: Dig In shows the class-2 cut for a class-2 unit and "
@@ -3841,9 +3849,6 @@ TEST_CASE("#255 [RE 004bad20 0x355, 4baed2 / 4baf37]: Dig In shows the class-2 c
                                "9002\t1\t1\t1\t0\tCavalry\t1\r\n");
         // Grass rows for class 2 as well (the fixture's class-4 rows, reclassed), so Dig In is legal.
         addEngineerTiles(h);
-        writeTextFile(h.dir / "SPREAD" / "TERRFX.TXT",
-                      kTerrFxText + "1\tGrass\t2\t0\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
-                                    "1\tGrass\t2\t1\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n");
         BattleScreen s(makeTestModel());
         s.enter(h.ctx);
         s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
@@ -4093,9 +4098,6 @@ TEST_CASE("#281 [RE 004bad20 4baed2..4baf22]: a class-2 Dig In asks no ladder (i
                            "9001\t1\t2\t1\t0\tEngineer\t1\r\n"
                            "9002\t1\t1\t1\t0\tCavalry\t1\r\n");
     addEngineerTiles(h);
-    writeTextFile(h.dir / "SPREAD" / "TERRFX.TXT",
-                  kTerrFxText + "1\tGrass\t2\t0\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
-                                "1\tGrass\t2\t1\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n");
     BattleModel m = makeTestModel();
     m.state.units[0].supply = 0;
     BattleScreen s(std::move(m));
@@ -4107,6 +4109,91 @@ TEST_CASE("#281 [RE 004bad20 4baed2..4baf22]: a class-2 Dig In asks no ladder (i
     CHECK(s.model().state.units[0].mp == 0);
     CHECK(s.model().state.abatisBuiltHexes == std::vector<int>{s.model().state.units[0].hexId});
     CHECK(s.model().state.units[0].supply == 0);
+}
+
+TEST_CASE("#87: an Engineer button can flash even when the command will refuse", "[engineer87]") {
+    Harness h(kWeaponText, kEngineerTypes);
+    addEngineerTiles(h);
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    pressEnter(s, h.ctx);
+    auto& model = BattleScreenTestApi::modelForTest(s);
+    BattleUnit& unit = model.state.units[0];
+    SECTION("routed") { unit.outcomeCode = kOutcomeRouted; }
+    SECTION("dug in") { unit.dugIn = true; }
+    SECTION("pending undo") {
+        REQUIRE(s.devIssueFormationToggle().ok);
+        REQUIRE_FALSE(s.undoEmpty());
+        unit.mp = 5;  // simulate picking a fresh Engineer with a pending order
+        unit.dugIn = true;
+    }
+    SECTION("spent") {
+        --unit.mp;
+        CHECK_FALSE(BattleScreenTestApi::input(s).checkDigIn().ok);
+        mouseDownOn(s, h.ctx, BattleHud::kDigInButtonIndex);
+        CHECK_FALSE(BattleScreenTestApi::buttonPressActive(s));
+        return;
+    }
+    IndexedFramebuffer fb;
+    s.render(h.ctx, fb);
+    REQUIRE(s.hud().buttonBar1Art());
+    REQUIRE(s.hud().buttonBar1Art()->digIn);
+    const auto before = unit;
+    mouseDownOn(s, h.ctx, BattleHud::kDigInButtonIndex);
+    REQUIRE(BattleScreenTestApi::finishButtonPress(s, h.ctx));
+    CHECK_FALSE(s.resupplyModalOpen());
+    CHECK(model.state.abatisBuiltHexes.empty());
+    CHECK(s.undoEmpty());
+    CHECK(unit == before);  // Form costs 3, so 0044a670 keeps the remaining MP.
+}
+
+TEST_CASE("#87: a refused Engineer command closes the order when no action is affordable", "[engineer87]") {
+    Harness h(kWeaponText, "ID\tGfx id#\tclass\tStack\t3Sizes?\tDescription\tForm Change\tMP\r\n"
+                           "9001\t1\t2\t1\t0\tEngineer\t1\t2\r\n"
+                           "9002\t1\t1\t1\t0\tCavalry\t1\t5\r\n");
+    addEngineerTiles(h);
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    pressEnter(s, h.ctx);
+    auto& model = BattleScreenTestApi::modelForTest(s);
+    BattleUnit& unit = model.state.units[0];
+    unit.mp = 2;  // full MP, but Form costs 3
+    unit.dugIn = true;
+    for (auto& hex : model.set.map.hexes) hex.u2 = 0;
+    rules_test::hexRef(model.set.map, unit.hexId).u2 = 1;
+    REQUIRE(pressHudButton(s, h.ctx, BattleHud::kDigInButtonIndex));
+    CHECK(model.state.abatisBuiltHexes.empty());
+    CHECK(unit.mp == 0);
+}
+
+TEST_CASE("#87: the computer checks the works site but digs in normally", "[engineer87]") {
+    Harness h(kWeaponText, kEngineerTypes);
+    addEngineerTiles(h);
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    pressEnter(s, h.ctx);
+    BattleScreenTestApi::setAiSide(s, 0, true);
+    BattleScreenTestApi::setSupplyPoolForTest(s, 0, 10000);
+    auto& model = BattleScreenTestApi::modelForTest(s);
+    BattleUnit& unit = model.state.units[0];
+    auto& hex = rules_test::hexRef(model.set.map, unit.hexId);
+    unit.supply = 3;
+    SECTION("the works probe succeeds") {
+        REQUIRE(s.devIssueDigIn().ok);
+        CHECK(unit.dugIn);
+        CHECK(unit.mp == 0);
+        CHECK(unit.supply == 8);
+        CHECK(model.state.supplyPool[0] < 10000);
+        CHECK(model.state.abatisBuiltHexes.empty());
+        CHECK(hex.u2 == 1);
+    }
+    SECTION("there is no overlay slot for the works") {
+        hex.list3 = {1, 2, 3, 4};
+        CHECK_FALSE(s.devIssueDigIn().ok);
+        CHECK_FALSE(unit.dugIn);
+        CHECK(unit.mp == 5);
+        CHECK(unit.supply == 3);
+    }
 }
 
 TEST_CASE("#281 [RE 00476e60 476f22]: the computer's Dig In takes tier Full with no ladder", "[stage54]") {

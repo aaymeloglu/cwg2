@@ -383,7 +383,7 @@ public:
     OrderResult issueFormationToggle();
     // The ButtonBar1 pre-checks (004bad20 runs 0045d9c0 / 004bb9d0 / 004bb500 before the button's
     // feedback, 00485090): the same-side selection, then the order's own gates (rules
-    // checkFormationToggle / checkDigIn / checkRest). Nothing changes. The refusal is silent with no
+    // checkFormationToggle / checkDigIn / checkRest, 004bbf30 for an Engineer). Refusal is silent with no
     // text: each pre-check first calls a silent twin (0045db30 at 45d9d8, 004bb8b0 at 4bb9d9, 004bb690
     // at 4bb506), so its own 0x66 / 0x71 notices never fire (#272).
     OrderResult checkFormationToggle() const { return checkFormationToggle(ownSideSelection()); }

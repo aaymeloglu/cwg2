@@ -313,7 +313,8 @@ OrderResult BattleScreenInput::checkFormationToggle(std::optional<int> unitIdx) 
 
 OrderResult BattleScreenInput::checkDigIn(std::optional<int> unitIdx) const {
     if (!unitIdx || model_.placingCommanderOrg) return {false, ""};
-    return cwg2::checkDigIn(model_.state, *unitIdx, unitTypes_, model_.set.map, tileInfo_, terrFx_, transFx_);
+    return cwg2::checkDigIn(model_.state, *unitIdx, unitTypes_, model_.set.map, tileInfo_, terrFx_, transFx_,
+                           DigInCheck::kButton);
 }
 
 OrderResult BattleScreenInput::checkRest(std::optional<int> unitIdx) const {
@@ -389,7 +390,17 @@ OrderResult BattleScreenInput::issueDigIn(SupplyTier tier, const std::function<v
     // boost (statRollInputsForRules), not literal-0 defaults.
     const OrderResult result = applyDigIn(model_.state, unitIdx, unitTypes_, model_.set.map, tileInfo_,
                                           terrFx_, transFx_, weapons_, tier, statRollInputsForRules(), &undo_);
-    if (!result.ok) return result;  // silent, as the pre-check (#272)
+    if (!result.ok) {
+        // A submitted Engineer order can fail 004bb9d0 after passing
+        // 004bbf30. It still commits pending undo and runs the 0044a670
+        // tail. The computer pre-checks 004bb9d0 before submitting.
+        if (!model_.state.aiControlled[size_t(model_.state.currentSide)] && checkDigIn(unitIdx).ok) {
+            undo_.clear();
+            hud_.setUndoEnabled(false);
+            closeOrder(unitIdx);
+        }
+        return result;
+    }
 
     hud_.setUndoEnabled(!undo_.empty());  // orders.h: applyDigIn CLEARS undo_ on success
     resetCharge(model_.state.currentSide);  // 0044cda0:25 -> input_SelectUnitAndSync -> 0042af20

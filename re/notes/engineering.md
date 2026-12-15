@@ -23,6 +23,33 @@
   00412950 rebuilds the terrain word from resolved overlays, so capture
   replaces 0x10 with 0x20000.
 
+## Computer orders (#87)
+
+The computer selects its unit and calls `004bb9d0` at `476f16`. For a
+class-2 unit this delegates to `004bbf30`, so the terrain must admit
+works. When that succeeds `476f22..476f44` sends tier `0x411` and works
+flag zero. The other works probe (`476f82`) follows a failed check.
+The AI order dispatcher has already diverted routed and dug-in units.
+`0044cda0` repeats the check before applying `004bc690` for flag zero
+or `004bc390` for flag one. The human button uses flag one (`4baed2..4bafd9`).
+Use the existing works probe for both seats and the ordinary supply
+and recovery path for computer engineers.
+
+## Engineer button (#87)
+
+`004bad20` uses `004bbbc0` to paint the Engineer button and `004bbf30`
+on a press. Both require an available operation, terrain permission
+and untouched movement. Neither checks routed or dug-in status. A press
+can therefore flash and submit a command which `004bb9d0` then refuses.
+The submission flushes the pending undo snapshot (`44bbd5..44bc04`).
+`0044cda0` skips work and sound on refusal but still calls `0044a670`.
+This checks the costs of attacking, changing formation and moving. Only
+a unit with no affordable action loses its remaining movement points.
+Use the full grid bounds from `00474650` and the `00414e30` price with
+enemy occupation and ZOC. This probe never enters the move flood, so
+routed status, a full friendly stack and the playable map edge do not
+suppress the price. An actual move still has to pass those checks.
+
 ## Plan
 
 One terrain lane. Share mhxCodeDigits and the existing abatis helpers.

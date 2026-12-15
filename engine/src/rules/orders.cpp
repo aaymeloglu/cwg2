@@ -545,16 +545,16 @@ bool resupplyLadderAsked(const BattleUnit& unit, const WeaponSupplyInfo& weapon)
 }
 
 OrderResult checkDigIn(const BattleState& state, int unitIdx, const SpreadTable& unitTypes, const ScenarioMap& map,
-                       const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx) {
+                       const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
+                       DigInCheck check) {
     if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return {false, ""};
     const BattleUnit& unit = state.units[size_t(unitIdx)];
-
-    // 004bb9d0 (silent twin 004bb8b0), in its order: routed (roster +0xac == 2), already dug in
-    // (+0xd0 != 0). Class 2 (Engineer) then hands over to 004bbf30, whose terrain and MP tests below
-    // are the same. Its probe (004bbbc0) must be able to commit the terrain change.
-    if (isRouted(unit)) return {false, "Cannot dig in while routed"};
-    if (unit.dugIn) return {false, "Already dug in"};
-    if (unitClassOf(unit, unitTypes) == 2 && !canWorkAt(map, tileInfo, transFx, unit.hexId))
+    const bool engineer = unitClassOf(unit, unitTypes) == 2;
+    if (!engineer || check == DigInCheck::kCommand) {
+        if (isRouted(unit)) return {false, "Cannot dig in while routed"};
+        if (unit.dugIn) return {false, "Already dug in"};
+    }
+    if (engineer && !canWorkAt(map, tileInfo, transFx, unit.hexId))
         return {false, "Cannot build or remove works here"};
     // Terrain: ALL-ROWS BOOLEAN, not a sum [RE 00414c40: the default record is
     // all-zero at raw PE file offset 0xebf10, then `_DAT_00501fd8` (Dig In?)
@@ -600,7 +600,9 @@ OrderResult applyDigIn(BattleState& state, int unitIdx, const SpreadTable& unitT
     if (!legal.ok) return legal;
     BattleUnit& unit = state.units[size_t(unitIdx)];
 
-    if (unitClassOf(unit, unitTypes) == 2) {
+    // 004bad20 submits works for a human engineer. The computer's
+    // action 4 passes the same probe but sends an ordinary D (476f22).
+    if (unitClassOf(unit, unitTypes) == 2 && !state.aiControlled[size_t(unit.side)]) {
         if (!engineerWorkAt(state, map, tileInfo, transFx, unit.hexId)) return {false, "Cannot change terrain"};
         unit.mp = 0;
         if (undo) undo->clear();

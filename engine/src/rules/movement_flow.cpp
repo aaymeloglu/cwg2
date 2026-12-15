@@ -448,11 +448,13 @@ bool unitCanStillAct(const BattleState& state, int unitIdx, const RuleTables& ta
     if (affordable(ownHex(&TerrFxRow::form, {}))) return true;
     const auto [col, row] = hexColRow(unit.hexId);
     for (const auto& [nCol, nRow] : hexNeighbors(col, row)) {
-        if (nCol < 0 || nRow < 0) continue;  // 00474650 refuses an off-map neighbour
+        if (!inMapBounds(map, nCol, nRow)) continue;  // 00474650 uses the full grid
         const MoveStepContext step{unit.hexId, hexIdOf(nCol, nRow), unit.hexId, mp};
-        if (evaluateMoveStep(state, unitIdx, unitTypes, map, tileInfo, terrFx, transFx, step).admission !=
-            MoveAdmission::blocked)
-            return true;
+        // 0044a670 asks 00414e30 for cost alone. Routed status and a full
+        // friendly stack can block a real move without making the unit spent.
+        if (enemyOccupied(state, unit.side, step.toHexId)) continue;
+        const int cost = moveCostWithZoc(state, unit, unitTypes, map, tileInfo, terrFx, transFx, step);
+        if (cost < kBlockedMoveCost && affordable(cost)) return true;
     }
     return false;
 }
