@@ -1465,6 +1465,34 @@ struct DigInChainRun {
 
 }  // namespace
 
+TEST_CASE("#303 computer Rest, Dig In and its Rest fallback spend only affordable supply", "[ai][ai303]") {
+    // Empty unit of strength 77. Quarter costs 96, Half 192 and Full 385.
+    struct Case { int pool, granted, left; };
+    for (const auto [pool, granted, left] : {Case{0, 0, 0}, Case{95, 0, 95}, Case{96, 2, 0},
+                                            Case{191, 2, 95}, Case{192, 4, 0}, Case{384, 4, 192},
+                                            Case{385, 8, 0}, Case{1000, 8, 615}}) {
+        for (const bool digIn : {false, true}) {
+            for (const bool allowed : {false, true}) {
+                if (!digIn && !allowed) continue;
+                CAPTURE(pool, digIn, allowed);
+                DigInChainRun r(digInTerrFx(allowed, allowed));
+                auto& state = BattleScreenTestApi::modelForTest(r.s).state;
+                state.units[0].supply = 0;
+                state.supplyPool = {pool, 900};
+                AiOrder order;
+                order.unitNum = 0;
+                order.action = digIn ? AiAction::kDigIn : AiAction::kRest;
+                r.run(order);
+                CHECK_FALSE(r.s.resupplyModalOpen());
+                CHECK(r.unit().mp == 0);
+                CHECK(r.unit().dugIn == (digIn && allowed));
+                CHECK(r.unit().supply == granted);
+                CHECK(state.supplyPool == std::array<int, 2>{left, 900});
+            }
+        }
+    }
+}
+
 TEST_CASE("#326: only a visible successful computer Dig In pauses", "[ai]") {
     for (const bool allowed : {false, true}) {
         for (const bool spotted : {false, true}) {

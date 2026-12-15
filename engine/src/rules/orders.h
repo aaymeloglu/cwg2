@@ -237,7 +237,8 @@ SupplyTier unitResupplyDefault(const std::array<SupplyTierOption, 5>& ladder, in
 // at `tier` (004bc690 hands its tier to ui_ConsumeSupplyPool 004bdc60, which
 // does nothing for 0x414 = kNo). The tier comes from the command: the Dig In
 // button asks the ladder (resupplyLadderAsked) or takes kNo; the AI passes
-// 0x411 = kFull (00476e60 476f22). CLEARS the undo stack on success (gameplay.md §5: "Dig in and resupply...
+// 0x411 = kFull (00476e60 476f22), reduced when unaffordable (#303).
+// CLEARS the undo stack on success (gameplay.md §5: "Dig in and resupply...
 // CLEAR the undo stack"), never pushes an entry (dig-in is not itself
 // undoable). The recovery is 00466b80's fixed f(N, p) (stat_roller.h): no stream draws.
 // `rolls`: the player's difficulty and the turn's day-phase boost (no log: rest
@@ -270,16 +271,10 @@ OrderResult checkRest(const BattleState& state, int unitIdx, const SpreadTable& 
 // fire-estimate recompute -- Stage 6 Task 15), same undo-CLEARING contract --
 // but `chosenTier` comes from the command: the ladder pick (gameplay.md's
 // `36-resupply-modal.png`) when resupplyLadderAsked, else kNo; the AI and the
-// idle-unit sweep pass their own. Rejected (no state change) if the resolved cost for
-// the chosen tier (after the SAME enemy-neighbor/pool-affordability
-// gates resupplyLadder's own preview already reflects) exceeds
-// `state.supplyPool[unit.side]` -- orders.md's own "insufficient pool"
-// residual, resolved here as a hard refusal rather than a partial/clamped
-// fill (no evidence either way in the decompiled read; a hard refusal is
-// the same conservative "never silently do less than requested" posture
-// executeMove's own insufficient-MP gate already uses elsewhere in this
-// codebase). The stat buff runs ONLY on the affordable path (a refused rest
-// changes nothing, including stats). `rolls` as applyDigIn above.
+// idle-unit sweep pass their own. A computer order that cannot pay for
+// the requested tier steps down as far as No Supply and still rests (#303).
+// An invalid unaffordable human request is refused without changing state.
+// `rolls` as applyDigIn above.
 OrderResult applyRest(BattleState& state, int unitIdx, const SpreadTable& unitTypes, const ScenarioMap& map,
                       const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
                       const SpreadTable& weapons, SupplyTier chosenTier, const StatRollInputs& rolls,

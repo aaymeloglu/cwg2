@@ -1861,8 +1861,8 @@ on the ending side that is active, on-board, and still at full movePoints
 this half, auto-apply the existing rest-variant stat buff
 (`applyRestDigInStatBuff`/`refreshUnitMorale`, discriminant 0) at the
 ladder-tier amount the player chose in the end-turn resupply modal
-(fixed default, e.g. "Full Supply," for AI/auto-play sides — the AI's own
-tier-affordability search is a nice-to-have, not required for fidelity).
+or the tier the computer selects with its quarter-pool budget
+(`004c00b0`, #221).
 Separately, for every routed unit on the side about to begin its half,
 auto-apply the terrain settle bonus then one `combat_DrlAttemptRally`
 single-roll attempt before forcing retreat/surrender — this reuses the
@@ -3931,6 +3931,15 @@ computer submits Full directly (`00476e60`), so a cost of 50 against
 10 points leaves −40. A later single-unit ladder compares costs against
 that signed balance and exits at No before displaying the header
 (string 170, signed decimal). The end-turn dialog is separate (`004bde40`).
+
+**Deviation 40 (#303).** The computer requests Full for Dig In
+(`476f22`), Rest after a failed Dig In (`47710c`) and direct Rest
+(`47718b`). The port keeps that request if the resolved price fits,
+including the two-enemy price at Half. Otherwise it uses the best
+affordable lower rung or No Supply. For example, a unit at 3/8 paying
+10 per point with a pool of 10 takes Half and leaves zero. With a pool
+of 9 the unit rests or digs in without taking supply. The computer's
+end-turn tier selection (`004c00b0`) retains its own quarter-pool budget.
 
 ### Opening and half-start selection (#161)
 
