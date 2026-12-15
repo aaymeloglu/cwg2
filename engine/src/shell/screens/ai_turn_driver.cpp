@@ -148,7 +148,9 @@ void AiTurnDriver::endHalf(AppContext& ctx) {
     // is current once this returns (ai_planner.h's own per-side `previous`
     // cross-turn persistence seam).
     const int side = screen_.model().state.currentSide;
-    if (currentPlan_) previousPlan_[size_t(side)] = *currentPlan_;
+    // Timer 17 can expire before tick() has planned this half. The
+    // previous half's plan may still belong to the other side.
+    if (currentPlan_ && !halfEnded_) previousPlan_[size_t(side)] = *currentPlan_;
 
     // Price the idle roster, then issue one Rest per qualifying unit (004c00b0, 4c00ea..4c0189).
     const auto& model = screen_.model();

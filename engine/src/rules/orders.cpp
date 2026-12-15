@@ -143,14 +143,8 @@ int resupplyCostFor(const WeaponSupplyInfo& weapon, int deficit, int strength) {
     return (weapon.supplyCost * deficit * strength) / weapon.fullSupply;
 }
 
-// Shared apply step for applyDigIn/applyRest/endTurnBulkResupply: resolves
-// `tier` against `unit`'s live state, refuses (no mutation) if
-// `state.supplyPool[unit.side]` can't afford the resolved cost, otherwise
-// writes the unit's new supply count and debits the pool -- ui_
-// ConsumeSupplyPool's own "dispatch a tier-encoded amount... then subtract
-// the returned cost from the acting unit's side's pool" shape (orders.md
-// §3c), restructured as one function shared by all three call sites rather
-// than three copies (DRY directive).
+// The port checks affordability before 004bdc60's grant and debit.
+// A rejected request leaves both untouched so the caller can retry.
 struct ApplyResupplyResult {
     bool applied = false;
     int cost = 0;
@@ -523,6 +517,20 @@ SupplyTier unitResupplyDefault(const std::array<SupplyTierOption, 5>& ladder, in
 
 namespace {
 
+// DEVIATION (#303): 00476e60 submits Full for Rest and Dig In without
+// asking the ladder. Keep the resolved price and grant if the side can
+// pay, otherwise step down the ladder and still carry out the order.
+bool applyOrderResupply(BattleState& state, int unitIdx, const WeaponSupplyInfo& weapon,
+                        const ScenarioMap& map, SupplyTier requested) {
+    if (applyResupplyToUnit(state, unitIdx, weapon, map, requested).applied) return true;
+    const BattleUnit& unit = state.units[size_t(unitIdx)];
+    if (!state.aiControlled[unit.side]) return false;
+
+    const auto ladder = resupplyLadder(state, unit, map, weapon);
+    const SupplyTier fallback = unitResupplyDefault(ladder, state.supplyPool[unit.side]);
+    return applyResupplyToUnit(state, unitIdx, weapon, map, fallback).applied;
+}
+
 // The MP conjuncts the Dig In and Rest pre-checks share (004bb9d0 / 004bb500 and their silent twins
 // 004bb8b0 / 004bb690): refused at MP 0, then unless MP equals the type's full MP (UNITTYPE +0x30, the
 // "MP" column; `!=`, so a unit that has spent any MP this half is refused).
@@ -599,10 +607,8 @@ OrderResult applyDigIn(BattleState& state, int unitIdx, const SpreadTable& unitT
         return {true, ""};
     }
 
-    // 004bc690: ui_ConsumeSupplyPool(unit, tier) first. An unaffordable pool does not block the dig-in
-    // (the port's applyResupplyToUnit refuses the resupply alone).
-    const WeaponSupplyInfo weapon = weaponSupplyInfo(unit, weapons);
-    applyResupplyToUnit(state, unitIdx, weapon, map, tier);
+    // 004bc690 consumes supply before applying the stat buff.
+    applyOrderResupply(state, unitIdx, weaponSupplyInfo(unit, weapons), map, tier);
 
     // Stat buff (Task 15): dig-in reads the O-digin/H-digin recovery columns.
     applyRestDigInStatBuff(state, unitIdx, /*digIn=*/true, unitTypes, map, tileInfo, terrFx, transFx,
@@ -624,13 +630,8 @@ OrderResult applyRest(BattleState& state, int unitIdx, const SpreadTable& unitTy
     if (!legal.ok) return legal;
     BattleUnit& unit = state.units[size_t(unitIdx)];
 
-    const WeaponSupplyInfo weapon = weaponSupplyInfo(unit, weapons);
-    const ApplyResupplyResult resupply = applyResupplyToUnit(state, unitIdx, weapon, map, chosenTier);
-    // orders.h's own citation: rest is entirely ABOUT the chosen tier, so an
-    // unaffordable pool refuses the WHOLE order (no MP spent, no state
-    // change, no stat buff) rather than a silent no-op resupply the way
-    // dig-in degrades.
-    if (!resupply.applied) return {false, "Insufficient supply"};
+    if (!applyOrderResupply(state, unitIdx, weaponSupplyInfo(unit, weapons), map, chosenTier))
+        return {false, "Insufficient supply"};
 
     // Stat buff (Task 15): rest reads the O-Rest/H-Rest recovery columns.
     applyRestDigInStatBuff(state, unitIdx, /*digIn=*/false, unitTypes, map, tileInfo, terrFx, transFx,

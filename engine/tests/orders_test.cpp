@@ -1160,7 +1160,7 @@ TEST_CASE("#76 bulk resupply skips an exited unit: no Over from it, no resupply"
     CHECK(st.units[2].supply == 0);
 }
 
-TEST_CASE("#391 Two enemy neighbors price Full at Half and grant Quarter at Half", "[supply391]") {
+TEST_CASE("#391 Two enemy neighbors price Full at Half and grant Quarter at Half", "[supply391][ai303]") {
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
     const ScenarioMap map = makeUniformMap(5, 5);
@@ -1183,6 +1183,22 @@ TEST_CASE("#391 Two enemy neighbors price Full at Half and grant Quarter at Half
                           SupplyTier::kFull, kBeginnerNoLog, nullptr).ok);
         CHECK(st.units[0].supply == 8);
         CHECK(st.supplyPool[0] == 10000 - 192);
+    }
+    SECTION("Computer Full remains available at the actual price") {
+        st.aiControlled[0] = true;
+        st.supplyPool[0] = 192;
+        REQUIRE(applyRest(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons,
+                          SupplyTier::kFull, kBeginnerNoLog, nullptr).ok);
+        CHECK(st.units[0].supply == 8);
+        CHECK(st.supplyPool[0] == 0);
+    }
+    SECTION("Computer Full falls back to Quarter at Quarter's price with Half's grant") {
+        st.aiControlled[0] = true;
+        st.supplyPool[0] = 96;
+        REQUIRE(applyRest(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons,
+                          SupplyTier::kFull, kBeginnerNoLog, nullptr).ok);
+        CHECK(st.units[0].supply == 4);
+        CHECK(st.supplyPool[0] == 0);
     }
     SECTION("Quarter") {
         REQUIRE(applyRest(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons,
