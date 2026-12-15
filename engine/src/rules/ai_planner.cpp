@@ -815,13 +815,18 @@ std::vector<int> findWeakEnemyObjectiveHexes(const BattleState& state, int unitI
     return out;
 }
 
+// 437ea2..437eb8 and 435ccb..435cd2. Deleted slots remain in the port with zero men.
+static bool arrivedEnemy(const BattleUnit& unit, int side) {
+    return unit.side != side && unit.arrivalTurn <= 0 && unit.men > 0;
+}
+
 std::vector<int> findNearbyEnemyUnits(const BattleState& state, int unitIdx, int centerHex, int radius) {
     std::vector<int> out;
     if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return out;
     const auto& u = state.units[size_t(unitIdx)];
     for (size_t i = 0; i < state.units.size(); ++i) {
         const auto& v = state.units[i];
-        if (v.side == u.side || v.men <= 0) continue;
+        if (!arrivedEnemy(v, u.side)) continue;
         if (hexDistance(centerHex, v.hexId) <= radius) {
             out.push_back(int(i));
             if (out.size() >= 20) break;  // FUN_00437e60's own cap [RE, PINNED]
@@ -832,79 +837,79 @@ std::vector<int> findNearbyEnemyUnits(const BattleState& state, int unitIdx, int
 
 // ---- Group assignment ---------------------------------------------------
 
+namespace {
+
+// 436692, 4367fe and 4372be share the strict comparison and unmarked
+// slot-zero fallback. Negating distance turns 43730d's minimum into a maximum.
+std::optional<int> assignTarget(const std::vector<int>& candidates, std::unordered_map<int, int>* counts,
+                                int cap, const auto& score, int excluded = -1) {
+    if (candidates.empty()) return std::nullopt;
+    int best = -1;
+    int bestScore = -99999;
+    for (int id : candidates) {
+        if (id == excluded) continue;
+        if (counts) {
+            const auto it = counts->find(id);
+            if (it != counts->end() && it->second >= cap) continue;
+        }
+        const int value = score(id);
+        if (value > bestScore) {
+            bestScore = value;
+            best = id;
+        }
+    }
+    if (best < 0) return candidates.front();
+    if (counts) ++(*counts)[best];
+    return best;
+}
+
+// 00435c80: mean column and row of the opposing force, rounded separately.
+int enemyCenter(const BattleState& state, int side, int fallback) {
+    int columns = 0, rows = 0, count = 0;
+    for (const auto& unit : state.units) {
+        if (!arrivedEnemy(unit, side)) continue;
+        const auto [col, row] = hexColRow(unit.hexId);
+        columns += col;
+        rows += row;
+        ++count;
+    }
+    if (count == 0) return fallback;
+    return hexIdOf(roundHalfAway(double(columns) / count), roundHalfAway(double(rows) / count));
+}
+
+}  // namespace
+
 std::optional<int> bestScoredFriendlyHex(const BattleState& state, int unitIdx, int objectiveHex,
                                          const SpreadTable& unitTypes, const SpreadTable& weapons,
                                          const AiPrefs& prefs, const AiMapContext& mapCtx,
                                          int globalStrategy, bool excludeOwnHex, AiTargetUsage* usage) {
     if (unitIdx < 0 || size_t(unitIdx) >= state.units.size() || !mapCtx.map) return std::nullopt;
     const auto candidates = findNearbyFriendlyHexes(state, unitIdx, objectiveHex, 3, *mapCtx.map);
-    if (candidates.empty()) return std::nullopt;
     const auto& u = state.units[size_t(unitIdx)];
     const bool isEngineer = unitClassOf(u, unitTypes) == 2;
-
-    int bestHex = -1;
-    int bestScore = -99999;  // 4367fe
-    for (int hex : candidates) {
-        if (excludeOwnHex && hex == u.hexId) continue;
-        if (usage && usage->hexCount.contains(hex)) continue;
-        const int score = isEngineer ? scoreEngineerHex(state, unitIdx, hex, globalStrategy, mapCtx)
-                                     : scoreFriendlyHex(state, unitIdx, hex, unitTypes, weapons, prefs, mapCtx);
-        if (score > bestScore) {
-            bestScore = score;
-            bestHex = hex;
-        }
-    }
-    if (bestHex < 0) return candidates.front();  // 436881, no usage write
-    if (usage) usage->hexCount[bestHex] = 1;
-    return bestHex;
+    auto score = [&](int hex) {
+        return isEngineer ? scoreEngineerHex(state, unitIdx, hex, globalStrategy, mapCtx)
+                          : scoreFriendlyHex(state, unitIdx, hex, unitTypes, weapons, prefs, mapCtx);
+    };
+    return assignTarget(candidates, usage ? &usage->hexCount : nullptr, 1, score, excludeOwnHex ? u.hexId : -1);
 }
 
 std::optional<int> bestScoredWeakEnemyObjectiveHex(const BattleState& state, int unitIdx,
                                                    const AiMapContext& mapCtx, AiTargetUsage* usage) {
-    const std::vector<int> candidates = findWeakEnemyObjectiveHexes(state, unitIdx, mapCtx);
-    int bestHex = -1;
-    int bestScore = INT_MIN;
-    for (int hex : candidates) {
-        if (usage) {
-            const auto it = usage->hexCount.find(hex);
-            if (it != usage->hexCount.end() && it->second >= 2) continue;
-        }
-        const int score = scoreAttackTargetHex(state, unitIdx, hex, mapCtx);
-        if (score > bestScore) {
-            bestScore = score;
-            bestHex = hex;
-        }
-    }
-    if (bestHex < 0) return std::nullopt;
-    if (usage) ++usage->hexCount[bestHex];
-    return bestHex;
+    const auto candidates = findWeakEnemyObjectiveHexes(state, unitIdx, mapCtx);
+    return assignTarget(candidates, usage ? &usage->hexCount : nullptr, 2,
+                        [&](int hex) { return scoreAttackTargetHex(state, unitIdx, hex, mapCtx); });
 }
 
 std::optional<int> nearestUnusedEnemyTarget(const BattleState& state, int unitIdx, int centerHex,
                                             int radius, AiTargetUsage* usage) {
     if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return std::nullopt;
-    const auto& u = state.units[size_t(unitIdx)];
-    const std::vector<int> candidates = findNearbyEnemyUnits(state, unitIdx, centerHex, radius);
-    int bestUnit = -1;
-    int bestDist = INT_MAX;
-    for (int idx : candidates) {
-        if (usage) {
-            const auto it = usage->enemyUnitIndexCount.find(idx);
-            if (it != usage->enemyUnitIndexCount.end() && it->second >= 2) continue;
-        }
-        const int d = hexDistance(u.hexId, state.units[size_t(idx)].hexId);
-        if (d < bestDist) {
-            bestDist = d;
-            bestUnit = idx;
-        }
-    }
-    // 437335..43736e still uses the first enemy after every slot fills.
-    if (bestUnit < 0) {
-        if (candidates.empty()) return std::nullopt;
-        return state.units[size_t(candidates.front())].hexId;
-    }
-    if (usage) ++usage->enemyUnitIndexCount[bestUnit];
-    return state.units[size_t(bestUnit)].hexId;
+    const auto candidates = findNearbyEnemyUnits(state, unitIdx, centerHex, radius);
+    const auto target = assignTarget(candidates, usage ? &usage->enemyUnitIndexCount : nullptr, 2, [&](int idx) {
+        return -hexDistance(state.units[size_t(unitIdx)].hexId, state.units[size_t(idx)].hexId);
+    });
+    if (!target) return std::nullopt;
+    return state.units[size_t(*target)].hexId;
 }
 
 std::optional<AiOrder> emitArmForUnit(const BattleState& state, int unitIdx, int groupIndex,
@@ -989,25 +994,15 @@ std::optional<AiOrder> emitArmForUnit(const BattleState& state, int unitIdx, int
                 moveToScoredHex(/*excludeOwnHex=*/false);
             }
             break;
-        case 0xc:  // Nested, PINNED structure [RE ai.md]: >=1 weak-enemy-objective candidate ->
-                   // best-scored one, action 3; else >=1 nearby enemy (radius 10) -> nearest
-                   // unused, action 6 (the SAME pairing decision-value 6 uses); else direct
-                   // action 6 targeting the group's own cached objective (FUN_00435c80,
-                   // APPROXIMATION: this port's nearest substitute is the group's objectiveHex,
-                   // the same "group-cached target" role FUN_00435c80 fills elsewhere).
+        case 0xc:  // 4a83da..4a84ad: only an empty list advances to the next search.
+            o.auxTarget = ownHex;
             if (auto weak = bestScoredWeakEnemyObjectiveHex(state, unitIdx, mapCtx, usage)) {
                 o.action = AiAction::kAttack;
                 o.targetHex = *weak;
-                o.auxTarget = ownHex;
-            } else if (auto nearby = nearestUnusedEnemyTarget(state, unitIdx, g.objectiveHex,
-                                                              /*radius=*/10, usage)) {
-                o.action = AiAction::kAttackNearbyTarget;
-                o.targetHex = *nearby;
-                o.auxTarget = ownHex;
             } else {
                 o.action = AiAction::kAttackNearbyTarget;
-                o.targetHex = g.objectiveHex;  // APPROXIMATION (FUN_00435c80 stand-in)
-                o.auxTarget = ownHex;
+                const auto nearby = nearestUnusedEnemyTarget(state, unitIdx, g.objectiveHex, 10, usage);
+                o.targetHex = nearby ? *nearby : enemyCenter(state, state.units[size_t(unitIdx)].side, g.objectiveHex);
             }
             break;
         case 0xd:

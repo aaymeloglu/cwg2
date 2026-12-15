@@ -1202,9 +1202,9 @@ that buffer and calls `ai_DrlAppendOrder`:
 
 | scorer | gathers | redirect | consumes → queues |
 |---|---|---|---|
-| `ai_DrlFindNearbyEnemyUnits` | up to 20 nearby ENEMY UNIT indices (side differs, a liveness-ish field `<1`, within a caller-given radius — full `g_NumUnits` scan) | `ai_DrlAssignNearestUnusedTarget` | nearest unused (usage-cap 2) candidate to each unit → action **6** |
-| `ai_DrlFindNearbyFriendlyHexes` | up to 2000 nearby FRIENDLY-or-empty hex ids (full-board scan, `FUN_00475620` validity + occupancy-by-own-side check) | `ai_DrlAssignBestScoredHex` | best-SCORING (via `FUN_004369e0`, or `FUN_00436c90` for class-2/Engineer — same scorer family as `ai_DrlBestAdjacentAttackHex`) unused candidate, with an "exclude the unit's own current hex" toggle (the literal `0`/`1` argument cases 8/10/0xb-else pass) → action **9** |
-| `ai_DrlFindWeakEnemyObjectiveHexes` | up to 2000 playable enemy or neutral VP hexes without a supply flag, including occupied cells (#117) | `ai_DrlAssignBestScoredAttackHex` | best-scoring (via a DIFFERENT, unopened scorer `FUN_00436910`) unused candidate, no fallback-hex/toggle params → action **3** |
+| `ai_DrlFindNearbyEnemyUnits` | up to 20 nearby ENEMY UNIT indices (side differs, arrival +0x98 `<1`, within a caller-given radius — full `g_NumUnits` scan) | `ai_DrlAssignNearestUnusedTarget` | nearest unused (usage-cap 2) candidate to each unit → action **6** |
+| `ai_DrlFindNearbyFriendlyHexes` | up to 2000 nearby FRIENDLY-or-empty hex ids (radius three around the objective, `FUN_00475620` validity + occupancy-by-own-side check) | `ai_DrlAssignBestScoredHex` | best-SCORING (via `FUN_004369e0`, or `FUN_00436c90` for class-2/Engineer — same scorer family as `ai_DrlBestAdjacentAttackHex`) unused candidate, with an "exclude the unit's own current hex" toggle (the literal `0`/`1` argument cases 8/10/0xb-else pass) → action **9** |
+| `ai_DrlFindWeakEnemyObjectiveHexes` | up to 2000 playable enemy or neutral VP hexes without a supply flag, including occupied cells (#117) | `ai_DrlAssignBestScoredAttackHex` | best-scoring (`FUN_00436910`) candidate used fewer than twice, first candidate after exhaustion → action **3** |
 
 **`ai_DrlCountEnemiesWithinRange` — fully pinned.** Signature
 `(unit, hex, radius)`: decodes `hex` to col/row, scans the bounded square
@@ -1794,3 +1794,26 @@ and tests objective location, exclusions, ties, usage and both fallbacks.
   even if excluded, without marking. An empty list gets the fallback
   (`4368ca..4368eb`). All three paths queue action 9. With no map
   the port supplies an empty list.
+
+### Light group attack targets
+
+The AI lane reuses the assignment loop for both hex scorers and nearest
+enemy selection. Test the weak-objective cap and both empty-list branches
+of decision 0xc.
+
+- `4a83da..4a8403` selects action 3 for the whole group when the weak
+  objective list is nonempty. `436629` clears counters. `436692..4366d6`
+  scores slots used fewer than twice with `00436910` and accepts only a
+  strict improvement over −99999. `4366d8..43670a` uses the first slot
+  without increment when no score wins. This is the same selection loop
+  as friendly positions with a different cap and no own-cell exclusion.
+- Only an empty objective list reaches the radius-ten search at
+  `4a8418..4a8454`. With no nearby opponents, `4a8462..4a84ad` uses
+  `00435c80` for action 6. `435ccb..435cda` sums opposite-side units'
+  +0x90 and +0x94 when arrival +0x98 is at most zero. These are column
+  and row (43/43 in the BULL1 capture, see combat.md). `435ce4..435d58`
+  divides each by the count, rounds each separately with `00475250`,
+  then encodes the pair with `00475510`. The port's active vector omits
+  pending units and retains deleted slots with zero men. For a synthetic
+  turn with no opponents at all, the port keeps the objective to avoid
+  dividing by zero.

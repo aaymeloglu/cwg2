@@ -1848,6 +1848,60 @@ TEST_CASE("emitArmForUnit: decision-value 6 does not re-target an enemy "
     CHECK(o3->targetHex == 401);
 }
 
+TEST_CASE("Light groups keep attacking weak objectives after both claims are used", "[assign17]") {
+    Fixture f = makeFixture({makeAiUnit(1000, 0, 505, 9005, 501, 1),
+                             makeAiUnit(2000, 1, 504, 9001, 501, 2)}, {makeOrg(1, 1), makeOrg(2, 2)});
+    ScenarioMap map = makeAiMap();
+    findHex(map, 101)->list8 = {0, 1};
+    findHex(map, 606)->list8 = {0, 50};
+    AiGroup g;
+    g.objectiveHex = 505;
+    AiTargetUsage usage;
+    for (int expected : {606, 606, 101, 101, 101}) {
+        const auto order = emitArmForUnit(f.state, 0, 0, g, 0xc, makeUnitTypes(), makeWeapons(),
+                                          AiPrefs{}, {&map}, 0, &usage);
+        REQUIRE(order);
+        CHECK(order->action == AiAction::kAttack);
+        CHECK(order->targetHex == expected);
+    }
+    CHECK(usage.hexCount.at(101) == 2);
+    CHECK(usage.hexCount.at(606) == 2);
+    CHECK(usage.enemyUnitIndexCount.empty());
+}
+
+TEST_CASE("Pending enemies contribute neither a nearby target nor a coordinate", "[assign17]") {
+    Fixture f = makeFixture({makeAiUnit(1000, 0, 101, 9005, 501, 1),
+                             makeAiUnit(2000, 1, 102, 9001, 501, 2),
+                             makeAiUnit(2001, 1, 1515, 9001, 501, 2)}, {makeOrg(1, 1), makeOrg(2, 2)});
+    // Put the original roster's pending entry in the scan to exercise +0x98 directly.
+    f.state.units[1].arrivalTurn = 2;
+    CHECK(findNearbyEnemyUnits(f.state, 0, 101, 10).empty());
+    AiGroup g;
+    g.objectiveHex = 101;
+    const auto order = emitArmForUnit(f.state, 0, 0, g, 0xc, makeUnitTypes(), makeWeapons());
+    REQUIRE(order);
+    CHECK(order->targetHex == 1515);
+}
+
+TEST_CASE("Light groups without nearby targets average enemy columns and rows independently", "[assign17]") {
+    Fixture f = makeFixture({makeAiUnit(1000, 0, 101, 9005, 501, 1),
+                             makeAiUnit(2000, 1, 1515, 9001, 501, 2),
+                             makeAiUnit(2001, 1, 1816, 9001, 501, 2),
+                             makeAiUnit(2002, 1, 1212, 9001, 501, 2)}, {makeOrg(1, 1), makeOrg(2, 2)});
+    f.state.units[3].men = 0;
+    AiGroup g;
+    g.objectiveHex = 101;
+    auto pick = [&] {
+        const auto order = emitArmForUnit(f.state, 0, 0, g, 0xc, makeUnitTypes(), makeWeapons());
+        REQUIRE(order);
+        CHECK(order->action == AiAction::kAttackNearbyTarget);
+        return order->targetHex;
+    };
+    CHECK(pick() == 1716);  // 16.5, 15.5
+    f.state.units[1].men = f.state.units[2].men = 0;
+    CHECK(pick() == 101);
+}
+
 TEST_CASE("Friendly positions use the group objective and one claim per hex", "[assign17]") {
     Fixture f = makeFixture({makeAiUnit(1000, 0, 101, 9001, 501, 1),
                              makeAiUnit(1001, 0, 102, 9001, 501, 1)}, {makeOrg(1, 1)});
