@@ -207,36 +207,24 @@ struct WeaponSupplyInfo {
 // rules/). {0,0} for an unresolved weapon index (never invents a number).
 WeaponSupplyInfo weaponSupplyInfo(const BattleUnit& unit, const SpreadTable& weapons);
 
-// One resupply-ladder rung's live preview: what selecting `tier` would
-// actually cost and produce RIGHT NOW for `unit`, mirroring the modal's own
-// per-row display (gameplay.md §4's `36-resupply-modal.png`: "Full Supply -
-// 157" / "Half Supply - 0" / ...). `available` is false only for kOver when
-// the unit isn't already at (or past) full capacity -- the UI's own "Over
-// Supply - Full Supply required" wording (the ORIGINAL auto-downgrades an
-// Over request to Full internally when not yet at capacity, per this task's
-// own read of FUN_004bd870/004bda70's `iVar1<iVar2 && param_2==0x410 ->
-// iVar5=0x411` branch -- this port instead marks the option unavailable
-// rather than silently substituting a different tier's numbers under the
-// Over label, a UI-clarity judgment call cited here since it's a deliberate
-// divergence from the literal auto-downgrade).
+// 004bc930 shows the price unless Over still needs Full supply or the
+// neighboring units limit this row. The cost remains valid for the AI.
 struct SupplyTierOption {
     SupplyTier tier = SupplyTier::kNo;
     int newSupply = 0;  // the unit's OWN small supply counter after applying
     int cost = 0;        // pool points this tier would cost right now
-    bool available = true;
+    bool available = true;  // Over requires Full
+    bool limited = false;    // 004bc930, string 652
 };
 
-// All five rungs' live preview for `unit`, in kOver..kNo order (matching
-// gameplay.md's own capture order). Every rung runs the SAME
-// friendly-neighbor-congestion gate (see the .cpp's own citation on
-// FUN_00415960: 3+ same-side neighbors force No Supply regardless of the
-// nominal tier requested; exactly 2 cap any Over/Full request down to Half)
-// -- so, matching the original's own (slightly surprising but real, per
-// this task's read of the decompiled switch) behavior, a congested unit's
-// "Full Supply" row may show HALF's numbers rather than being marked
-// unavailable; this is not a bug in this port, it reproduces the original.
+// All five previews in kOver..kNo order. AI and bulk callers use the
+// cost even for a row the single-unit window blocks.
 std::array<SupplyTierOption, 5> resupplyLadder(const BattleState& state, const BattleUnit& unit,
                                                const ScenarioMap& map, const WeaponSupplyInfo& weapon);
+
+// 004bc930: the initial selection is also the highest selectable rung.
+// kNo means the order goes ahead without opening a ladder.
+SupplyTier unitResupplyDefault(const std::array<SupplyTierOption, 5>& ladder, int pool);
 
 // input_ApplyDigInCommand ('D', 0044cda0) -> ui_ApplyDigInEffects (004bc690,
 // orders.md §3c): gated by checkDigIn (below; 0044cda0 asks 004bb9d0 before
@@ -283,7 +271,7 @@ OrderResult checkRest(const BattleState& state, int unitIdx, const SpreadTable& 
 // but `chosenTier` comes from the command: the ladder pick (gameplay.md's
 // `36-resupply-modal.png`) when resupplyLadderAsked, else kNo; the AI and the
 // idle-unit sweep pass their own. Rejected (no state change) if the resolved cost for
-// the chosen tier (after the SAME friendly-neighbor/pool-affordability
+// the chosen tier (after the SAME enemy-neighbor/pool-affordability
 // gates resupplyLadder's own preview already reflects) exceeds
 // `state.supplyPool[unit.side]` -- orders.md's own "insufficient pool"
 // residual, resolved here as a hard refusal rather than a partial/clamped
@@ -333,7 +321,7 @@ struct BulkResupplyResult {
 // BattleUnit::movedThisHalf is this port's own bookkeeping flag for that
 // same observed gate, battle_state.h's own citation). Applies the SAME
 // per-unit supply-pool arithmetic applyRest uses (one call per eligible
-// unit, same friendly-neighbor gate, same weapon-derived cost), refusing
+// unit, same enemy-neighbor gate, same weapon-derived cost), refusing
 // (skipping, not aborting the whole pass) any single unit whose cost would
 // exceed the REMAINING pool at the point it's considered -- units are
 // processed in `state.units` order, so which units get funded when the

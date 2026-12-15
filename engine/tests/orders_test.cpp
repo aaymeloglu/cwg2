@@ -983,29 +983,48 @@ TEST_CASE("resupplyLadder: Over is unavailable ('Full Supply required') below ca
     CHECK(ladder[1].newSupply == 8);
 }
 
-TEST_CASE("resupplyLadder: 3+ same-side neighbors force No Supply regardless of the requested tier") {
-    const SpreadTable weapons = makeWeapons();
-    const ScenarioMap map = makeUniformMap(5, 5);
-    // Unit at (2,2) with 3 friendly neighbors at (2,1)/(2,3)/(3,2) -- even
-    // column, hexNeighbors' own layout (rules/movement.cpp's hexNeighbors,
-    // corrected parity per Stage 7 Task 9).
-    ScenarioSet set = makeSet(
-        {
-            makeUnit(1000, 0, /*hexId=*/202, 9001, 501, /*supply=*/0),
-            makeUnit(1001, 0, /*hexId=*/201, 9001, 501, 0),
-            makeUnit(1002, 0, /*hexId=*/203, 9001, 501, 0),
-            makeUnit(1003, 0, /*hexId=*/302, 9001, 501, 0),
-        },
-        makeUnitTypes(), weapons);
-    BattleState st = buildBattleState(set);
-    const WeaponSupplyInfo w = weaponSupplyInfo(st.units[0], weapons);
+TEST_CASE("#391 Supply counts adjacent enemy hexes even in fog, once per stack", "[supply391]") {
+    const auto types = makeUnitTypes();
+    const auto weapons = makeWeapons();
+    const auto map = makeUniformMap(5, 5);
+    for (int side : {0, 1}) {
+        for (int enemies : {0, 1, 2, 3}) {
+            CAPTURE(side, enemies);
+            // Three occupied neighboring hexes, one of them a stack.
+            // Allies are already at Over so only the center contributes to bulk costs.
+            const auto other = [&](int i) { return i < enemies ? 1 - side : side; };
+            auto set = makeSet({
+                makeUnit(1000, side, 202, 9001, 501, 0),
+                makeUnit(1001, other(0), 201, 9001, 501, 10),
+                makeUnit(1002, other(0), 201, 9001, 501, 10),
+                makeUnit(1003, other(1), 203, 9001, 501, 10),
+                makeUnit(1004, other(2), 302, 9001, 501, 10),
+            }, types, weapons);
+            BattleState st = buildBattleState(set);
+            st.currentSide = side;
+            st.supplyPool[side] = 800;
+            st.fogOfWar = true;
+            for (auto& unit : st.units) unit.spotted = false;
+            REQUIRE(st.unitsAt(201).size() == 2);
+            const auto ladder = resupplyLadder(st, st.units[0], map, weaponSupplyInfo(st.units[0], weapons));
+            CHECK(ladder[1].limited == (enemies >= 2));
+            CHECK(ladder[2].limited == (enemies >= 3));
+            const auto first = enemies < 2 ? SupplyTier::kFull : enemies == 2 ? SupplyTier::kHalf : SupplyTier::kNo;
+            CHECK(unitResupplyDefault(ladder, 800) == first);
 
-    const auto ladder = resupplyLadder(st, st.units[0], map, w);
-    // Requesting Full while congested actually resolves to No Supply (cost
-    // 0, newSupply unchanged) -- orders.h's own citation: this reproduces
-    // the original's real (if surprising) behavior rather than hiding it.
-    CHECK(ladder[1].cost == 0);
-    CHECK(ladder[1].newSupply == 0);
+            // Strength 77 gives Full a price of 385, Half 192. The computer's
+            // budget is 200. Over below capacity uses Full's price.
+            const int price = enemies < 2 ? 385 : enemies == 2 ? 192 : 0;
+            CHECK(ladder[1].cost == price);
+            CHECK(aggregateResupplyLadder(st, side, map, weapons)[1].cost == price);
+            CHECK(aiEndTurnSupplyTier(st, types, weapons, map) ==
+                  (enemies < 2 ? SupplyTier::kHalf : SupplyTier::kOver));
+            const auto bulk = endTurnBulkResupply(st, side, map, weapons, SupplyTier::kFull);
+            CHECK(bulk.totalCost == price);
+            CHECK(st.supplyPool[side] == 800 - price);
+            CHECK(st.units[0].supply == (enemies == 3 ? 0 : 8));
+        }
+    }
 }
 
 // ---- End-turn bulk resupply ----
@@ -1141,17 +1160,7 @@ TEST_CASE("#76 bulk resupply skips an exited unit: no Over from it, no resupply"
     CHECK(st.units[2].supply == 0);
 }
 
-// ---- The congestion-gate asymmetry (spec-review fix round) ----
-//
-// FUN_004bd870 (cost) and FUN_004bda70 (write) apply the Over-downgrade and
-// the 2-neighbor congestion cap in DIFFERENT ORDERS, against DIFFERENT
-// values (resolvePriceTier/resolveGrantTier's own citations, orders.cpp) --
-// a real shipped-game asymmetry this port's original unified resolveTier
-// silently flattened. Both directions pinned here.
-
-TEST_CASE("applyRest: EXACTLY 2 same-side neighbors + a Full request prices at HALF's "
-         "deficit but still GRANTS Full's own target -- the real 'bargain' the two original "
-         "functions' own divergent congestion checks produce") {
+TEST_CASE("#391 Two enemy neighbors price Full at Half and grant Quarter at Half", "[supply391]") {
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
     const ScenarioMap map = makeUniformMap(5, 5);
@@ -1159,32 +1168,31 @@ TEST_CASE("applyRest: EXACTLY 2 same-side neighbors + a Full request prices at H
     const TerrFxTable terrFx = makeTerrFx(3, 1, /*rest=*/1);
     const TransFxTable transFx = makeUniformTransFx();
 
-    // Unit at (2,2) with exactly 2 friendly neighbors at (2,1)/(2,3) --
-    // even column, hexNeighbors' own layout (movement.h's citation), same
-    // fixture shape as the existing "3+ neighbors" ladder test above.
     ScenarioSet set = makeSet(
         {
             makeUnit(1000, 0, /*hexId=*/202, 9001, 501, /*supply=*/0),
-            makeUnit(1001, 0, /*hexId=*/201, 9001, 501, 0),
-            makeUnit(1002, 0, /*hexId=*/203, 9001, 501, 0),
+            makeUnit(1001, 1, /*hexId=*/201, 9001, 501, 0),
+            makeUnit(1002, 1, /*hexId=*/203, 9001, 501, 0),
         },
         unitTypes, weapons);
     BattleState st = buildBattleState(set);
     st.supplyPool[0] = 10000;
 
-    const OrderResult r = applyRest(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons,
-                                    SupplyTier::kFull, kBeginnerNoLog, nullptr);
-    REQUIRE(r.ok);
-    CHECK(st.units[0].supply == 8);  // GRANTED Full's own target (capacity) -- NOT capped
-    const int spent = 10000 - st.supplyPool[0];
-    const auto f = [](int x) { return (x + (100.0 - x) * 0.25) * 0.01; };
-    const int strength = static_cast<int>(std::lround(f(82) * f(85) * 100));
-    // PRICED at Half's deficit (capacity>>1 - 0 = 4), NOT Full's deficit (8).
-    CHECK(spent == (5 * 4 * strength) / 8);
+    SECTION("Full") {
+        REQUIRE(applyRest(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons,
+                          SupplyTier::kFull, kBeginnerNoLog, nullptr).ok);
+        CHECK(st.units[0].supply == 8);
+        CHECK(st.supplyPool[0] == 10000 - 192);
+    }
+    SECTION("Quarter") {
+        REQUIRE(applyRest(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons,
+                          SupplyTier::kQrtr, kBeginnerNoLog, nullptr).ok);
+        CHECK(st.units[0].supply == 4);
+        CHECK(st.supplyPool[0] == 10000 - 96);
+    }
 }
 
-TEST_CASE("applyRest: a No-Supply request grants nothing, even with EXACTLY 2 same-side neighbors "
-          "[RE 004bdc60 skips 0x414; 004bda70's raise to Half is unreachable]", "[stage54]") {
+TEST_CASE("applyRest: No Supply grants nothing with two enemy neighbors", "[stage54][supply391]") {
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
     const ScenarioMap map = makeUniformMap(5, 5);
@@ -1195,8 +1203,8 @@ TEST_CASE("applyRest: a No-Supply request grants nothing, even with EXACTLY 2 sa
     ScenarioSet set = makeSet(
         {
             makeUnit(1000, 0, /*hexId=*/202, 9001, 501, /*supply=*/0),
-            makeUnit(1001, 0, /*hexId=*/201, 9001, 501, 0),
-            makeUnit(1002, 0, /*hexId=*/203, 9001, 501, 0),
+            makeUnit(1001, 1, /*hexId=*/201, 9001, 501, 0),
+            makeUnit(1002, 1, /*hexId=*/203, 9001, 501, 0),
         },
         unitTypes, weapons);
     BattleState st = buildBattleState(set);

@@ -213,7 +213,7 @@ public:
     OrderResult devIssueDigIn(const std::function<void(double)>& holdAudio = {}) {
         return input_.issueDigIn(SupplyTier::kFull, holdAudio);
     }
-    void devOpenRestModal() { openUnitResupplyModal(PendingResupply::kRest); }
+    void devOpenRestModal(AppContext& ctx) { openUnitResupplyModal(ctx, PendingResupply::kRest); }
     // Selects `hexId`'s first occupant directly (bypassing pixelToHex) --
     // main.cpp's --select dev flag has hex coordinates, not screen pixels,
     // and needs to pick a SPECIFIC unit (e.g. a cavalry unit for the
@@ -634,7 +634,7 @@ private:
     // The ladder for `order`: input_.prepareRestModal() validates the selection and computes the
     // pool/ladder; this wraps them in the shared ResupplyModal widget (also endTurn's bulk ladder).
     // No-op if no own-side unit is selected.
-    void openUnitResupplyModal(PendingResupply order);
+    void openUnitResupplyModal(AppContext& ctx, PendingResupply order);
     // Wave 5 Task M: builds stackChoiceModal_ from input_.pendingStackChoiceAttack()
     // (no-op if unset). string_2 entries 23/24 (verbatim, re/export-resources/
     // string_2.txt) and string_16 entries 247-250 (button labels) -- the

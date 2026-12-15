@@ -69,7 +69,7 @@ const MapHex* hexAt(const ScenarioMap& map, int hexId) {
 // library-layering rule, engine/CMakeLists.txt) and cannot depend on
 // `cwg2_battle` -- kept in sync by citation, not by shared code, same as
 // before. Public (movement.h, Task 8.5): orders.cpp's own
-// friendly-neighbor-count supply gate needs this SAME walk.
+// enemy-neighbor-count supply gate needs this SAME walk.
 std::array<std::pair<int, int>, 6> hexNeighbors(int col, int row) {
     if ((col & 1) == 0) {
         return {{{col, row - 1}, {col + 1, row}, {col + 1, row + 1}, {col, row + 1}, {col - 1, row + 1},

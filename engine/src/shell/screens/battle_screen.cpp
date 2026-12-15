@@ -264,7 +264,7 @@ void BattleScreen::endTurn(AppContext& ctx) {
     // dismiss branch). Always shown (unconditionally, matching gameplay.md's
     // own "End-turn press -> a BULK RESUPPLY modal first") even when no unit
     // is currently eligible -- aggregateResupplyLadder's own zero-cost rows
-    // degrade gracefully in that case, same as the per-unit ladder does.
+    // degrade gracefully in that case.
     pendingResupply_ = PendingResupply::kBulk;
     const auto ladder =
         aggregateResupplyLadder(model_.state, model_.state.currentSide, model_.set.map, weapons_);
@@ -2073,8 +2073,7 @@ void BattleScreen::onResupplyModalDismissed(AppContext& ctx) {
         restIdleUnits(tier);
         finishEndTurn(ctx);
     }
-    // Escape-cancelled: no order applied (rest, dig in) / no turn advance (bulk). The original's ladder
-    // (004bc930) has no cancel; the port's Escape is its own.
+    // Only bulk resupply can be cancelled.
 }
 
 void BattleScreen::advanceResupplyOkPress(AppContext& ctx, double dtSeconds) {
@@ -2089,7 +2088,7 @@ void BattleScreen::orderWithResupply(AppContext& ctx, PendingResupply order) {
     const BattleUnit& unit = model_.state.units[size_t(*unitIdx)];
     const bool engineerWorks = order == PendingResupply::kDigIn && unitClassOf(unit, unitTypes_) == 2;
     if (!engineerWorks && resupplyLadderAsked(unit, weaponSupplyInfo(unit, weapons_)))
-        openUnitResupplyModal(order);
+        openUnitResupplyModal(ctx, order);
     else
         applyResupplyOrder(ctx, order, SupplyTier::kNo);
 }
@@ -2103,13 +2102,29 @@ void BattleScreen::applyResupplyOrder(AppContext& ctx, PendingResupply order, Su
     if (const OrderResult r = input_.issueRest(tier, ctx.holdAudio); !r.ok) input_.rejectHint(r.reason, "");
 }
 
-void BattleScreen::openUnitResupplyModal(PendingResupply order) {
+void BattleScreen::openUnitResupplyModal(AppContext& ctx, PendingResupply order) {
     const std::optional<BattleScreenInput::RestModalRequest> req = input_.prepareRestModal();
     if (!req) return;
 
+    const SupplyTier first = unitResupplyDefault(req->ladder, req->poolAvailable);
+    if (first == SupplyTier::kNo) {
+        // 004bc930: no paid rung. Strings 667, 696 and 697 also say
+        // "rested" for a Dig In.
+        const auto limited = [&](SupplyTier tier) { return req->ladder[size_t(tier)].limited; };
+        const char* message = limited(SupplyTier::kHalf)
+            ? "No supply can get past the enemy.\nThe unit has rested,\nbut will have to pull back\n"
+              "if we want to resupply them, Sir."
+            : limited(SupplyTier::kFull)
+            ? "Only a trickle of supply can get through, Sir.\nIt's not enough to make a difference.\n"
+              "The unit has rested."
+            : "We don't have a enough supply to help out this unit, Sir\nThe unit has rested.";
+        if (ctx.screens) ctx.screens->showNotice(ctx, message);
+        applyResupplyOrder(ctx, order, SupplyTier::kNo);
+        return;
+    }
     pendingResupply_ = order;
     openResupplyModal(
-        std::make_unique<ResupplyModal>(req->poolAvailable, "Enter amount to resupply:", req->ladder));
+        std::make_unique<ResupplyModal>(req->poolAvailable, "Enter amount to resupply:", req->ladder, first));
 }
 
 void BattleScreen::openStackChoiceModal() {
@@ -3035,7 +3050,8 @@ void BattleScreen::update(AppContext& ctx, double dtSeconds) {
 
     // 4d0045..4d00e9 compares whole seconds with strict >, stops the timer, then
     // submits End Turn after the timed notice. Let an in-flight action finish first.
-    if (turnSecondsLeft_ && *turnSecondsLeft_ <= -1 && !model_.placingCommanderOrg) {
+    if (turnSecondsLeft_ && *turnSecondsLeft_ <= -1 && !model_.placingCommanderOrg &&
+        !(ctx.screens && ctx.screens->noticeOpen())) {
         turnSecondsLeft_.reset();
         if (aiControlsCurrentSide() && aiDriver_) {
             aiDriver_->endHalf(ctx);

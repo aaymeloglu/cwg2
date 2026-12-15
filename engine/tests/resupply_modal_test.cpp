@@ -1,7 +1,7 @@
 // ResupplyModal (shell/resupply_modal.h, Stage 6 Task 8.5): the shared
 // per-unit-rest/end-turn-bulk radio-choice modal. Discrete-action dismiss
 // keys (same convention as notice_test.cpp), OK/Enter confirms with the
-// selected tier once the OK's press flash ends (#280), Escape cancels without confirming, mouse selection of a
+// selected tier once the OK's press flash ends (#280), Escape cancels only bulk resupply, mouse selection of a
 // radio row changes the confirmed tier.
 #include <catch2/catch_test_macros.hpp>
 
@@ -41,7 +41,7 @@ std::array<SupplyTierOption, 5> sampleLadder() {
 }
 }  // namespace
 
-TEST_CASE("Escape cancels without confirming; a held Escape (auto-repeat) does not dismiss") {
+TEST_CASE("Bulk resupply: Escape cancels without confirming; a held Escape (auto-repeat) does not dismiss") {
     AppContext ctx{};
     ResupplyModal held(2105, "Enter amount to resupply:", sampleLadder());
     held.handleEvent(ctx, UiEvent::key(UiKey::Escape, false, /*isRepeat=*/true));
@@ -51,6 +51,47 @@ TEST_CASE("Escape cancels without confirming; a held Escape (auto-repeat) does n
     m.handleEvent(ctx, UiEvent::key(UiKey::Escape, false, false));
     CHECK(m.dismissed());
     CHECK_FALSE(m.confirmed());
+}
+
+TEST_CASE("#303 Unit ladder permits lower rows but blocks higher ones by mouse or key", "[ladder303]") {
+    AppContext ctx{};
+    auto rows = sampleLadder();
+    rows[2].cost = 80;
+    rows[3].cost = 40;
+    CHECK(unitResupplyDefault(rows, 39) == SupplyTier::kNo);
+    CHECK(unitResupplyDefault(rows, 40) == SupplyTier::kQrtr);
+    CHECK(unitResupplyDefault(rows, 80) == SupplyTier::kHalf);
+    CHECK(unitResupplyDefault(rows, 157) == SupplyTier::kFull);
+    ResupplyModal m(80, "Enter amount to resupply:", rows, unitResupplyDefault(rows, 80));
+    m.handleEvent(ctx, UiEvent::key(UiKey::Up));
+    CHECK(m.selectedTier() == SupplyTier::kHalf);
+    m.handleEvent(ctx, UiEvent::key(UiKey::Tab));
+    CHECK(m.selectedTier() == SupplyTier::kQrtr);
+    m.handleEvent(ctx, UiEvent::key(UiKey::Down));
+    CHECK(m.selectedTier() == SupplyTier::kNo);
+    m.handleEvent(ctx, UiEvent::key(UiKey::Tab, true));
+    CHECK(m.selectedTier() == SupplyTier::kQrtr);
+
+    ctx.menuFont = std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet(), kMenuFontSpec));
+    ctx.style.resolve(ctx.palette.master());
+    IndexedFramebuffer fb;
+    m.render(ctx, fb);
+    for (int row : {0, 1, 2, 4}) {
+        const Rect r = m.optionRect(row);
+        m.handleEvent(ctx, UiEvent::mouseDown(r.x + 5, r.y + 5));
+        m.handleEvent(ctx, UiEvent::mouseUp(r.x + 5, r.y + 5));
+        CHECK(m.selectedTier() == (row < 2 ? SupplyTier::kQrtr : SupplyTier(row)));
+    }
+}
+
+TEST_CASE("#303 Over is selected at capacity and a zero-cost ladder never opens", "[ladder303]") {
+    auto rows = sampleLadder();
+    rows[1].cost = 0;
+    rows[0] = {SupplyTier::kOver, 10, 20, true};
+    CHECK(unitResupplyDefault(rows, 20) == SupplyTier::kOver);
+    CHECK(unitResupplyDefault(rows, 19) == SupplyTier::kNo);
+    rows[0].cost = 0;
+    CHECK(unitResupplyDefault(rows, 20) == SupplyTier::kNo);
 }
 
 TEST_CASE("Enter confirms with the DEFAULT selection (Full, matching gameplay.md's common case)") {
