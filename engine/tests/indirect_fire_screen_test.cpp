@@ -168,7 +168,7 @@ TEST_CASE("No on the empty-hex modal returns silently but still consumed the dra
     CHECK_FALSE(s.turnModalOpen());
 }
 
-TEST_CASE("Yes on the empty-hex modal resolves the shot", "[stage14][indirect-screen]") {
+TEST_CASE("#308: Yes on the empty-hex modal resolves the shot", "[stage14][indirect-screen]") {
     Harness h(kWeaponTextIndirect);
     installTrees(h);
     BattleScreen s(makeArtilleryModel(506, false));
@@ -180,6 +180,12 @@ TEST_CASE("Yes on the empty-hex modal resolves the shot", "[stage14][indirect-sc
     CHECK_FALSE(BattleScreenTestApi::indirectFireModalOpen(s));
     CHECK(s.model().state.units[0].fired);
     CHECK(s.model().state.units[1].men == unionMen);  // CanSee 100 with LOS: hit on the empty 508
+    REQUIRE(s.shellAnimating());
+    s.update(h.ctx, .300);
+    CHECK(s.camera()->scrollRow() == 8 - s.camera()->spanY() / 2);
+    CHECK(BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kArtyShellImpact) == 1);
+    s.update(h.ctx, .300);
+    CHECK_FALSE(s.shellAnimating());
     // P-4: zero defenders -- no Morale/VPs or after-combat report modal.
     CHECK_FALSE(s.turnModalOpen());
 }
@@ -259,7 +265,29 @@ TEST_CASE("An undeployed indirect gun's empty-hex click is code 10 -- silent wit
     CHECK(s.buildSaveGame().rngState == saved.rngState);
 }
 
-TEST_CASE("Fish-in-barrel is asked on the FINAL (post-scatter) hex", "[stage14][indirect-screen]") {
+TEST_CASE("#308: a direct ranged stack gets its rear attack notice before firing and the target question",
+          "[notice-screen]") {
+    Harness h(kWeaponTextIndirect);
+    BattleModel m = makeArtilleryModel(505, false, {509, 509});
+    m.state.units[1].attackedFromDir.fill(true);
+    BattleScreen s(std::move(m));
+    enterWithGunSelected(s, h);
+    s.devIssueAttack(h.ctx, 5, 9);
+    REQUIRE(BattleScreenTestApi::orderNoticeOpen(s));
+    CHECK_FALSE(s.shellAnimating());
+    CHECK_FALSE(BattleScreenTestApi::stackChoiceModalOpen(s));
+    test::pressEnter(s, h.ctx);
+    REQUIRE(s.shellAnimating());
+    test::finishShell(s, h.ctx);
+    REQUIRE(BattleScreenTestApi::stackChoiceModalOpen(s));
+    test::pressEnter(s, h.ctx);
+    CHECK(s.model().state.units[0].fired);
+    CHECK_FALSE(BattleScreenTestApi::orderNoticeOpen(s));
+    CHECK_FALSE(s.shellAnimating());
+    CHECK(BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kAttack) == 1);
+}
+
+TEST_CASE("#308: Fish-in-barrel is asked on the FINAL (post-scatter) hex", "[stage14][indirect-screen]") {
     Harness h(kWeaponTextIndirect);
     installTrees(h);
     // One Union unit aimed at 508, two stacked at 509; the tree at 507 blocks 505->508.
@@ -269,10 +297,20 @@ TEST_CASE("Fish-in-barrel is asked on the FINAL (post-scatter) hex", "[stage14][
     const int stackedMen = s.model().state.units[2].men + s.model().state.units[3].men;
     // P-14: a Can't See miss scattered to 509 (candidates {507,607,608,509,408,407}, index 3).
     BattleScreenTestApi::devFinishIndirectShot(s, h.ctx, 0, IndirectShot{508, false, 509, false, 2});
+    REQUIRE(s.shellAnimating());
+    CHECK_FALSE(BattleScreenTestApi::stackChoiceModalOpen(s));
+    CHECK(BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kAttack) == 1);
+    s.update(h.ctx, .300);
+    CHECK(BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kArtyShellImpact) == 1);
+    CHECK_FALSE(BattleScreenTestApi::stackChoiceModalOpen(s));
+    s.update(h.ctx, .300);
     REQUIRE(BattleScreenTestApi::stackChoiceModalOpen(s));
     CHECK(BattleScreenTestApi::devPendingStackChoiceHex(s) == 509);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // "Both Units"
     CHECK_FALSE(BattleScreenTestApi::stackChoiceModalOpen(s));
+    CHECK_FALSE(s.shellAnimating());
+    CHECK(BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kAttack) == 1);
+    CHECK(BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kArtyShellImpact) == 1);
     CHECK(s.model().state.units[0].fired);
     CHECK(s.model().state.units[1].men == aimedMen);  // no re-roll re-aims at 508
     CHECK(s.model().state.units[2].men + s.model().state.units[3].men < stackedMen);
@@ -325,6 +363,7 @@ TEST_CASE("A resumed fish-in-barrel answer resolves the rolled shot without re-p
         enterWithGunSelected(s, h);
         const int men = s.model().state.units[2].men + s.model().state.units[3].men;
         BattleScreenTestApi::devFinishIndirectShot(s, h.ctx, 0, IndirectShot{508, hit, 509, false, hit ? 1 : 2});
+        test::finishShell(s, h.ctx);
         REQUIRE(BattleScreenTestApi::stackChoiceModalOpen(s));
         s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // "Both Units"
         REQUIRE(s.model().state.units[0].fired);
@@ -373,6 +412,7 @@ TEST_CASE("A shot scattered onto a FRIENDLY stack asks nothing and fires Just Ar
         const int poolBefore = s.model().state.moralePool[0];
         const AttackResult r =
             BattleScreenTestApi::devFinishIndirectShot(s, h.ctx, 0, IndirectShot{508, false, 509, false, 2});
+        test::finishShell(s, h.ctx);
         if (friendly) {
             CHECK_FALSE(BattleScreenTestApi::stackChoiceModalOpen(s));
             REQUIRE(r.ok);

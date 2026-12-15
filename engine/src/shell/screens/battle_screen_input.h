@@ -35,9 +35,6 @@ class CombatLog;  // Stage 8 W1-C
 // Keep the owner-tuned 75 ms drawing time at Fastest. The slider adds
 // the original per-point wait to each hex (pins-s53-move.md V6).
 inline constexpr double kMoveStepSeconds = 0.075;
-// 00490430's accepted Range > 1 attack: the Attack voice, util_DelayMs(300) (00485680 at 490a24), the shell
-// impact voice, util_DelayMs(300) again (490bc1).
-inline constexpr double kRangedFireSeconds = 2 * 0.300;
 
 // BattleScreen owns the walk while the rules already have the unit at its final hex.
 struct MoveAnimation {
@@ -688,12 +685,12 @@ private:
     // port improvement over 00491260 (combat.md, Wave 6 Task A).
     bool attackWouldExecute(int attackerIdx, int targetHexId) const;
 
-    // Called by issueAttackOrder before movement or Charge evaluation.
-    // Human choice defers; AI keeps its existing constant answer. Infeasible
-    // attacks return kNone and issueAttackOrderWithChoice surfaces the rejection.
-    std::optional<StackTargetChoice> resolveOrDeferStackChoice(int unitIdx, int toHexId);
+    // After the melee feasibility probe or a successful ranged ladder, on the
+    // final hex. A human waits for the question, the computer answers immediately.
+    std::optional<StackTargetChoice> resolveOrDeferStackChoice(
+        int unitIdx, int toHexId, std::optional<IndirectShot> shot = std::nullopt);
 
-    // Plans afresh on every entry, including a resumed stack answer. The
+    // Plans afresh on every entry, including a resumed Specialist answer. The
     // choice identifies a defender; it does not consent to a route or price.
     AttackResult issueAttackOrderWithChoice(int unitIdx, int toHexId, StackTargetChoice choice);
     // Revalidates plan equivalence immediately, then executes the accepted

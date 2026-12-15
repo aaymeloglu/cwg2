@@ -1681,9 +1681,13 @@ TEST_CASE("#300: the clip queue waits for the walks and a Range > 1 attack's fir
     r.dispatch = CombatDispatch::kRangedMutual;
     sfx.startForTest("Atk.wav", {1, 2, 3}, /*loop=*/false);
     s.presentAttackResult(h.ctx, r);
-    REQUIRE(holds.size() == 1);
-    CHECK(holds[0] == kRangedFireSeconds);
-    CHECK(kRangedFireSeconds == 0.6);
+    REQUIRE(s.shellAnimating());
+    s.update(h.ctx, .300);
+    CHECK(sfx.activeForTest("Atk.wav"));
+    s.update(h.ctx, .300);
+    CHECK_FALSE(s.shellAnimating());
+    CHECK_FALSE(sfx.activeForTest("Atk.wav"));
+    CHECK(holds.empty());
     pressEnter(s, h.ctx);
     r.dispatch = CombatDispatch::kMelee;
 
@@ -6069,6 +6073,7 @@ TEST_CASE("Wave 5 Task M: a HUMAN Range>=2 attacker on a live 2-occupant hex ope
     const AttackResult pending = s.devIssueAttack(h.ctx, /*col=*/5, /*row=*/7);
     CHECK_FALSE(pending.ok);  // synthetic placeholder -- the real attack hasn't resolved yet
     CHECK(s.model().state.units[0].men == 2000);  // nothing committed yet -- state untouched
+    cwg2::test::finishShell(s, h.ctx);
     REQUIRE(BattleScreenTestApi::stackChoiceModalOpen(s));
     CHECK(BattleScreenTestApi::stackChoiceModal(s)->message() ==
           "General, should we target the enemy battery?\nOr blast 'em all, like fish in a barrel?");
@@ -6205,6 +6210,7 @@ TEST_CASE("Wave 6 Task A guard: a DEPLOYED (formation 1) Range>=2 attacker on a 
     REQUIRE(s.devSelectHex(505));
     const AttackResult pending = s.devIssueAttack(h.ctx, /*col=*/5, /*row=*/7);
     CHECK_FALSE(pending.ok);  // synthetic placeholder -- deferred to the modal, not a real rejection
+    cwg2::test::finishShell(s, h.ctx);
     CHECK(BattleScreenTestApi::stackChoiceModalOpen(s));
 }
 

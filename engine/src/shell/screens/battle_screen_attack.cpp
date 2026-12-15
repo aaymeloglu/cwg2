@@ -186,10 +186,9 @@ void BattleScreenInput::presentAttackCue(const AttackResult& result) {
         presentRefusalCue(result.refusal);
         return;
     }
-    // 0048aba0/c510/dee0 play action 3. SOUNDFX.TXT gates 00490430's paired impact (action 7)
-    // by unit type, with rows only for artillery and naval types (1006..1012).
-    playUnitVoice(result.attackerIdx, SoundFxAction::kAttack);
-    playUnitVoice(result.attackerIdx, SoundFxAction::kArtyShellImpact);
+    // 00490430 plays its two sounds with the map sprites (BattleScreen::startRangedShot).
+    if (result.dispatch != CombatDispatch::kRangedMutual)
+        playUnitVoice(result.attackerIdx, SoundFxAction::kAttack);
 }
 
 bool BattleScreenInput::attackWouldExecute(int attackerIdx, int targetHexId) const {
@@ -198,15 +197,8 @@ bool BattleScreenInput::attackWouldExecute(int attackerIdx, int targetHexId) con
                       tileInfo_, terrFx_, transFx_, eligibilityOptionsForRules()).result.ok;
 }
 
-std::optional<StackTargetChoice> BattleScreenInput::resolveOrDeferStackChoice(int unitIdx, int toHexId) {
-    // Wave 6 Task A: the modal may only be offered for an attack that will
-    // actually EXECUTE -- see attackWouldExecute's own citation. A doomed
-    // attack (e.g. a limbered artillery piece, unlimber-gate-rejected) skips
-    // straight to kNone below, same as "no modal applies at all" -- the
-    // caller's own issueAttackOrderWithChoice planner re-derives and surfaces
-    // the real rejection.
-    if (!attackWouldExecute(unitIdx, toHexId)) return StackTargetChoice::kNone;
-
+std::optional<StackTargetChoice> BattleScreenInput::resolveOrDeferStackChoice(
+    int unitIdx, int toHexId, std::optional<IndirectShot> shot) {
     const StackChoiceModal which = stackChoiceRequired(model_.state, unitIdx, toHexId, unitTypes_, weapons_);
     if (which == StackChoiceModal::kNone) return StackTargetChoice::kNone;
 
@@ -221,7 +213,7 @@ std::optional<StackTargetChoice> BattleScreenInput::resolveOrDeferStackChoice(in
     // Human: stash and defer -- BattleScreen notices pendingStackChoiceAttack()
     // and opens the matching modal; resolvePendingStackChoiceAttack replays
     // this same attack once the human answers.
-    pendingStackChoiceAttack_ = PendingStackChoiceAttack{unitIdx, toHexId, which, std::nullopt};
+    pendingStackChoiceAttack_ = PendingStackChoiceAttack{unitIdx, toHexId, which, shot};
     return std::nullopt;
 }
 
@@ -234,6 +226,12 @@ AttackResult BattleScreenInput::resolvePendingStackChoiceAttack(StackTargetChoic
     if (pending.indirectShot)
         return finalizeAttack(pending.unitIdx, pending.indirectShot->aimedHexId,
                               indirectOptions(*pending.indirectShot, choice));
+    if (attackUsesRangedLadder(model_.state.units[size_t(pending.unitIdx)], weapons_)) {
+        // The direct ranged ladder has already shown its notice. It never moves or charges.
+        AttackOptions opts;
+        opts.choice = choice;
+        return finalizeAttack(pending.unitIdx, pending.toHexId, opts);
+    }
     return issueAttackOrderWithChoice(pending.unitIdx, pending.toHexId, choice);
 }
 
@@ -250,11 +248,11 @@ AttackResult BattleScreenInput::issueAttackOrder(int toHexId) {
     // 00490430; an indirect one rolls and scatters there, the AI's included.
     if (weaponIsIndirect(sel, weapons_)) return issueIndirectFireOrder(unitIdx, toHexId);
 
-    // Wave 5 Task M: checked BEFORE any move-and-attack repositioning,
-    // matching the original's own architecture -- combat_DrlCanWeAttack/
-    // FUN_00490430 both run as part of the LEGALITY check, upstream of any
-    // move-up command. nullopt means a human must answer a modal first;
-    // stashed already, this click is done.
+    // 00490430 shows the ladder notice (490817) before firing and asking 0x69.
+    // 00491260 asks the Specialist first. Keep its feasibility probe so a doomed
+    // move or attack goes straight to the real refusal.
+    if (attackUsesRangedLadder(sel, weapons_) || !attackWouldExecute(unitIdx, toHexId))
+        return issueAttackOrderWithChoice(unitIdx, toHexId, StackTargetChoice::kNone);
     const std::optional<StackTargetChoice> choice = resolveOrDeferStackChoice(unitIdx, toHexId);
     if (!choice) return {};
     return issueAttackOrderWithChoice(unitIdx, toHexId, *choice);
@@ -326,17 +324,9 @@ AttackResult BattleScreenInput::finishIndirect(int unitIdx, const IndirectShot& 
 }
 
 AttackResult BattleScreenInput::finishIndirectStackChoice(int unitIdx, const IndirectShot& shot) {
-    const int attackerSide = model_.state.units[size_t(unitIdx)].side;
-    const StackChoiceModal which = stackChoiceRequired(model_.state, unitIdx, shot.finalHexId, unitTypes_, weapons_);
-    StackTargetChoice choice = StackTargetChoice::kNone;
-    if (which != StackChoiceModal::kNone) {
-        if (!model_.state.aiControlled[size_t(attackerSide)]) {
-            pendingStackChoiceAttack_ = PendingStackChoiceAttack{unitIdx, shot.finalHexId, which, shot};
-            return {};  // synthetic placeholder -- caller checks pendingStackChoiceAttack() first
-        }
-        choice = aiStackChoiceAnswer(which);
-    }
-    return finalizeAttack(unitIdx, shot.aimedHexId, indirectOptions(shot, choice));
+    const auto choice = resolveOrDeferStackChoice(unitIdx, shot.finalHexId, shot);
+    if (!choice) return {};
+    return finalizeAttack(unitIdx, shot.aimedHexId, indirectOptions(shot, *choice));
 }
 
 AttackResult BattleScreenInput::issueAttackOrderWithChoice(int unitIdx, int toHexId, StackTargetChoice choice) {
@@ -458,6 +448,11 @@ AttackResult BattleScreenInput::executeAttackPlan(const AttackPlan& plan, StackT
     if (!fresh.result.ok) return rejectAttackPlan(fresh.result);
     if (!equivalentAttackPlan(plan, *fresh.plan))
         return rejectAttackPlan({false, kAttackChangedReason});
+    if (attackUsesRangedLadder(model_.state.units[size_t(plan.attackerIdx)], weapons_)) {
+        const auto target = resolveOrDeferStackChoice(plan.attackerIdx, plan.targetHexId);
+        if (!target) return {};
+        choice = *target;
+    }
     AttackOptions opts;
     if (!plan.movement.path.empty()) {
         const auto& attacker = model_.state.units[size_t(plan.attackerIdx)];
