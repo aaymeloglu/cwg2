@@ -248,21 +248,26 @@ inline constexpr const char* kAttackersWithdrewText =
     "were barely bloodied at all.";
 
 // The order ladders' success-path notices (combat.md Stage 16 T1 Q2): 00483e50(0x66, 3, 0, title,
-// body) at 490817 (00490430) and 4915be (00491260). The title ids index string_24/25.txt, the
+// body) in 00490430 and 00491260. The title ids index string_24/25.txt, the
 // bodies string_2/4.txt (slots from 0041a570).
 inline constexpr int kNoticeTitleId = 382;          // string_24.txt
 inline constexpr int kSurpriseAttackTitleId = 385;  // string_25.txt
 inline constexpr int kAttackFromBehindId = 20;      // string_2.txt, slot 0x13
 inline constexpr int kCaughtBritchesDownId = 21;    // string_2.txt, slot 0x14
+inline constexpr int kNoAmmunitionId = 26;         // string_2.txt, slot 0x19
 inline constexpr int kCaughtLimberedUpId = 48;      // string_4.txt, slot 0x2f
+inline constexpr int kNoShellsId = 49;             // string_4.txt, slot 0x30
 inline constexpr const char* kNoticeTitleText = "NOTICE";
 inline constexpr const char* kSurpriseAttackTitleText = "SURPRISE ATTACK !!!";
 inline constexpr const char* kAttackFromBehindText =
     "The attack is coming from behind.\nDefender: brace yourself for heavy casualties.";
 inline constexpr const char* kCaughtBritchesDownText = "We have caught 'em with their britches down boys, have at 'em!";
 inline constexpr const char* kCaughtLimberedUpText = "We have caught them limbered up!\nButcher them, men!";
+inline constexpr const char* kNoAmmunitionText =
+    "The defenders have no ammunition,\nand are looking for a hole to hide in.";
+inline constexpr const char* kNoShellsText = "The cannons being attacked cannot return fire.\nThe unit has no shells.";
 const char* ladderNoticeTitle(int stringId);  // 382 / 385, else nullptr
-const char* ladderNoticeBody(int stringId);   // 20 / 21 / 48, else nullptr
+const char* ladderNoticeBody(int stringId);   // 20 / 21 / 26 / 48 / 49, else nullptr
 
 // 00497760's notices (Stage 44, pins-rout-body.md §5; RoutNotice's ids): 00483e50 with title 382 "NOTICE" or
 // 383 "WARNING" (string_24.txt) and body 255 (string_16.txt, the early delete), 167 (string_11.txt, the

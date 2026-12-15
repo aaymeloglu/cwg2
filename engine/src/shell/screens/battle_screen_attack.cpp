@@ -378,12 +378,17 @@ bool BattleScreenInput::orderStateUnchanged(int attackerIdx, int targetHexId, co
 AttackResult BattleScreenInput::proceedWithPlan(const AttackPlan& plan, StackTargetChoice choice, bool charge,
                                                 int chargeRolls) {
     if (!plan.flankWarning) {
-        // The notice belongs to code 0 only: a flank plan never carries one.
-        if (plan.ladderNotice && !model_.state.aiControlled[size_t(model_.state.currentSide)]) {
-            pendingOrderNotice_ = PendingOrderNotice{*plan.ladderNotice, plan, choice, charge, chargeRolls,
-                std::nullopt, plan.attackerIdx, plan.targetHexId, model_.state.units[size_t(plan.attackerIdx)],
-                targetSnapshots(model_.state, plan.targetHexId), model_.state.currentSide};
-            return {};  // synthetic placeholder -- caller checks pendingOrderNotice() first
+        // Code 0 only. A melee order can show both notices before the approach move.
+        const auto& state = model_.state;
+        if (!state.aiControlled[size_t(state.currentSide)]) {
+            const auto& attacker = state.units[size_t(plan.attackerIdx)];
+            const auto ammo = orderAmmunitionNotice(state, attacker, plan.targetHexId, weapons_);
+            if (plan.ladderNotice || ammo) {
+                pendingOrderNotice_ = PendingOrderNotice{plan.ladderNotice, plan, choice, charge, chargeRolls,
+                    std::nullopt, plan.attackerIdx, plan.targetHexId, attacker,
+                    targetSnapshots(state, plan.targetHexId), state.currentSide, ammo};
+                return {};  // dispatchAttackOutcome opens the notices
+            }
         }
         return executeAttackPlan(plan, choice, charge, chargeRolls);
     }

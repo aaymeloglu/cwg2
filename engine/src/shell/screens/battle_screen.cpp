@@ -1887,7 +1887,7 @@ void BattleScreen::onTurnModalDismissed(AppContext& ctx) {
     // handover re-center on every half after.
     closeModal();
     runQueuedActions(ctx);
-    if (modalQueuePurpose_ == ModalQueuePurpose::kOrderNotice) {
+    if (modalQueuePurpose_ == ModalQueuePurpose::kOrderNotice && modalQueue_.empty()) {
         modalQueuePurpose_ = ModalQueuePurpose::kAttackResult;
         dispatchAttackOutcome(ctx, input_.resolvePendingOrderNotice());  // the attack runs now
         return;
@@ -2179,9 +2179,9 @@ void BattleScreen::openOrderNotice() {
     modalQueue_.clear();
     pendingAttackTable_.reset();
     modalQueuePurpose_ = ModalQueuePurpose::kOrderNotice;
-    auto box = std::make_unique<NoticeBox>(ladderNoticeBody(pending->notice.bodyId));
-    box->setTitle(ladderNoticeTitle(pending->notice.titleId));  // 382 "NOTICE" / 385 "SURPRISE ATTACK !!!"
-    openTurnModal(std::move(box));
+    for (const auto& notice : {pending->notice, pending->ammunitionNotice})
+        if (notice) queueNotice(3, ladderNoticeBody(notice->bodyId), ladderNoticeTitle(notice->titleId));
+    openNextModal();
 }
 
 void BattleScreen::openFlankWarningModal() {

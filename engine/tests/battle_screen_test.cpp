@@ -1095,7 +1095,7 @@ BattleModel makeEligibilityModel(int weaponId, int formation, int mp, int enemyH
         reinterpret_cast<const uint8_t*>(kEligibilityWeaponText.data()), kEligibilityWeaponText.size(),
         "WEAPON.TXT");
     set.roster = resolveRoster({attacker, enemy}, {}, {confedOrg, unionOrg}, unitTypes, weapons);
-    BattleModel m = buildFixtureModel(std::move(set));
+    BattleModel m = buildFixtureModel(std::move(set), /*playerSide=*/0, /*supply=*/8);
     rules_test::passMeleeLadder(m.state.units[0]);
     return m;
 }
@@ -1139,7 +1139,6 @@ TEST_CASE("Wave 6 Task C [INV]: attackable shading and the click lane AGREE, ove
                 BattleScreen s(makeEligibilityModel(axis.weaponId, formation, mp, axis.enemyHex));
                 s.enter(h.ctx);
                 selectKeepingStat9(s, [&] { s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter)); });
-                BattleScreenTestApi::modelForTest(s).state.units[0].supply = 8;        // the ladder's supply rung
                 selectKeepingStat9(s, [&] { REQUIRE(s.devSelectHex(505)); });
                 REQUIRE(*s.model().selectedUnit == 0);
 
@@ -1223,13 +1222,12 @@ void standFirm(BattleUnit& u) { u.stat7 = u.stat8 = u.stat9 = u.stat10 = u.stat1
 TEST_CASE("Stage 6 pass 5 item 2: attack-clicking a DISTANT reachable enemy moves the unit "
           "adjacent and attacks in one click (move-and-attack)", "[battle_screen]") {
     Harness h;
-    BattleModel m = buildFixtureModel(makeMoveAndAttackSet(5));
+    BattleModel m = buildFixtureModel(makeMoveAndAttackSet(5), /*playerSide=*/0, /*supply=*/8);
     rules_test::passMeleeLadder(m.state.units[0]);
     standFirm(m.state.units[1]);
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
     selectKeepingStat9(s, [&] { s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter)); });  // dismiss the turn modal
-    BattleScreenTestApi::modelForTest(s).state.units[0].supply = 8;        // the ladder's supply rung
     selectKeepingStat9(s, [&] { REQUIRE(s.devSelectHex(505)); });                       // select A, recompute shading
     REQUIRE(*s.model().selectedUnit == 0);
     REQUIRE(s.model().state.units[0].hexId == 505);
@@ -1328,13 +1326,12 @@ TEST_CASE("Stage 6 pass 5 item 2: attack-clicking an ALREADY-adjacent enemy does
     ScenarioSet set = makeMoveAndAttackSet(/*moveP=*/5);
     set.roster.units[1].hexId = 506;  // adjacent to A at 505
     Harness h;
-    BattleModel m = buildFixtureModel(std::move(set));
+    BattleModel m = buildFixtureModel(std::move(set), /*playerSide=*/0, /*supply=*/8);
     rules_test::passMeleeLadder(m.state.units[0]);
     standFirm(m.state.units[1]);
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
     selectKeepingStat9(s, [&] { s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter)); });
-    BattleScreenTestApi::modelForTest(s).state.units[0].supply = 8;
     selectKeepingStat9(s, [&] { REQUIRE(s.devSelectHex(505)); });
 
     const ScreenXY sxy = hexToScreen(*s.camera(), 5, 6);  // 506 = col 5, row 6
@@ -1422,35 +1419,21 @@ TEST_CASE("Wave 8 Task R: a port-gate attack rejection (already fired) is a COMP
     CHECK(BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow) == noSirBefore);
 }
 
+// Both units have supply so the attack passes the ladder and needs no ammunition notice.
+BattleModel makeAdjacentAttackModel() {
+    ScenarioSet set = makeSet();
+    set.roster.units[1].hexId = 506;
+    set.roster.units[0].men = 100;
+    set.roster.units[1].men = 100;
+    BattleModel m = buildFixtureModel(std::move(set), /*playerSide=*/0, /*supply=*/8);
+    rules_test::passWorthiness(m.state.units[0]);
+    return m;
+}
+
 TEST_CASE("Stage 6 Task 10 Commit D: a legal attack on an adjacent enemy reduces its strength, "
          "marks fired, clears undo, and opens the result modal") {
     Harness h;
-    ScenarioSet set = makeSet();
-    // Move the Union defender adjacent to the Confederate attacker (505 =
-    // col5,row5) so the attack is actually in range -- (5,6) is one of
-    // hexNeighbors(5,5)'s own entries (col odd->even parity per movement.cpp's
-    // own table).
-    set.roster.units[1].hexId = 506;
-    // makeSet()'s own UnitRecords never set `.men` (only `.origMen`) --
-    // BattleUnit::men would default to 0, making the defender already
-    // "dead" before the attack even runs (resolveAttack's own per-defender
-    // loop skips men<=0 occupants). Stamped explicitly here rather than
-    // relying on the shared fixture's own incomplete construction.
-    set.roster.units[0].men = 100;
-    set.roster.units[1].men = 100;
-    // makeSet()'s own units carry no `raw` field-14 supply value (its own
-    // buildBattleState mapping defaults BattleUnit::supply to 0 when
-    // `raw` is empty) -- the ladder's supply rung would reject the
-    // attack below with a fully-defaulted attacker, so this fixture stamps
-    // a nonzero supply the same way rules_test::makeRawStats does.
-    std::vector<std::string> raw(35, "0");
-    raw[14] = "8";
-    set.roster.units[0].raw = raw;
-    set.placement = buildPlacement(set.roster.units);
-    BattleModel m(std::move(set));
-    m.playerSide = 0;
-    rules_test::passWorthiness(m.state.units[0]);
-    BattleScreen s(std::move(m));
+    BattleScreen s(makeAdjacentAttackModel());
     s.enter(h.ctx);
     selectKeepingStat9(s, [&] { s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter)); });
     REQUIRE(*s.model().selectedUnit == 0);
@@ -1464,26 +1447,6 @@ TEST_CASE("Stage 6 Task 10 Commit D: a legal attack on an adjacent enemy reduces
     CHECK(s.model().state.units[0].fired);
     CHECK(s.undoEmpty());  // attacks clear undo (was already empty; stays empty, not re-populated)
     CHECK(s.turnModalOpen());  // presentAttackResult's own result modal (or retreat-notice first)
-}
-
-// Shared setup for the Stage 7 Task 9 clip-playback tests below: the SAME
-// adjacent-attack fixture the Commit D test above uses (Confederate unit 0 at
-// 505 attacks Union unit 1, moved adjacent to 506), factored out since three
-// tests need the identical click-driven attack, differing only in ctx.playClip/
-// ctx.prefs wiring.
-BattleModel makeAdjacentAttackModel() {
-    ScenarioSet set = makeSet();
-    set.roster.units[1].hexId = 506;
-    set.roster.units[0].men = 100;
-    set.roster.units[1].men = 100;
-    std::vector<std::string> raw(35, "0");
-    raw[14] = "8";
-    set.roster.units[0].raw = raw;
-    set.placement = buildPlacement(set.roster.units);
-    BattleModel m(std::move(set));
-    m.playerSide = 0;
-    rules_test::passWorthiness(m.state.units[0]);
-    return m;
 }
 
 TEST_CASE("Stage 7 Task 9: a real attack click plays the bridge-matched combat clip through "

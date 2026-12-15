@@ -75,6 +75,32 @@ TEST_CASE("A human melee order on a surprise target shows SURPRISE ATTACK body 2
     CHECK(s.turnModalOpen());  // the attack's result modals follow
 }
 
+TEST_CASE("An empty defender's notice follows any surprise and holds the attack until final OK",
+          "[notice-screen]") {
+    Harness h;
+    bool inLine = false;
+    SECTION("ammunition alone") { inLine = true; }
+    SECTION("surprise followed by ammunition") {}
+    auto model = makeMeleeModel(inLine);
+    model.state.units[1].supply = 0;
+    BattleScreen s(std::move(model));
+    enterSelectingA(s, h);
+    const auto before = s.buildSaveGame();
+    s.devIssueAttack(h.ctx, 5, 6);
+    if (!inLine) {
+        REQUIRE(BattleScreenTestApi::orderNoticeOpen(s));
+        CHECK(BattleScreenTestApi::orderNoticeText(s) == kCaughtBritchesDownText);
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    }
+    REQUIRE(BattleScreenTestApi::orderNoticeOpen(s));
+    CHECK(BattleScreenTestApi::orderNoticeTitle(s) == kNoticeTitleText);
+    CHECK(BattleScreenTestApi::orderNoticeText(s) == kNoAmmunitionText);
+    CHECK(s.buildSaveGame() == before);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    CHECK_FALSE(BattleScreenTestApi::orderNoticeOpen(s));
+    CHECK(s.model().state.units[0].fired);
+}
+
 TEST_CASE("No order notice on an ordinary target or for an AI attacker (00483e50 audience 3)",
           "[stage16][notice-screen]") {
     SECTION("ordinary target: the attack resolves at once") {
@@ -88,7 +114,9 @@ TEST_CASE("No order notice on an ordinary target or for an AI attacker (00483e50
     }
     SECTION("AI attacker on a surprise target: no box, resolved, reason 2") {
         Harness h;
-        BattleScreen s(makeMeleeModel(/*targetInLine=*/false, /*aiAttacker=*/true));
+        auto model = makeMeleeModel(/*targetInLine=*/false, /*aiAttacker=*/true);
+        model.state.units[1].supply = 0;
+        BattleScreen s(std::move(model));
         s.enter(h.ctx);
         drainTurnModals(s, h);
         selectKeepingStat9(s, [&] { REQUIRE(s.devSelectHex(505)); });

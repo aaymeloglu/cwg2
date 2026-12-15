@@ -273,4 +273,16 @@ std::optional<LadderNotice> orderLadderNotice(const BattleState& state, int from
     return std::nullopt;
 }
 
+std::optional<LadderNotice> orderAmmunitionNotice(const BattleState& state, const BattleUnit& attacker,
+                                                 int targetHexId, const SpreadTable& weapons) {
+    if (attackUsesRangedLadder(attacker, weapons)) return std::nullopt;
+    for (const int occ : state.unitsAt(targetHexId)) {
+        const BattleUnit& defender = state.units[size_t(occ)];
+        if (defender.supply <= 0)
+            return LadderNotice{kNoticeTitleId, weaponIntCol(defender, weapons, "Range", 0) > 1
+                                                   ? kNoShellsId : kNoAmmunitionId};
+    }
+    return std::nullopt;
+}
+
 }  // namespace cwg2

@@ -151,4 +151,9 @@ std::optional<LadderNotice> orderLadderNotice(const BattleState& state, int from
                                               LadderKind ladder, const SpreadTable& unitTypes,
                                               const SpreadTable& weapons, const ScenarioMap& map);
 
+// 00491260, 491670..491753. On a successful melee order, scan the whole stack again
+// after the rear or surprise check and report the first defender with no supply.
+std::optional<LadderNotice> orderAmmunitionNotice(const BattleState& state, const BattleUnit& attacker,
+                                                 int targetHexId, const SpreadTable& weapons);
+
 }  // namespace cwg2

@@ -3131,8 +3131,11 @@ was not checked), stop at the first non-zero result, and show `00483e50(0x66, 3,
 | melee `00491260` | `4915be` | NOTICE / **20** | SURPRISE / **48** "We have caught them limbered up!…" when that occupant's weapon Range > 1 (`491644`), else **21** |
 
 Slots → ids: 0x13 ← 20, 0x14 ← 21, 0x2f ← 48, 0x17f ← 382, 0x182 ← 385 (`0041a570`, `41a654`,
-`41a660`, `41a7a4`, `41bd61`, `41bd97`). The melee ladder then shows the no-ammunition notice
-(strings 26/49, combat.md Q1). The port shows none of these.
+`41a660`, `41a7a4`, `41bd61`, `41bd97`). The melee ladder then starts a separate scan from occupant zero
+on code 0 (`491670..4916ce`). The first supply ≤ 0 selects the body by that occupant's
+weapon Range (`49170c`). Range > 1 gets string 49 (`491716..491729`), otherwise string 26
+(`49173b..491753`). Both use title 382 and audience 3. The port queues these notices in order
+for the human attacker before the approach or attack. An AI attacker sees neither (#68).
 
 **Correction to §1b (line ~606).** Code 5 is not silent: it maps to the
 default arm (`490404` → `490341`), so the human hears No_sir after

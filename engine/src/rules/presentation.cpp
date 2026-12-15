@@ -215,7 +215,9 @@ const char* ladderNoticeBody(int stringId) {
     switch (stringId) {
         case kAttackFromBehindId: return kAttackFromBehindText;
         case kCaughtBritchesDownId: return kCaughtBritchesDownText;
+        case kNoAmmunitionId: return kNoAmmunitionText;
         case kCaughtLimberedUpId: return kCaughtLimberedUpText;
+        case kNoShellsId: return kNoShellsText;
         default: return nullptr;
     }
 }
