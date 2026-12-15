@@ -65,7 +65,7 @@ public:
     // original, not Win95's plain gray -- see wood_style.h's own citation).
     // Per-instance, not global: every other NoticeBox call site (the shell's
     // generic error/boundary dialogs) leaves this unset and keeps drawing
-    // through ctx.style as before. `bodyInk` is separate from `style`'s own
+    // through ctx.dialogStyle(). `bodyInk` is separate from `style`'s own
     // textColor() because the real dialog uses two DIFFERENT inks for its
     // two text roles (message body vs. button label) and WidgetStyle only
     // exposes one textColor(), which the button widget itself reads -- see

@@ -32,6 +32,7 @@ void checkCapturedDefaults(const Prefs& p) {
     CHECK(p.autoResolutionSwitching);
     CHECK(p.scrollSpeed == 0);
     CHECK(p.moveSpeed == 0);
+    CHECK_FALSE(p.parchmentDialogs);
     CHECK_FALSE(p.hideWPInstructions);  // Stage 42: the Armory's tips show until answered No
 }
 
@@ -68,6 +69,7 @@ TEST_CASE("save then load round-trips every field") {
     w.scrollSpeed = 75;
     w.moveSpeed = 150;
     w.hideWPInstructions = true;
+    w.parchmentDialogs = true;
     REQUIRE(w.save(path));
 
     const Prefs r = Prefs::load(path);
@@ -86,6 +88,7 @@ TEST_CASE("save then load round-trips every field") {
     CHECK(r.scrollSpeed == 75);
     CHECK(r.moveSpeed == 150);
     CHECK(r.hideWPInstructions);
+    CHECK(r.parchmentDialogs);
 }
 
 TEST_CASE("save creates missing parent directories") {

@@ -5,8 +5,8 @@
 
 namespace cwg2 {
 
-// The player's persisted shell options — exactly the knobs the Options dialog
-// (template 0xbe, re/notes/shellflow.md row 7) exposes, nothing more. The
+// Persisted shell options, including the Options dialog settings
+// (template 0xbe, re/notes/shellflow.md row 7). The
 // original stores these in per-option globals (ui.md "Options" section:
 // DAT_005f3df8 difficulty, DAT_005f3de0 time limit, DAT_005f3e02 music, the
 // speed pair DAT_005f3df2/df3, ...); our shell persists them to an INI so a
@@ -55,6 +55,9 @@ struct Prefs {
     // Stage 42: civilwar.ini [main] hideWPInstructions (pins-armory-screen.md §5.1). The Armory's tips
     // modal (string 721) shows while this is false; answering No sets it (00486b50's write).
     bool hideWPInstructions = false;
+
+    // Port-only preference in prefs.ini. The default keeps the Win95 dialog chrome.
+    bool parchmentDialogs = false;
 
     // ~/Library/Application Support/CWG2/prefs.ini (macOS-idiomatic). Falls back
     // to "prefs.ini" in the cwd if $HOME is unset.

@@ -53,6 +53,10 @@ to save, then **Load Saved Game** on the main menu to resume.
 In Finder, press **⇧⌘G** and paste `~/Library/Application Support/CWG2/`.
 The `SAVEGAME` folder contains your saves and `prefs.ini` stores your settings.
 
+To give Options and message dialogs a parchment background and gold controls,
+quit the game and set `parchmentDialogs=1` in `prefs.ini`. Add the line if it’s
+missing. Set it to `0` to restore the classic Windows 95 look.
+
 ## Troubleshooting
 
 - **Movies don’t play.** From the game folder, run `brew install git-lfs`,

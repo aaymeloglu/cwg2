@@ -73,7 +73,7 @@ void ConfirmModal::layout(AppContext& ctx) {
 }
 
 const WidgetStyle& ConfirmModal::activeStyle(AppContext& ctx) const {
-    return styleOverride_ ? *styleOverride_ : static_cast<const WidgetStyle&>(ctx.style);
+    return styleOverride_ ? *styleOverride_ : ctx.dialogStyle();
 }
 
 void ConfirmModal::render(AppContext& ctx, IndexedFramebuffer& fb) {
