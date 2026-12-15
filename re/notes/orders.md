@@ -3926,3 +3926,26 @@ same selection as the screen. The screen waits for handover and arrival
 notices and then reselects a saved unit on restore (40c5c6). CLI battles
 already use BattleScreen. The queue retains the Corps-level scope in
 stage45-pins-unit-cycling.md Q3/Q6.
+
+## Voluntary withdrawal (#163, #229)
+
+- The two call sites of `0045bd70` are map clicks on friendly and empty or unseen hexes
+  (`416a65`, `416b0e`, rel32 scan). Both push zero for argument five and ESI for
+  feedback. AI orders and attack approaches submit their moves directly.
+- After the routed and no-path exits, `45c183..45c1cf` tests `004651c0` with the
+  selected unit's live stats, as for melee. Failure rejects the requested move.
+  With feedback enabled it first asks `00483e50(0x74, 3, 4, ..., string 189)`.
+  Only answer 6 calls `004975e0`. A deployed indirect gun's silent validation
+  can still fall through to the empty-hex shot (`416958`, `416b7a`).
+- `497626..49764b` floods with Move, budget 1000, ZOC on, then checks the HQ
+  partner and reach around it. The ordinary flood can reach an enemy as a terminal
+  hex (`0045e900`, `00415420`, `45e742`). `497654..497683` sets a zero mode to 1
+  for a reachable partner or 2 otherwise. The new mode survives a failed path.
+- `49769f..4976d4` calls `00498710` for mode 1 or `00498810` otherwise, then
+  `0045d650`. Unlike a rout, it neither switches a failed HQ leg to supply
+  nor writes the supply target. The supply search shares deviation #225.
+- `4976e2..497747` uses `00498000(..., 0)` with current MP and submits a normal
+  move to the stop. The decision path uses raw costs. Only execution collapses
+  the last MP (`45c665`). For example, on five one-point steps toward supply,
+  5 MP pays four steps and the unit remains active. The port validates the
+  walked prefix under its ordinary stacking and first-contact rules.

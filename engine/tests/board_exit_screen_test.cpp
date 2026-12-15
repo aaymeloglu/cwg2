@@ -220,3 +220,76 @@ TEST_CASE("#76 a map click finishes its walk before asking about the exit", "[st
     s.render(h.ctx, closed);
     CHECK(countIndex(closed, 63) == 0);
 }
+
+TEST_CASE("A battered unit can decline withdrawal or move to an exit instead of the clicked hex", "[withdrawal]") {
+    Harness h;
+    BattleScreen s(makeExitModel(true));
+    enterAndSelect(s, h, 505);
+    BattleState& st = BattleScreenTestApi::modelForTest(s).state;
+    st.units[0].stat7 = 24;
+    installMenuFont(h.ctx);
+    const BattleState before = st;
+    REQUIRE(s.camera());
+    IndexedFramebuffer frame;
+    s.render(h.ctx, frame);
+    REQUIRE(countIndex(frame, 63) == 0);
+    s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 4));
+    const ConfirmModal* prompt = BattleScreenTestApi::withdrawalModal(s);
+    REQUIRE(prompt);
+    s.render(h.ctx, frame);
+    CHECK(countIndex(frame, 63) > 100);  // the wood-framed question
+    CHECK(prompt->message() == "If these boys can move at all, it will be to the rear.\n"
+                               "Should they try to retreat wherever they can?");
+    CHECK(st == before);
+    CHECK(s.undoEmpty());
+    CHECK_FALSE(s.moveAnimating());
+    SECTION("No") {
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));
+        CHECK(st == before);
+        CHECK_FALSE(BattleScreenTestApi::boardExitModalOpen(s));
+    }
+    SECTION("Yes gives an ordinary move towards the supply hex and its board-exit offer") {
+        const int voices = movementVoices(s);
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        CHECK(st.units[0].hexId == 506);
+        CHECK(st.units[0].mp == before.units[0].mp - 1);
+        CHECK(st.units[0].outcomeCode == kOutcomeActive);
+        CHECK(st.units[0].fleeMode == 2);
+        CHECK(st.units[0].fleeTargetHexId == before.units[0].fleeTargetHexId);
+        CHECK(movementVoices(s) == voices + 1);
+        CHECK_FALSE(BattleScreenTestApi::boardExitModalOpen(s));
+        s.update(h.ctx, 10.0);
+        CHECK(BattleScreenTestApi::boardExitModalOpen(s));
+    }
+    CHECK_FALSE(BattleScreenTestApi::withdrawalModal(s));
+}
+
+TEST_CASE("Move orders use the same difficulty gate as melee only after finding a path", "[withdrawal]") {
+    Harness h;
+    Prefs prefs;
+    h.ctx.prefs = &prefs;
+    BattleScreen s(makeExitModel(true));
+    enterAndSelect(s, h, 505);
+    BattleState& st = BattleScreenTestApi::modelForTest(s).state;
+    st.units[0].stat7 = st.units[0].stat8 = st.units[0].stat9 = 40;
+    SECTION("Beginner accepts all three above 24") {
+        REQUIRE(s.devIssueMove(5, 4).ok);
+    }
+    SECTION("Intermediate also tests the sum against the leader") {
+        prefs.difficulty = Difficulty::Intermediate;
+        CHECK_FALSE(s.devIssueMove(5, 4).ok);
+        REQUIRE(BattleScreenTestApi::withdrawalModal(s));
+        CHECK(st.units[0].hexId == 505);
+        return;
+    }
+    SECTION("a failed path has no withdrawal question") {
+        st.units[0].stat9 = 1;
+        CHECK_FALSE(s.devIssueMove(5, 19).ok);
+    }
+    SECTION("an AI order bypasses map click validation") {
+        st.units[0].stat9 = 1;
+        st.aiControlled[0] = true;
+        REQUIRE(s.devIssueMove(5, 4).ok);
+    }
+    CHECK_FALSE(BattleScreenTestApi::withdrawalModal(s));
+}

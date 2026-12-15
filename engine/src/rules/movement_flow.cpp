@@ -1,5 +1,6 @@
 #include "rules/movement.h"
 #include "rules/spotting.h"
+#include "rules/orders.h"  // unitCanChangeFormation
 
 #include <algorithm>
 #include <map>
@@ -10,6 +11,26 @@
 #include "rules/combat_basics.h"  // unitClassOf
 
 namespace cwg2 {
+
+namespace {
+
+// 00414e30 with ZOC enabled. The decision flood uses the moving unit's MP for
+// ZOC even when the search budget is larger than its remaining MP.
+int moveCostWithZoc(const BattleState& state, const BattleUnit& unit, const SpreadTable& types,
+                    const ScenarioMap& map, const TileInfoTable& tileInfo, const TerrFxTable& terrain,
+                    const TransFxTable& trans, const MoveStepContext& step) {
+    const int cost = moveCost(unit, types, map, tileInfo, terrain, trans, step.fromHexId, step.toHexId);
+    if (cost <= 0 || cost >= kBlockedMoveCost) return kBlockedMoveCost;
+    if (isZocHex(state, unit.side, step.fromHexId, types, map) &&
+        isZocHex(state, unit.side, step.toHexId, types, map)) {
+        const auto fullMp = configuredUnitFullMp(unit, types);
+        if (!fullMp || step.remainingMp < *fullMp ||
+            hexDistance(step.toHexId, step.originalOriginHexId) > 1) return kBlockedMoveCost;
+    }
+    return cost;
+}
+
+}  // namespace
 
 MoveStepPreview evaluateMoveStep(const BattleState& state, int unitIdx,
     const SpreadTable& unitTypes, const ScenarioMap& map, const TileInfoTable& tileInfo,
@@ -50,19 +71,8 @@ MoveStepPreview evaluateMoveStep(const BattleState& state, int unitIdx,
             unitStackOf(state.units[size_t(occupantIdx)], unitTypes)))
         admission = MoveAdmission::transitOnly;
 
-    const int cost = moveCost(unit, unitTypes, map, tileInfo, terrFx, transFx,
-                              step.fromHexId, step.toHexId);
-    if (cost <= 0 || cost >= kBlockedMoveCost) return {};
-    // 00414e30: compare destination with roster origin, NOT this edge's
-    // source. Fixed command origin and actual MP intentionally remove the
-    // original flood/executor inconsistencies documented in orders.md T1.
-    if (isZocHex(state, unit.side, step.fromHexId, unitTypes, map) &&
-        isZocHex(state, unit.side, step.toHexId, unitTypes, map)) {
-        const auto fullMp = configuredUnitFullMp(unit, unitTypes);
-        if (!fullMp || step.remainingMp < *fullMp ||
-            hexDistance(step.toHexId, step.originalOriginHexId) > 1) return {};
-    }
-    if (cost > step.remainingMp) return {};
+    const int cost = moveCostWithZoc(state, unit, unitTypes, map, tileInfo, terrFx, transFx, step);
+    if (cost >= kBlockedMoveCost || cost > step.remainingMp) return {};
     return {admission, cost, mpAfterDebit(step.remainingMp, cost)};
 }
 
@@ -458,35 +468,48 @@ bool closeUnitOrder(BattleState& state, int unitIdx, const RuleTables& tables) {
 
 namespace {
 
-// 0045e900(S, D, unit, mode, flee 1) (decomp; orders.md Stage 7 re-read): both hexes on the original map
-// (45e90e, 45e928); a naval mover refused by a friendly occupant (the strict-stacking flag [0x4f40f8] is
-// 0 outside 00491260's probe); occupancy 2 refused; with flee set an enemy hex refused; then 00414e30's
-// Flee entry with `mode` as its fourth argument, 99999 unless > 0. `zocMp` is the MP 0045e520 puts in
-// +0xa0 for the call.
-int fleeEdgeCost(const BattleState& state, int unitIdx, int fromHexId, int toHexId, int zocMp,
-                 const RuleTables& tables, FleeMode mode) {
+// 00415420, the cost to reach (never expand) an enemy in a Move flood.
+// Even a terminal hex counts towards the HQ reachability probe (00498650).
+int enemyEntryCost(BattleUnit unit, int from, int to, const RuleTables& t) {
+    const auto& [types, weapons, map, tiles, terrain, trans] = t;
+    const TerrainModContext ctx{weaponIntCol(unit, weapons, "Range", 0)};
+    const auto attack = [&] {
+        return terrainEffectSum(unit, types, map, tiles, terrain, trans, to, &TerrFxRow::attack, ctx).total;
+    };
+    int cost = attack();
+    if (cost < 1 && unitCanChangeFormation(unit, types)) {
+        const int form = terrainEffectSum(unit, types, map, tiles, terrain, trans, from, &TerrFxRow::form).total;
+        unit.formation = 1;
+        cost = attack();
+        if (cost > 0) cost += form;
+    }
+    return cost > 0 ? cost : kBlockedMoveCost;
+}
+
+// 0045e900. A voluntary withdrawal uses Move (flee=0), the rout and retreat use Flee.
+int decisionEdgeCost(const BattleState& state, int unitIdx, int fromHexId, int toHexId, int zocMp,
+                     const RuleTables& tables, std::optional<FleeMode> flee) {
     for (const int hex : {toHexId, fromHexId}) {
         const auto [col, row] = hexColRow(hex);
         if (!originalHexOnMap(tables.map, col, row)) return kBlockedMoveCost;
     }
     const BattleUnit& unit = state.units[size_t(unitIdx)];
     const std::vector<int>& occupants = state.unitsAt(toHexId);
-    // The original tests naval, then occupancy, then enemy, each of the first two only for a non-enemy
-    // occupant; every arm refuses, so testing enemy first is the same.
-    // Flee paths have no player preview. Never land on an opposing unit, seen or unseen.
-    if (!occupants.empty() && state.units[size_t(occupants.front())].side != unit.side) return kBlockedMoveCost;
+    if (!occupants.empty() && state.units[size_t(occupants.front())].side != unit.side) {
+        if (flee) return kBlockedMoveCost;
+        if (enemyOccupied(state, unit.side, toHexId)) return enemyEntryCost(unit, fromHexId, toHexId, tables);
+    }
     if (isNavalClass(unitClassOf(unit, tables.unitTypes)) && !occupants.empty()) return kBlockedMoveCost;
     if (occupants.size() > 1) return kBlockedMoveCost;
-    const int cost = fleeStepCost(state, unitIdx, fromHexId, toHexId, zocMp, tables, mode).flee;
+    if (!flee)
+        return moveCostWithZoc(state, unit, tables.unitTypes, tables.map, tables.tileInfo, tables.terrFx,
+                               tables.transFx, {fromHexId, toHexId, unit.hexId, zocMp});
+    const int cost = fleeStepCost(state, unitIdx, fromHexId, toHexId, zocMp, tables, *flee).flee;
     return cost > 0 ? cost : kBlockedMoveCost;
 }
 
-}  // namespace
-
-// 0045e520(unit, 0, budget, mode, flee 1) (decomp; bytes 45e612..45e8ce). Not floodFillMoveRange's core:
-// that one refuses a routed unit, costs Move, labels each hex with its post-debit MP (stopping at a
-// collapsed 1) and applies the port's stack-pair transit rule, none of which the flee flood has. The
-// two share the open list (FloodOpenList).
+// 0045e520 (45e612..45e8ce). Both withdrawal and flight decisions keep raw
+// costs beyond the unit's MP, without collapsing a remainder of 1.
 //   - Budget -1 is UNITTYPE MP when flee is set (45e612..45e659).
 //   - A popped hex takes its cost and predecessor (45e70d, 45e713). An enemy-occupied one is not
 //     expanded (45e742).
@@ -495,8 +518,8 @@ int fleeEdgeCost(const BattleState& state, int unitIdx, int fromHexId, int toHex
 //   - A step is kept when cost so far + step <= budget (45e7ec). A queued hex is replaced (removed and
 //     queued again) only by a strictly lower cost (45e81e); an unqueued one is queued only if never
 //     popped (45e883).
-FleeReach floodFleeRange(const BattleState& state, int unitIdx, int budget, const RuleTables& tables,
-                         std::optional<FleeAttackHexes> attack, FleeMode mode) {
+FleeReach floodDecisionRange(const BattleState& state, int unitIdx, int budget, const RuleTables& tables,
+                             std::optional<FleeAttackHexes> attack, std::optional<FleeMode> mode) {
     constexpr size_t kHexIds = 100 * 100;
     FleeReach reach;
     reach.cost.assign(kHexIds, kBlockedMoveCost);
@@ -518,7 +541,7 @@ FleeReach floodFleeRange(const BattleState& state, int unitIdx, int budget, cons
         for (const auto& [ncol, nrow] : hexNeighbors(col, row)) {
             if (!inMapBounds(tables.map, ncol, nrow)) continue;  // 00474650 -1; 0045e900 refuses it
             const int next = hexIdOf(ncol, nrow);
-            int step = fleeEdgeCost(state, unitIdx, hexId, next, unit.mp - cost, tables, mode);
+            int step = decisionEdgeCost(state, unitIdx, hexId, next, unit.mp - cost, tables, mode);
             if (attack && (next == attack->attackerHex || next == attack->defenderHex)) step = kBlockedMoveCost;
             const int total = cost + step;
             if (total > budget) continue;
@@ -530,6 +553,17 @@ FleeReach floodFleeRange(const BattleState& state, int unitIdx, int budget, cons
         }
     }
     return reach;
+}
+
+}  // namespace
+
+FleeReach floodFleeRange(const BattleState& state, int unitIdx, int budget, const RuleTables& tables,
+                         std::optional<FleeAttackHexes> attack, FleeMode mode) {
+    return floodDecisionRange(state, unitIdx, budget, tables, attack, mode);
+}
+
+FleeReach floodWithdrawalRange(const BattleState& state, int unitIdx, const RuleTables& tables) {
+    return floodDecisionRange(state, unitIdx, 1000, tables, std::nullopt, std::nullopt);  // 497632
 }
 
 // 0045d650: from `toHexId` back along the predecessors to `fromHexId`. A target of 99999 or one the

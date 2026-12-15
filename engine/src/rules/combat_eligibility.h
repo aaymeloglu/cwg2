@@ -50,6 +50,9 @@ bool attackWorthy(const BattleState& state, int attackerIdx, int targetHexId, in
 bool attackNumberClears(const BattleState& state, int unitIdx, double margin, const SpreadTable& unitTypes,
                         const SpreadTable& weapons);
 
+// 004651c0 with the live unit and leader values, for melee and human move orders.
+bool orderDifficultyGatePasses(const BattleState& state, const BattleUnit& unit, int difficulty);
+
 // 004651c0 "too beat up" (raw 4651c0..465367, combat.md Q3, B): true = pass. `u7`/`u8`
 // are the leader block 0044aed0's +0x6c/+0x70, which 0044aed0 clamps to [1, 99] (port:
 // leaderInfluenceValue includes the echelon blends). A unit without a leader reads 1, so

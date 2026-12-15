@@ -166,6 +166,9 @@ struct BattleScreenTestApi {
     }
     // The unit queue (unit_cycle.h), for reading its entries and setting a done flag directly.
     static UnitCycle& unitCycleForTest(BattleScreen& s) { return s.unitCycle_; }
+    static const ConfirmModal* withdrawalModal(const BattleScreen& s) {
+        return confirmSlot(s, BattleScreen::ModalKind::kWithdrawal);
+    }
     // #76: the board-exit offer (modal 0x76, string 406).
     static bool boardExitModalOpen(const BattleScreen& s) { return isOpen(s, BattleScreen::ModalKind::kBoardExit); }
     static const ConfirmModal* boardExitModal(const BattleScreen& s) {

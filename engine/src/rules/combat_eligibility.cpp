@@ -95,10 +95,7 @@ OrderResult meleeLadder(const BattleState& state, int attackerIdx, int fromHexId
                                terrFx, transFx))
         return attackRefusal(AttackRefusal::kNoPath);
     // 4: 004651c0 (491409..491420, Q3), code 2. u7/u8 are 0044aed0's clamped slots.
-    if (!meleeDifficultyGatePasses(opts.difficulty, attacker.stat7, attacker.stat8, attacker.stat9, attacker.stat10,
-                                   attacker.stat11,
-                                   leaderInfluenceValue(state, attacker, LeaderInfluenceSlot::kSeverityBias),
-                                   leaderInfluenceValue(state, attacker, LeaderInfluenceSlot::kBreakpoint)))
+    if (!orderDifficultyGatePasses(state, attacker, opts.difficulty))
         return attackRefusal(AttackRefusal::kNotWorthy);
     // 5: 00464e50(unit, target, DAT_004f9ed4 = attack-from hex) (491429..491447), code 2.
     if (!attackWorthy(state, attackerIdx, targetHexId, fromHexId, unitTypes, weapons, map, tileInfo, terrFx, transFx))
@@ -191,6 +188,12 @@ bool attackNumberClears(const BattleState& state, int unitIdx, double margin, co
     const double base =
         worthinessThreshold(weaponIntCol(unit, weapons, "Range", 0), unitClassOf(unit, unitTypes), unit.formation);
     return attackNumberInPlace(state, unitIdx) > margin + base;  // fld p; fadd base, as computed at run time
+}
+
+bool orderDifficultyGatePasses(const BattleState& state, const BattleUnit& unit, int difficulty) {
+    return meleeDifficultyGatePasses(difficulty, unit.stat7, unit.stat8, unit.stat9, unit.stat10, unit.stat11,
+                                     leaderInfluenceValue(state, unit, LeaderInfluenceSlot::kSeverityBias),
+                                     leaderInfluenceValue(state, unit, LeaderInfluenceSlot::kBreakpoint));
 }
 
 bool meleeDifficultyGatePasses(int difficulty, int stat7, int stat8, int stat9, int stat10, int stat11, double u7,

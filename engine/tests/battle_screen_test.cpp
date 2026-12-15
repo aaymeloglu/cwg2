@@ -658,6 +658,8 @@ TEST_CASE("Stage 6 pass 4: left-click onto an in-range friendly unit MOVES onto 
     confedA.hexId = 505;  // col 5, row 5
     confedA.arrivalTurn = 0;
     confedA.movePoints = 5;  // enough to reach B at 507 (cost 2)
+    confedA.u7 = 82;  // in condition to move (004651c0)
+    confedA.u8 = 85;
     confedA.unitTypeId = 9001;
     confedA.orgNodeId = confedOrg.id;
     confedA.men = 100;

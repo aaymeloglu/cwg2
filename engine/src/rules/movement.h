@@ -662,6 +662,8 @@ struct FleeAttackHexes {
 };
 FleeReach floodFleeRange(const BattleState& state, int unitIdx, int budget, const RuleTables& tables,
                          std::optional<FleeAttackHexes> attack, FleeMode mode);
+// 004975e0's decision flood, 0045d5d0(unit, 0, 1000, 0, 0): same table with Move costs.
+FleeReach floodWithdrawalRange(const BattleState& state, int unitIdx, const RuleTables& tables);
 // 00414e30(U, D=to, S=from, mode)'s Flee (+0x1c) and Attack (+0x18) entries for one step, as 00498000
 // reads them; `mp` is the live MP the ZOC test reads (00498000 debits it as it walks). The ZOC
 // distance is measured from the unit's own hex (+0x8c). kRetreat: 00415680 on Flee and no ZOC test.
