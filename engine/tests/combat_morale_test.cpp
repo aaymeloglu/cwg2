@@ -3243,8 +3243,8 @@ TEST_CASE("resolveAttack: 0048dee0 scales its shot by the seeded slot, x0.25 for
     CHECK(casualties(0, 1000) != casualties(0, 167));
 }
 
-TEST_CASE("resolveAttack: a seeded 0048dee0 attacker skips the defenders' 00463df0 pass and its store; they go "
-          "to 00463f20 alone (#86: 48e387)",
+TEST_CASE("resolveAttack: a seeded 0048dee0 attacker skips the defenders' 00463df0 pass and its store "
+          "(#86: 48e387)",
           "[stage29][seed]") {
     // The [rout-store] pair: unseeded, routCheck routs the defender (stat7 <- 1, 004671a0(D, 0, 6)).
     const auto run = [](int seed) {

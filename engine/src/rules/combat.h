@@ -529,20 +529,9 @@ MoraleDelta comboMoraleAndVp(int attackerMen, CombatOutcomeKind attackerOutcome,
 // existing WEAPON.TXT-by-header-name reader, already used by every other
 // weapon-table read in this file) rather than a hardcoded offset.
 //
-// `historyTerm` (Stage 9 Task 9, replaces the prior hardcoded-0/TODO):
-// `BattleUnit::historyStat` (roster `unk_0xd4+4`) is written by
-// `resolveAttack`'s own CR 0x18 site (that function's own citation has the
-// full RE trail: the ONLY live dispatch, discriminant, clamp, and CR 0x19's
-// confirmed-dead status); by `orders::commitManualRally`'s own 'Y'/'B' pair
-// (`+= rollsUsed*4`, `input_ApplyRallyCommand`/`input_ApplyRallyFailCommand`'s
-// shared effect, orders.md's own citation, Stage 10 Task 11); and, as of
-// Stage 11 Task 4, by `resolveAttack`'s own the accepted Charge (`AttackOptions::eligibility.charge == ChargeIntent::kAccepted`) path
-// (`+= opts.chargeRolls` on `units[0]`, `0044d2b0:29-30`'s own attack-command
-// subtype-3/HTHCF writer -- the unit-zero pricing quirk lands here too, per
-// that field's own citation). Those three writers are ported. Stage 14 T1
-// found a fourth live writer that is NOT ported: `00467c80` -> `00467a60`,
-// an org-blended credit called from every combat wrapper and from
-// move/rest/dig-in/supply (combat.md "Stage 14 T1 pins"; follow-up issue).
+// historyTerm reads roster +0xd8. Melee CR 0x18, Rally and Charge update it.
+// See re/notes/history.md for the order credits and decay. The combat wrappers'
+// org-wide events (00467c80 -> 00467a60) remain open under #42.
 //
 // `origMen<=0` is a defensive fixture guard only (never happens for a real
 // unit -- `origMen` is always > 0 in real data): the attrition ratio
@@ -1155,7 +1144,7 @@ struct AttackResult {
     bool friendlyFire = false;  // DAT_004f9ef8: final hex's first occupant is the attacker's side
 
     // ---- Stage 16 melee diagnostics (spec "Verification design" (a); filled for kMelee /
-    // kRearAttack only, defaults otherwise -- except defenderCount and decrementLog, set for
+    // kRearAttack only, defaults otherwise -- except defenderPreFireOutcome, defenderCount and decrementLog, set for
     // every dispatch).
     // Logged by CombatLog's MELEE| line and the grind's GRIND-MELEE| line (shell/combat_log.h
     // meleeLogFields).
