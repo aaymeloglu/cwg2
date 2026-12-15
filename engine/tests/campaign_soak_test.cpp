@@ -20,7 +20,9 @@
 // the order paths a click takes, answering every prompt; its mid-battle save is made part-way through
 // the human's own orders.
 //
-// At a save point the live context saves through File > Save As, a fresh context (fonts, prefs, its
+// midai verifies that File > Save As is refused. In ai mode first/mid also check refusal, then
+// write test checkpoints at the half boundary before planning to retain the reload comparison.
+// At a human save point the live context saves through the File menu. A fresh context (fonts, prefs, its
 // own ScreenManager, as a new process would have) loads the file through the main menu's load screen,
 // and the two then play in lockstep, compared after every half. The loaded one carries on. At a battle
 // end the 651 prompt is answered Yes; the saving context walks the interlude, a fresh context loads
@@ -627,7 +629,7 @@ Half playHalf(Proc& p, BattleStats* st, int pauseAfterUpdates = -1, int pauseAft
             continue;
         }
         if (ai) {
-            if (pauseAfterUpdates >= 0 && updates >= pauseAfterUpdates) {
+            if (pauseAfterUpdates >= 0 && updates >= pauseAfterUpdates && !b->moveAnimating() && !b->shellAnimating()) {
                 result = Half::kPaused;
                 break;
             }
@@ -734,6 +736,30 @@ bool menuCommand(Proc& p, int command) {
                 return true;
             }
     return false;
+}
+
+// #243: the menu may already be visible. Avoid advancing a frame to open it on the AI's half.
+bool checkAiSaveRefused(Proc& p) {
+    BattleScreen* b = p.battle();
+    if (!b->menuBar().barVisible()) b->devShowMenuBar();
+    if (!menuCommand(p, menu_cmd::kSaveAs) || b->overlayOpen() || p.screens->noticeOpen()) {
+        DEFECT("expected a silent refusal of Save As on a computer half: " << describeBlock(p));
+        return false;
+    }
+    SAY("  Save As refused on the computer half");
+    return true;
+}
+
+// Both seats computer-controlled: a test-only checkpoint before the first order of a half.
+std::optional<fs::path> autoplayCheckpoint(Proc& p, const std::string& name) {
+    auto save = BattleScreenTestApi::snapshotForSaveForTest(*p.battle(), p.ctx);
+    const fs::path path = p.ctx.userSaveDir / (name + ".sav");
+    if (save) {
+        save->displayName = name;
+        if (writeSaveFile(path, *save)) return path;
+    }
+    DEFECT("could not write autoplay checkpoint " << name);
+    return std::nullopt;
 }
 
 // File > Save Game over the battle's current save name (no panel): the quick save.
@@ -952,10 +978,13 @@ void overlayTour(Proc& p) {
 std::unique_ptr<Proc> gVeteran;
 
 bool fork(std::unique_ptr<Proc>& live, std::unique_ptr<Proc>& shadow, const std::string& name, bool variant = false) {
+    const bool autoplay = live->battle()->aiControlled(live->battle()->model().state.currentSide);
+    if (autoplay && !checkAiSaveRefused(*live)) return false;
     if (variant && g->tour) overlayTour(*live);
     const BattleState before = live->battle()->model().state;
     const bool quick = variant && !BattleScreenTestApi::currentSaveNameForTest(*live->battle()).empty();
-    const std::optional<fs::path> file = quick ? quickSave(*live) : saveViaMenu(*live, name);
+    const auto file = autoplay ? autoplayCheckpoint(*live, name)
+                               : quick ? quickSave(*live) : saveViaMenu(*live, name);
     if (!file) return false;
     if (!(live->battle()->model().state == before))
         DEFECT("saving '" << name << "' changed the live battle" << diffStates(before, live->battle()->model().state));
@@ -1064,7 +1093,8 @@ BattleEnd playBattle(std::unique_ptr<Proc>& live, BattleStats& st) {
             const std::string name = "B" + std::to_string(n + 1) + (aiHalf ? "A" : "H") + std::to_string(turn);
             SAY(" save point " << name << " (mid " << (aiHalf ? "AI" : "human") << " half, turn " << turn << "/" << total
                                << ", side " << side << ")");
-            fork(live, shadow, name, /*variant=*/!aiHalf);
+            if (aiHalf) checkAiSaveRefused(*live);
+            else fork(live, shadow, name, /*variant=*/true);
             r = playHalf(*live, &st);
             r2 = shadow ? playHalf(*shadow, nullptr) : r;
         }

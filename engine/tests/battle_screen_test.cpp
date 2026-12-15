@@ -6542,6 +6542,59 @@ TEST_CASE("buildSaveGame() populates moralePool from the screen's own live state
     CHECK(sg.state.moralePool != std::array<int, 2>{0, 0});
 }
 
+TEST_CASE("#243: the File menu silently refuses saves during a computer half", "[save243]") {
+    for (const bool both : {false, true}) {
+        CAPTURE(both);
+        Harness h;
+        installMenuFont(h.ctx);
+        RecordingScreenManager rec;
+        h.ctx.screens = &rec;
+        h.ctx.userSaveDir = h.dir / "SAVEGAME";
+        BattleModel m = makeSaveableTestModel();
+        m.state.aiControlled = {true, both};
+        BattleScreen s(std::move(m));
+        enterPastOpeningModal(s, h);
+        s.devShowMenuBar();
+        for (const int command : {menu_cmd::kSaveGame, menu_cmd::kSaveAs}) {
+            clickFileMenuEntry(s, h.ctx, command, false);
+            REQUIRE_FALSE(s.overlayOpen());
+            CHECK_FALSE(rec.noticeShown);
+        }
+        CHECK_FALSE(fs::exists(h.ctx.userSaveDir));
+        s.devFinishEndTurn(h.ctx);
+        drainAllModals(h, s);
+        REQUIRE(s.model().state.currentSide == 1);
+        clickFileMenuEntry(s, h.ctx, menu_cmd::kSaveAs, false);
+        CHECK(s.overlayOpen() == !both);
+    }
+}
+
+TEST_CASE("#243: a named quick save cannot overwrite a file from the computer half", "[save243]") {
+    Harness h;
+    installMenuFont(h.ctx);
+    RecordingScreenManager rec;
+    h.ctx.screens = &rec;
+    h.ctx.userSaveDir = h.dir / "SAVEGAME";
+    BattleModel m = makeSaveableTestModel();
+    m.state.aiControlled[1] = true;
+    BattleScreen s(std::move(m));
+    enterPastOpeningModal(s, h);
+    clickFileMenuEntry(s, h.ctx, menu_cmd::kSaveAs);
+    REQUIRE(s.overlayOpen());
+    for (char c : std::string("MYBTL")) s.handleEvent(h.ctx, UiEvent::text(c));
+    clickLoadSaveButton(s, h.ctx, kLoadButton);
+    REQUIRE(BattleScreenTestApi::currentSaveNameForTest(s) == "MYBTL");
+    s.devFinishEndTurn(h.ctx);
+    drainAllModals(h, s);
+    REQUIRE(s.model().state.currentSide == 1);
+    clickFileMenuEntry(s, h.ctx, menu_cmd::kSaveGame, false);
+    CHECK_FALSE(s.overlayOpen());
+    std::string error;
+    const auto saved = loadSaveFile(h.ctx.userSaveDir / "MYBTL.sav", &error);
+    REQUIRE(saved);
+    CHECK(saved->state.currentSide == 0);
+}
+
 TEST_CASE("Task 4: Save Game with no scenario identity refuses with a notice, never writes") {
     Harness h;
     installMenuFont(h.ctx);
