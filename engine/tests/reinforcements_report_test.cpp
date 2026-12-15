@@ -119,6 +119,7 @@ TEST_CASE("Both Command Tent masks open the report and return to the tent", "[re
         IndexedFramebuffer tent, fb;
         battle.render(h.ctx, tent);
         battle.handleEvent(h.ctx, UiEvent::mouseDown(side ? 406 : 57, side ? 244 : 141));
+        battle.handleEvent(h.ctx, UiEvent::mouseUp(side ? 406 : 57, side ? 244 : 141));
         battle.render(h.ctx, fb);
         const auto paper = loadLbm(data / "PICS/REINFRPT.LBM");
         CHECK(fb.pixel(201, 211) == paper.pixels[211 * 640 + 201]);

@@ -195,8 +195,7 @@ The raw WIN95 executable's dispatch entry `0x4f24c8` points to `0x448e80`.
 Hover-enter at `0x448f83–0x448f94` reads the caption cache and calls
 `input_DrawMsgBarText`; hover-exit calls `input_ResetMsgBarText` at
 `0x448fd1`. The latter restores the saved panel (`0042ad60:15–19`).
-The original hit test `00448e40` samples a color map; the port's four
-capture-measured rects and existing shared done shortcut remain unchanged.
+The hit test `00448e40` samples a color map on each side (see #269 below).
 The phase-0x3d5 done registration is not evidence for those painted regions.
 
 Both assets have the same wooden panel, with index-zero padding at y=460–479.
@@ -206,8 +205,7 @@ The eight-row menu font's existing lowercase captions use indices 124 and
 at the recovered origin and repaints the backdrop to clear hover text.
 The four existing caption strings remain the gameplay.md §4 capture-based
 port strings; this repair does not claim a new original-string audit.
-Armory remains deferred with the visible not-implemented notice; its tips
-modal and weapons UI remain outside this repair.
+The Armory opens in view-only mode during battle.
 
 **Navigation targets** (from gameplay.md §4, code-confirmed only for the
 Objectives Report leg): "objectives report" reuses the pre-battle
@@ -229,3 +227,17 @@ with EnableWindow(hwndMain, FALSE) (004bc930 at 004bc9f5..004bc9fc,
 before destroying the ladder. Route both ladders through the modal switch
 ahead of the menu, including the File and Game Controls columns. Input
 queued during the OK flash still runs after the action (00485090).
+
+### Command Tent mouse capture (#269)
+
+004caeb0 registers five kind 4 widgets with 004d8b10. At 004fe470 the
+mask values 1 through 5 map to commands 0x67, 0x66, 0x65, 0x68 and 0x69
+(objectives, return, reinforcements, casualties and Armory). 00448e40
+compares the byte at y × 640 + x with the widget's mask index. C5COLOR
+and U5COLOR place the same actions at different coordinates.
+
+00447eb0 captures on left press. 00448efa saves the pressed state and
+00448f11..00448f46 posts only if the release still hits that mask.
+Hover changes go to uncaptured widgets (00448f58 and 00448fb6).
+The port keeps the Done shortcut and falls back to measured rectangles
+if the mask is missing.

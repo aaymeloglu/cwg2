@@ -17,6 +17,15 @@ int UiWidgetList::add(Kind kind, const Rect& rect, int command, int firstSprite)
     return static_cast<int>(widgets_.size()) - 1;
 }
 
+int UiWidgetList::handleMaskedEvent(const UiEvent& e, int hitCommand) {
+    if (e.rightButton) return kNone;
+    if (e.type == UiEvent::MouseDown) maskedCommand_ = hitCommand;
+    if (e.type != UiEvent::MouseUp) return kNone;
+    const int pressed = maskedCommand_;
+    maskedCommand_ = kNone;
+    return pressed == hitCommand ? pressed : kNone;
+}
+
 int UiWidgetList::handleEvent(const UiEvent& e) {
     if (e.type != UiEvent::MouseMove && e.type != UiEvent::MouseDown && e.type != UiEvent::MouseUp)
         return kNone;
@@ -37,13 +46,13 @@ int UiWidgetList::handleEvent(const UiEvent& e) {
             return kNone;
         case UiEvent::MouseMove:
             // 0x200 to the captured widget: the pressed look follows the pointer (44841c, 448582).
-            if (captured()) {
+            if (captured_ != kNone) {
                 Entry& w = widgets_[static_cast<size_t>(captured_)];
                 w.pressed = widgetHit(w.rect, e.x, e.y);
             }
             return kNone;
         default: {  // MouseUp: 0x202 to the captured widget, then the capture clears
-            if (!captured()) return kNone;
+            if (captured_ == kNone) return kNone;
             int posted = kNone;
             Entry& w = widgets_[static_cast<size_t>(captured_)];
             // The original's pump ran its idle pass between a real button-down and button-up, so an
@@ -68,7 +77,7 @@ int UiWidgetList::update(double dtSeconds) {
 
 int UiWidgetList::idle() {
     // 00447eb0 0x505 goes to the captured widget only; a button (00448400) ignores it.
-    if (!captured()) return kNone;
+    if (captured_ == kNone) return kNone;
     Entry& w = widgets_[static_cast<size_t>(captured_)];
     if (w.kind != Kind::kArrow) return kNone;
     idledSincePress_ = true;

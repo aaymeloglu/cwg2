@@ -980,6 +980,7 @@ TEST_CASE("armory: the tent's Armory opens the view-only overlay, and its done r
     s.devOpenCommandTent(h.ctx);
     const Rect a = CommandTentScreen::hotspotRect(TentHotspot::kArmory);
     s.handleEvent(h.ctx, UiEvent::mouseDown(a.x + a.w / 2, a.y + a.h / 2));
+    s.handleEvent(h.ctx, UiEvent::mouseUp(a.x + a.w / 2, a.y + a.h / 2));
     ArmoryScreen* armory = armoryOverlay(s);
     REQUIRE(armory != nullptr);
     // The harness has no tent art (its load notice), but no Armory notice either.
@@ -1065,6 +1066,7 @@ ArmoryOpen armoryOpens(std::array<bool, 2> ai, int playerSide, int currentSide) 
             s.devOpenCommandTent(h.ctx);
             const Rect a = CommandTentScreen::hotspotRect(TentHotspot::kArmory);
             s.handleEvent(h.ctx, UiEvent::mouseDown(a.x + a.w / 2, a.y + a.h / 2));
+            s.handleEvent(h.ctx, UiEvent::mouseUp(a.x + a.w / 2, a.y + a.h / 2));
         } else {
             s.handleEvent(h.ctx, UiEvent::ctrl('W'));
         }
@@ -1131,6 +1133,7 @@ TEST_CASE("armory: closing the mid-battle Armory, to the battle or to the tent, 
             s.devOpenCommandTent(h.ctx);
             const Rect a = CommandTentScreen::hotspotRect(TentHotspot::kArmory);
             s.handleEvent(h.ctx, UiEvent::mouseDown(a.x + a.w / 2, a.y + a.h / 2));
+            s.handleEvent(h.ctx, UiEvent::mouseUp(a.x + a.w / 2, a.y + a.h / 2));
         } else {
             openWeaponPurchase(s, h.ctx);
         }
