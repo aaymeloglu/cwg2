@@ -387,7 +387,11 @@ OrderResult BattleScreenInput::issueRest(SupplyTier tier, const std::function<vo
 
     hud_.setUndoEnabled(!undo_.empty());
     const bool humanHalf = !model_.state.aiControlled[size_t(model_.state.currentSide)];  // 004c0a10() == 0
-    if (humanHalf) resetCharge(model_.state.currentSide);  // 44ccaf: 004175e0 -> 0042af20
+    if (humanHalf) {
+        resetCharge(model_.state.currentSide);
+        // 44ccaf reselects after the Rest credit. Idle and computer Rest skip it.
+        refreshUnitMorale(model_.state, unitIdx, ruleTables());
+    }
     model_.selectedUnit = unitIdx;  // input_SelectUnitAndSync returns to the acting unit (#131)
     recomputeMoveRange();                                   // MP just zeroed
     if (humanHalf) {
@@ -425,6 +429,7 @@ OrderResult BattleScreenInput::issueDigIn(SupplyTier tier, const std::function<v
     recomputeMoveRange();  // MP just zeroed -> everything shades
     // 0044cda0 tests visibility (004b79b0) on both seats, including computer orders.
     if (model_.state.unitVisible(unitIdx)) {
+        refreshUnitMorale(model_.state, unitIdx, ruleTables());  // 44ce48, after the Dig In credit
         playUnitVoice(unitIdx, SoundFxAction::kDigin);
         if (holdAudio) holdAudio(0.300);  // 44ce55, after the select and before the order tail
     }

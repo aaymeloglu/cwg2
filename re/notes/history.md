@@ -37,3 +37,26 @@ downgrades, refusals, the other tiers and the roster clamp.
   For a missing org the port uses the actor's side.
 - The effects in `004bb760` and `004bc690` consume supply before storing
   morale (`004bb859`, `004bc76b`), so that store already sees the credit.
+
+## Rest and Dig In
+
+Plan for the order lane: reuse the supply credit's roster pass after the
+order effects. Cover each schedule period, the idle sweep, refusals and
+the direct selection refresh.
+
+- `0044cc60..0044cc74` runs Rest effects before kind `0x0f`, including
+  idle Rest from `004c00b0`. `0044ce05..0044ce19` runs Dig In effects before
+  kind `0x0e` only for the ordinary order. The engineer terrain arm skips it.
+- Both level tables agree (`004680b3..004680ee`, `00468482..004684b7`).
+  Only the actor gets points. Rest gives 8 at night and 4 otherwise.
+  Dig In gives 1 by day and 2 otherwise. Schedule periods 0, 1 and 2/3
+  correspond to the existing day-phase boosts 0, 4 and 2 respectively.
+- The first morale store reads Over Supply but precedes the order credit.
+  The selection at `0044ccaf` for human direct Rest or `0044ce48` for
+  visible Dig In refreshes the panel again after the credit
+  ([panel stores](unit-panel-strip.md#103-executable-evidence)).
+  Idle Rest and computer Rest skip this selection.
+- In `re/dumps/dyntrace-oracle-w3` after attacks 2 and 3, HARDEE1 unit
+  1000 goes from supply 8 to 10 and history 0 to 8. The idle day Rest
+  accounts for both values: Over +8, Rest +4, ending decay −4.
+  Move and the combat wrappers still need their own events under #42.

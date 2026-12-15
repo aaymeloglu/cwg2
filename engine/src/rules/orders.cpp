@@ -629,6 +629,8 @@ OrderResult applyDigIn(BattleState& state, int unitIdx, const SpreadTable& unitT
     applyRestDigInStatBuff(state, unitIdx, /*digIn=*/true, unitTypes, map, tileInfo, terrFx, transFx,
                            weapons, rolls);
 
+    // 44ce19: ordinary Dig In only, after the effects' morale store.
+    applyOrderHistory(state, unit, rolls.timeOfDayBonus == 0 ? 1 : 2);
     unit.dugIn = true;
     unit.mp = 0;
 
@@ -652,6 +654,8 @@ OrderResult applyRest(BattleState& state, int unitIdx, const SpreadTable& unitTy
     applyRestDigInStatBuff(state, unitIdx, /*digIn=*/false, unitTypes, map, tileInfo, terrFx, transFx,
                            weapons, rolls);
 
+    // 44cc74: both direct and idle Rest, doubled at night.
+    applyOrderHistory(state, unit, rolls.timeOfDayBonus == 4 ? 8 : 4);
     unit.mp = 0;
 
     if (undo) undo->clear();

@@ -4196,6 +4196,23 @@ TEST_CASE("#87: the computer checks the works site but digs in normally", "[engi
     }
 }
 
+TEST_CASE("The direct Rest and Dig In selections refresh morale after the order credit", "[history42]") {
+    for (bool digIn : {false, true}) {
+        CAPTURE(digIn);
+        Harness h;
+        BattleScreen s(makeTestModel());
+        s.enter(h.ctx);
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        auto& state = BattleScreenTestApi::modelForTest(s).state;
+        state.supplyPool[0] = 10000;
+        auto& unit = state.units[0];
+        unit.historyStat = 12;  // 12 rounds to 2, 13 and 16 both round to 3
+        REQUIRE((digIn ? s.devIssueDigIn() : s.devIssueRest(h.ctx, SupplyTier::kFull)).ok);
+        CHECK(unit.historyStat == (digIn ? 13 : 16));
+        CHECK(unit.stat9 == BattleScreenTestApi::refreshedStat9ForTest(s, 0));
+    }
+}
+
 TEST_CASE("#281 [RE 00476e60 476f22]: the computer's Dig In takes tier Full with no ladder", "[stage54]") {
     Harness h;
     BattleModel m = makeTestModel();
