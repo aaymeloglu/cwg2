@@ -9,10 +9,12 @@
 #include "battle/hex_geometry.h"
 #include "battle/map_bits.h"
 #include "battle/map_renderer.h"
+#include "battle/map_report_paint.h"
 #include "battle/modifier_cells.h"
 #include "battle/tile_set.h"
 #include "battle/unit_sprites.h"
 #include "combat_test_util.h"
+#include "corpus_util.h"
 #include "gamedata/game_set.h"
 #include "gamedata/spread.h"
 #include "gamedata/tileinfo.h"
@@ -1037,6 +1039,84 @@ TEST_CASE("renderUnits: VP flag needs a VP value and no supply flag; owner 2 is 
     CHECK(fb.pixel(a.x + 4, a.y + 4) == 0);
     CHECK(fb.pixel(b.x + 4, b.y + 4) == 0);
     CHECK(fb.pixel(c.x + 4, c.y + 4) == 9);
+}
+
+TEST_CASE("renderUnits: supply icons use both sides, coast terrain and live F11 values", "[vp][map-reports]") {
+    IndexedImage sheet = blankSheet(640, 480);
+    sheet.pixels[364 * 640 + 4] = 10;    // land side 0
+    sheet.pixels[364 * 640 + 74] = 11;   // land side 1
+    sheet.pixels[364 * 640 + 75] = 11;
+    sheet.pixels[364 * 640 + 354] = 12;  // water side 0
+    sheet.pixels[364 * 640 + 425] = 13;  // water side 1
+    sheet.pixels[4 * 640 + 494] = 14;    // F11 side 0
+    sheet.pixels[64 * 640 + 495] = 15;   // F11 side 1
+    sheet.pixels[4 * 640 + 286] = 16;    // neutral F11 owner
+    sheet.pixels[64 * 640 + 286] = 17;   // neutral plain owner
+
+    MapBitsSet bits = MapBitsSet::forTest(std::move(sheet));
+    UnitChromeSet chrome;
+    UnitSpriteSet sprites = blankUnitSprites();
+    TileSet tiles = TileSet::forTest(miniTileInfo(), {blankSheet(640, 480)});
+    ModifierCells mods = ModifierCells::forTest(blankSheet(70, 60));
+    const test::CorpusRuleTables tables;
+    MapRenderer renderer(tiles, mods, sprites, bits, chrome, tables.unitTypes);
+    BattleModel model{makeRosterSet({})};
+    auto& map = model.set.map;
+    map.hexes.resize(9);
+    map.terrainMods.push_back({{0, 1}});
+    auto& hex = map.hexes[4];  // (1,1)
+    hex.terrModIdx = 99999;
+    Camera cam(3, 3);
+    cam.scrollTo(0, 0);
+    const auto pos = hexToScreen(cam, 1, 1);
+    IndexedFramebuffer fb;
+    auto paint = [&](const MapReportPaint* reports = nullptr) {
+        fb.clear(0);
+        renderer.renderUnits(fb, cam, model, nullptr, nullptr, nullptr, nullptr, reports);
+    };
+    auto pixel = [&](int x) { return fb.pixel(pos.x + x, pos.y + 4); };
+
+    // Zero VP value. Both sides paint in order, so the second wins an overlap.
+    hex.list18 = {1, 0};
+    paint();
+    CHECK(pixel(4) == 10);
+    CHECK(pixel(5) == 0);
+    hex.list18 = {1, 1};
+    paint();
+    CHECK(pixel(4) == 11);
+    CHECK(pixel(5) == 11);
+    hex.u12 = 1101000;  // water centre, two separated water edges
+    paint();
+    CHECK(pixel(4) == 12);
+    CHECK(pixel(5) == 13);
+    hex.u12 = 1100001;  // matching ends are an adjacent pair
+    paint();
+    CHECK(pixel(4) == 11);
+    hex.u12 = 1111000;
+    hex.terrModIdx = 0;  // positive TMD column 1 forces ground
+    paint();
+    CHECK(pixel(4) == 11);
+    hex.u12 = 1111111;  // all water wins even with the modifier
+    model.state.setVpPair(101, {0, -3});
+    paint();
+    CHECK(pixel(4) == 12);
+    CHECK(pixel(5) == 13);
+    CHECK(pixel(6) == 0);
+
+    MapReports reports;
+    reports.toggle(MapReport::VictoryPoints);
+    const auto font = FontAtlas::carve(blankSheet(640, 32), kMenuFontSpec);
+    const MapReportPaint f11{reports, tables.view(map), font, 0, {}};
+    paint(&f11);
+    CHECK(pixel(4) == 12);  // zero value leaves the supply icon
+    CHECK(pixel(5) == 15);  // side 1 value over the icon
+    CHECK(pixel(6) == 0);   // still no owner
+    model.state.setVpPair(101, {4, -3});
+    hex.list18.clear();
+    paint(&f11);
+    CHECK(pixel(4) == 14);
+    CHECK(pixel(5) == 15);
+    CHECK(pixel(6) == 16);
 }
 
 // Stage 38 A3: the flag gate reads the cell's live list8, so a melee-created VP hex gains its flag and a

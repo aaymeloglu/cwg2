@@ -294,6 +294,9 @@ TerrainEffectSum terrainEffectSum(const BattleUnit& unit, const SpreadTable& uni
 // cycle-free shared home (combat.h and ai_planner include movement.h).
 constexpr bool isNavalClass(int unitClass) { return unitClass == 0xb || unitClass == 0xc; }
 
+// 0045acf0 chooses the water variant for supply icons on this terrain.
+bool usesWaterSupplyIcon(const ScenarioMap& map, const MapHex& hex);
+
 // Retreat-candidate terrain admission, FUN_00415680 called with flag 1 by the
 // live retreat search (0048a490 -> 004dca30). Pure: Flee (+0x1c, plus .TMD
 // col 1) must lie in [1,19]; Move is never read. Then the routine's naval and

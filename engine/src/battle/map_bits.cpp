@@ -59,6 +59,11 @@ std::optional<CellRef> MapBitsSet::attackRangeIndirectBlind() const {
     return cell(1, 7);
 }
 
+std::optional<CellRef> MapBitsSet::supply(int side, bool water) const {
+    if (!sheet_ || side < 0 || side > 1) return std::nullopt;
+    return cell((water ? 5 : 0) + side, 6);
+}
+
 std::optional<CellRef> MapBitsSet::vpValueSide(int side) const {
     if (!sheet_ || side < 0 || side > 1) return std::nullopt;
     return cell(7, side);

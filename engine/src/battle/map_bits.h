@@ -72,6 +72,9 @@ public:
     // registers MAPBITS.LBM rect (70,420,70,60) -- the cell right of the shade tile.
     std::optional<CellRef> attackRangeIndirectBlind() const;
 
+    // 00443dd0 registers the ground pair at (0,6) and water at (5,6).
+    std::optional<CellRef> supply(int side, bool water) const;
+
     // 0045ae60 / 0045b110. F11 puts a marker behind each side's value
     // and switches the owner flag from row 1 to row 0, at both zooms.
     std::optional<CellRef> vpValueSide(int side) const;

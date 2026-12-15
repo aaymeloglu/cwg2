@@ -29,6 +29,36 @@ void blit(IndexedFramebuffer& fb, const CellRef& cell, int x, int y) {
     blitImageRect(fb, *cell.sheet, cell.srcX, cell.srcY, cell.w, cell.h, x, y, /*colorKey0=*/true);
 }
 
+// 0045ae60 / 0045b110. Supply replaces the owner marker in both modes.
+// The grid and movement shading (004b7a40) follow the objective layers.
+void drawObjectives(IndexedFramebuffer& fb, const MapBitsSet& bits, const BattleModel& model,
+                    int hexId, ScreenXY pos, bool values) {
+    const ScenarioMap& map = model.set.map;
+    const MapHex* hex = hexAt(map, hexId);
+    if (!hex) return;
+    const bool supply = isSupplyHex(*hex, 0) || isSupplyHex(*hex, 1);
+    if (supply) {
+        const bool water = usesWaterSupplyIcon(map, *hex);
+        for (int side : {0, 1}) {
+            if (!isSupplyHex(*hex, side)) continue;
+            if (auto cell = bits.supply(side, water)) blit(fb, *cell, pos.x, pos.y);
+        }
+        if (!values) return;
+    }
+
+    const auto vp = model.state.vpPairAt(hex, hexId);
+    if (!vp[0] && !vp[1]) return;
+    if (values) {
+        for (int side : {0, 1}) {
+            if (vp[side] == 0) continue;
+            if (auto cell = bits.vpValueSide(side)) blit(fb, *cell, pos.x, pos.y);
+        }
+    }
+    if (!supply) {
+        if (auto cell = bits.vpOwner(model.state.ownerAt(hexId), values)) blit(fb, *cell, pos.x, pos.y);
+    }
+}
+
 // findColumn/cellIntAt: promoted to gamedata/spread.h (Task 13) — a tolerant,
 // non-throwing header lookup + cell read, originally local to this file
 // (renderUnits' per-occupant hot path can't afford SpreadTable::cellInt's
@@ -414,21 +444,7 @@ void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const B
             const ScreenXY pos = hexToScreen(cam, col, row);
             const int hexId = col * 100 + row;
 
-            // 0045ae60 / 0045b110 use the live VP pair before 004b7a40
-            // paints the grid and movement shading. F11 changes the owner row.
-            const MapHex* hex = hexAt(map, hexId);
-            const auto vp = model.state.vpPairAt(hex, hexId);
-            if (vp[0] || vp[1]) {
-                if (values) {
-                    for (int side : {0, 1}) {
-                        if (vp[side] == 0) continue;
-                        if (auto cell = mapBits_->vpValueSide(side)) blit(fb, *cell, pos.x, pos.y);
-                    }
-                }
-                if (hex && !isSupplyHex(*hex, 0) && !isSupplyHex(*hex, 1))
-                    if (auto cell = mapBits_->vpOwner(model.state.ownerAt(hexId), values))
-                        blit(fb, *cell, pos.x, pos.y);
-            }
+            drawObjectives(fb, *mapBits_, model, hexId, pos, values);
             if (model.display.grid) {  // 004b7a40, before movement shading
                 if (auto cell = chrome_->outline(UnitChromeSet::Outline::kGrid)) blit(fb, *cell, pos.x, pos.y - 1);
             }
