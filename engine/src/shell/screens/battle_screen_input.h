@@ -362,7 +362,7 @@ public:
     // audience 3 auto-answers on the AI's turn with no draw (combat.md task-time pins).
     // Nothing can intervene while it is open; resumption re-checks the snapshots anyway.
     struct PendingOrderNotice {
-        LadderNotice notice;
+        std::optional<LadderNotice> notice;  // rear or surprise
         AttackPlan plan;                       // the plan to execute (unused for an indirect order)
         StackTargetChoice choice = StackTargetChoice::kNone;
         bool charge = false;
@@ -373,9 +373,10 @@ public:
         BattleUnit attackerAtRequest;
         std::vector<std::pair<int, BattleUnit>> targetsAtRequest;
         int currentSideAtRequest = 0;
+        std::optional<LadderNotice> ammunitionNotice = std::nullopt;  // melee only, after rear or surprise
     };
     const std::optional<PendingOrderNotice>& pendingOrderNotice() const { return pendingOrderNotice_; }
-    // OK on the notice: the attack runs now (after a staleness check).
+    // OK on the final notice runs the attack after a staleness check.
     AttackResult resolvePendingOrderNotice();
 
     // Stage 6 Task 8.5: buttons 1-3 (dig-in/formation) + the F hotkey. No-op
