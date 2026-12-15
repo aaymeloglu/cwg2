@@ -253,16 +253,25 @@ becomes a submitted game command:
   slot-name guesses) instead of looping in place. **When the unit is NOT yet
   close enough for a direct attack** (`FUN_004752d0()` returns something
   other than `2`), this is where the mis-attributed move machinery from an
-  earlier pass of this note actually lives: `FUN_00434080` (hex distance) →
-  `state_RecomputeMoveRange` → `state_ExtractMovePath` (drlmove.c, already
-  pinned in orders.md/state.tsv) → on success, `FUN_00498000` (path-length
-  check against its own `0x1869f`/99999 "too far" sentinel) →
-  `input_BuildMoveCommand` → `input_SubmitCommand` (a genuine "walk toward
-  the target" fallback, all inline in this function's own body,
-  `00476e60.c:296`-`346`); on failure (no path, or too far), it instead
-  queues a fresh Dig-In(4) order via `ai_DrlAppendOrder` at the same
-  target hex (`00476e60.c:349`-`357`, one of the three insert sites
-  objdump-verified above). **Dead-pseudocode hazard:**
+  earlier pass of this note actually lives (#230). At 4774a8..4774cb
+  the budget for 0045d5d0(unit, 0, budget, 0, 0) is ten times the hex
+  distance (00434080). Extract the path to the order target at 4774f3
+  (0045d650). At 47750f, 00498000(unit, path, n, 0) spends actual MP
+  on Move, with Attack for a zero Move, then backs up until 004dca30
+  accepts the endpoint (49807e..498206). A terminal enemy never admits
+  the mover. The command submission (47753c..477567) includes a stop on
+  the unit's current hex. The move clears entrenchment even in place
+  (0044d4e0 before 0045c1e0), refreshes morale (45c218), skips the walk
+  (45c250..45c267) and still asks 0044a670 whether any MP remain usable.
+  Only failed extraction or a stop of 99999
+  queues Dig In (4774fd, 47751c, 477574..47758e). The port resolves
+  that fallback inline using the same action-4 handler.
+
+  This covers the active move and attack fallback in the port. The
+  remaining calls to 00498000 belong to the separate self-reposition
+  (00435700, three), naval redirect (00438640, one) and shared redirect
+  (0043a810, two) trees. Their target selection and flood budgets are
+  separate work. **Dead-pseudocode hazard:**
   whenever `ai_DrlAppendOrder`'s call sites render as `FUN_004a8580()`
   (sic, decompiler rendering — the raw Ghidra output literally shows the
   bare, still-unnamed address at the time this passage was written, not a

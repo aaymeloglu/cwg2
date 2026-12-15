@@ -8,10 +8,8 @@
 
 #include <algorithm>
 #include <array>
-#include <climits>
 #include <memory>
 #include <optional>
-#include <unordered_map>
 #include <vector>
 #include <string>
 
@@ -383,7 +381,7 @@ TEST_CASE("undo is cleared at AI-half end -- no AI-authored move/attack entry su
     s.enter(h.ctx);
     Deps deps(h.ctx.paths);
     AiTurnDriver driver = makeDriver(s, deps);
-    // The AI's own orders go through devIssueMove/devIssueAttack -- the SAME
+    // The AI's own orders go through applyMovePath/devIssueAttack -- the SAME
     // lanes that push onto the shared undo_ stack a human click does -- so a
     // real half genuinely has something to clear, not an already-empty stack.
     runFullHalfSimulatingHuman(driver, s, h.ctx);
@@ -682,8 +680,7 @@ TEST_CASE("rejection follow-up: 0x72 adjacent-retry attacks a neighbor of an out
     CHECK(s.model().state.units[1].supply < 8);
 }
 
-TEST_CASE("rejection follow-up: an attack with no reachable target relocates or digs in "
-          "without corrupting state [RE ai.md g_AiOrderResult 0x75]") {
+TEST_CASE("an invalid AI move target does not corrupt the battle [477574]") {
     Harness h;
     BattleScreen s(makeCombatModel());
     s.enter(h.ctx);
@@ -708,7 +705,7 @@ TEST_CASE("rejection follow-up: an attack with no reachable target relocates or 
 
     // No attack modal expected: isolatedTarget holds no enemy, so
     // dispatchMoveOrAttack's own hexHasLiveEnemy gate takes the MOVE branch
-    // (devIssueMove, never devIssueAttack) -- plain runFullHalf is safe.
+    // (applyMovePath, never devIssueAttack) -- plain runFullHalf is safe.
     const BattleState before = s.model().state;
     CHECK_NOTHROW(driver.runFullHalf(h.ctx));
     assertStateInvariants(before, s.model().state);
@@ -798,11 +795,7 @@ TEST_CASE("rejection follow-up: a limbered artillery unit's ranged attack order 
     CHECK_FALSE(s.turnModalOpen());
     // Wave 8 Task S: the dispatch-tick hint (str-664 "Opponent Issuing Orders") fires for every
     // dispatched order. The attack itself never reaches devIssueAttack (the pre-filter above skips it);
-    // tryAdjacentAttack and tryRelocate find nothing, so the driver gives its Dig In order, and the
-    // limbered piece's Dig In, formation change and Rest are refused by their pre-checks, which are
-    // silent (#272) whoever is acting. So str-664 is still the last hint. A broken AI gate in
-    // rejectHint is caught by "the AI's Dig In fallback after a failed move" instead, whose refused
-    // move does reach rejectHint.
+    // No approach path exists. Dig In, formation change and Rest all fail silently (#272).
     CHECK(s.hud().messageText() == "Opponent Issuing Orders");
 
     int ticks = 1;
@@ -810,7 +803,7 @@ TEST_CASE("rejection follow-up: a limbered artillery unit's ranged attack order 
     // Well under kMaxAiOrders (5200) -- a genuine "no hang", not merely
     // "eventually rescued by the defensive cap" (Test #849's own citation).
     // This 2-order plan (attack, terminator) plus a small fallback-chain
-    // budget (tryAdjacentAttack/tryRelocate/issueDigInOrder, all inline within
+    // budget (tryAdjacentAttack/aiMoveToward/issueDigInOrder, all inline within
     // ONE tick per ai_turn_driver.cpp's own citation) never approaches that
     // cap if the driver isn't stuck retrying the same rejected order.
     CHECK(ticks < 20);
@@ -995,17 +988,15 @@ TEST_CASE("rejection follow-up: an attack refused by the Attack MP cost rung "
     // that bypasses this driver entirely (battle_screen_test.cpp's own
     // "Wave 8 Task R" test, its own citation on why it calls devIssueAttack
     // directly rather than through AiTurnDriver). What IS observable here:
-    // str-664 fires unconditionally at dispatch, then this fixture's own
-    // real move range (MP 5, Move==1 terrain) lets tryRelocate's ring-search
-    // find somewhere legal to go, so str-663 (this driver's own issueMove()
-    // wrapper) genuinely overwrites it -- the natural fallback-chain
-    // outcome, not a masked rejection.
+    // The attack costs seven MP. The path exists but the stop is the unit's own hex.
+    CHECK(s.model().state.units[0].hexId == before.units[0].hexId);
+    CHECK(s.model().state.units[0].mp == 5);
     CHECK(s.hud().messageText() == "Enemy Troops Moving");
 
     int ticks = 1;
     CHECK_NOTHROW(ticks += runFullHalfSimulatingHuman(driver, s, h.ctx));
     // Same "genuine no-hang" bound as the unlimber-gate test above -- the
-    // driver's own fallback chain (tryAdjacentAttack/tryRelocate/devIssueDigIn)
+    // driver's own fallback chain (tryAdjacentAttack/aiMoveToward/devIssueDigIn)
     // resolves within one tick, never retries the same rejected order.
     CHECK(ticks < 20);
     assertStateInvariants(before, s.model().state);
@@ -1163,7 +1154,7 @@ TEST_CASE("Wave 8 Task S: the message-bar AI status hint shows str-664 'Opponent
     AiPlan plan;
     AiOrder rest;
     rest.unitNum = 0;
-    rest.action = AiAction::kRest;  // dispatch-only -- never reaches devIssueMove
+    rest.action = AiAction::kRest;  // dispatch-only -- never reaches applyMovePath
     AiOrder move;
     move.unitNum = 1;
     move.action = AiAction::kMoveToCombatLine;
@@ -1181,12 +1172,7 @@ TEST_CASE("Wave 8 Task S: the message-bar AI status hint shows str-664 'Opponent
     CHECK(s.hud().messageText() == "Opponent Issuing Orders");  // str-664, no move happened
 
     driver.tick(h.ctx);  // dispatches `move`
-    CHECK(s.hud().messageText() == "Enemy Troops Moving");  // str-663 overwrote str-664 -- a move
-                                                             // was actually ATTEMPTED via this
-                                                             // driver's own issueMove() wrapper,
-                                                             // regardless of whether it ultimately
-                                                             // lands (ai_turn_driver.h's own
-                                                             // "unconditional at entry" citation)
+    CHECK(s.hud().messageText() == "Enemy Troops Moving");
 
     CHECK_FALSE(driver.tick(h.ctx));  // dispatches the terminator -- the half ends
     // THE TOOTH: the human's own half must not inherit stale AI status text
@@ -1347,42 +1333,6 @@ TEST_CASE("production wiring: AiTurnDriver threads a REAL AiMapContext into "
     CHECK(it->targetHex == vpHex);
 }
 
-TEST_CASE("#267: the driver's move fallbacks break distance ties toward a second hex, then by the lowest hex "
-          "id, whatever the range's insertion order or bucket count",
-          "[stage54]") {
-    // PRep2 turn 1 (Stage 51's trace): unit 19 at 5758 relocates one hex; 5858, 5857, 5757 and 5657 tie.
-    const std::vector<int> tied = {5858, 5857, 5757, 5657};
-    const std::vector<int> farther = {5956, 6058, 5556};  // three out
-    for (const bool reversed : {false, true}) {
-        for (const size_t buckets : {size_t(1), size_t(7), size_t(64), size_t(1024)}) {
-            std::unordered_map<int, int> range;
-            range.rehash(buckets);
-            std::vector<int> all = tied;
-            all.insert(all.end(), farther.begin(), farther.end());
-            all.push_back(5758);  // the unit's own hex
-            if (reversed) std::reverse(all.begin(), all.end());
-            for (const int h : all) range[h] = 3;
-            // tryRelocate: 1 or 2 hexes from the unit's own hex, ties toward the attack's target.
-            // Toward 6256 (the trace's target) 5858 and 5857 are both 4 away: the lower id, 5857.
-            CHECK(nearestHexInRange(range, 5758, 1, 2, 6256) == std::optional<int>(5857));
-            CHECK(nearestHexInRange(range, 5758, 1, 2, 5258) == std::optional<int>(5657));  // 4; the others 5, 6
-            CHECK(nearestHexInRange(range, 5758, 1, 2, 5755) == std::optional<int>(5757));  // 2; the others 3, 4
-            // closestReachableHexToward: nearest the target at any distance; the own hex wins outright.
-            CHECK(nearestHexInRange(range, 5758, 0, INT_MAX, 5758) == std::optional<int>(5758));
-        }
-    }
-    // closestReachableHexToward's tie goes to the hex nearest the unit's own: 5757 and 5556 are both 2 from
-    // 5755, but 5757 is 1 from the unit at 5758 and 5556 is 3 (the lower id would pick 5556).
-    CHECK(nearestHexInRange({{5556, 1}, {5757, 1}}, 5755, 0, INT_MAX, 5758) == std::optional<int>(5757));
-    CHECK(nearestHexInRange({{5757, 1}, {5556, 1}}, 5755, 0, INT_MAX, 5758) == std::optional<int>(5757));
-    // Out-of-band and empty ranges give nothing: the unit's own hex, or a hex three out, is no relocation.
-    CHECK_FALSE(nearestHexInRange({{5758, 0}}, 5758, 1, 2, 6256));
-    REQUIRE(hexDistance(5758, 6058) == 3);
-    CHECK_FALSE(nearestHexInRange({{5758, 0}, {6058, 0}}, 5758, 1, 2, 6256));
-    CHECK(nearestHexInRange({{6058, 0}}, 5758, 0, INT_MAX, 5758) == std::optional<int>(6058));
-    CHECK_FALSE(nearestHexInRange({}, 5758, 0, INT_MAX, 5758));
-}
-
 TEST_CASE("#116 / #302: a routed unit's computer order becomes its Rally (475c36 / 436274 -> order 0x47), "
           "which an empty pool refuses silently, so the unit is only selected; the same orders act for a unit "
           "that is not routed",
@@ -1483,6 +1433,79 @@ struct DigInChainRun {
 
 }  // namespace
 
+TEST_CASE("AI movement follows the path to the target and backs off a blocked stop (4774a8..47758e)",
+          "[ai][path230]") {
+    DigInChainRun r(kTerrFxTextHighAttackCost);
+    auto& model = BattleScreenTestApi::modelForTest(r.s);
+    auto& state = model.state;
+    state.units[0].formation = 1; // Move 1, Attack 7, Flee 3
+    state.moveUnit(1, 101);
+    state.moveUnit(2, 515);
+    AiOrder order;
+    order.unitNum = 0;
+    order.action = AiAction::kAttack;
+    order.targetHex = 515;
+    SECTION("an enemy ten steps away is a terminal attack step, no one-hex relocation") {
+        r.run(order);
+        CHECK(r.unit().hexId == 509); // the fifth step is lost to the executor's 1 MP collapse
+        CHECK(r.unit().mp == 0);
+    }
+    SECTION("the same prefix toward an empty target") {
+        order.targetHex = 514;
+        order.action = AiAction::kMoveToScoredHex;
+        r.run(order);
+        CHECK(r.unit().hexId == 509);
+    }
+    SECTION("a transit-only destination backs off to its predecessor") {
+        state.moveUnit(1, 508);
+        order.targetHex = 508;
+        r.run(order);
+        CHECK(r.unit().hexId == 507);
+        CHECK(state.unitsAt(508) == std::vector<int>{1});
+    }
+    SECTION("a cut-off enemy means Dig In, even when nearby hexes are reachable") {
+        for (const auto [col, row] : hexNeighbors(5, 15))
+            rules_test::hexRef(model.set.map, hexIdOf(col, row)).u2 = 0;
+        r.run(order);
+        CHECK(r.unit().hexId == 505);
+        CHECK(r.unit().dugIn);
+        CHECK(r.s.hud().messageText() == "Opponent Issuing Orders");
+    }
+}
+
+TEST_CASE("a stop in place still submits a Move and clears entrenchment (0044d4e0)", "[ai][path230]") {
+    DigInChainRun r(digInTerrFx(1, 1, 6), /*dugIn=*/true);
+    auto& state = BattleScreenTestApi::modelForTest(r.s).state;
+    state.moveUnit(2, 515);
+    AiOrder order;
+    order.unitNum = 0;
+    order.action = AiAction::kAttack;
+    order.targetHex = 503;
+    r.run(order);
+    CHECK_FALSE(r.unit().dugIn);
+    CHECK(r.unit().mp == 5);
+    CHECK(r.unit().hexId == 505);
+    CHECK_FALSE(r.unit().movedThisHalf);
+}
+
+TEST_CASE("AI path budget is ten times distance, separate from available movement (4774be)", "[ai][path230]") {
+    for (const int cost : {10, 11}) {
+        CAPTURE(cost);
+        DigInChainRun r(digInTerrFx(1, 1, cost));
+        auto& state = BattleScreenTestApi::modelForTest(r.s).state;
+        state.moveUnit(2, 515);
+        AiOrder order;
+        order.unitNum = 0;
+        order.action = AiAction::kAttack;
+        order.targetHex = 503;
+        r.run(order);
+        CHECK(r.unit().hexId == 505);
+        CHECK(r.unit().dugIn == (cost == 11));
+        CHECK(r.unit().mp == (cost == 11 ? 0 : 5));
+        CHECK(r.s.hud().messageText() == (cost == 11 ? "Opponent Issuing Orders" : "Enemy Troops Moving"));
+    }
+}
+
 TEST_CASE("#303 computer Rest, Dig In and its Rest fallback spend only affordable supply", "[ai][ai303]") {
     // Empty unit of strength 77. Quarter costs 96, Half 192 and Full 385.
     struct Case { int pool, granted, left; };
@@ -1573,8 +1596,8 @@ TEST_CASE("the AI's Dig In fallback after a failed move runs the same chain "
     r.run(atk);
     CHECK(r.unit().formation == 1);
     CHECK_FALSE(r.unit().dugIn);
-    // The refused move went through rejectHint, which stays silent on the computer's half.
-    CHECK(r.s.hud().messageText() == "Enemy Troops Moving");
+    // Without a path the AI never submits a move.
+    CHECK(r.s.hud().messageText() == "Opponent Issuing Orders");
 }
 
 TEST_CASE("the move tail's Dig In order for a dug-in unit rests: the queued action-4 order passes through "

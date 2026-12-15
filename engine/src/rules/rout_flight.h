@@ -76,6 +76,11 @@ FleeDecision decideFleeTarget(BattleState& state, int unitIdx, const FleeReach& 
 // an ordinary move, origin excluded. A failed withdrawal has no steps.
 std::vector<int> withdrawalMovePath(BattleState& state, int unitIdx, const RuleTables& tables);
 
+// 00476e60 (4774a8..47758e): no path queues Dig In. An empty path
+// means the unit's own hex is the stop, a valid move command.
+std::optional<std::vector<int>> aiMovePath(const BattleState& state, int unitIdx, int target,
+                                           const RuleTables& tables);
+
 // ---- The body (pins-rout-body.md §1-§4) ----
 
 // One 00497760 call, for presentation (Stage 44 lane B): which exit it took, and the hexes. The

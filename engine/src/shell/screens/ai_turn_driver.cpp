@@ -12,21 +12,12 @@ namespace cwg2 {
 
 namespace {
 
-// [Quality fold ledger item 8]: nullptr on an out-of-range OR already-dead
-// (men<=0, "died earlier this half") unit -- the combined bounds+liveness
-// guard `dispatchOrder`/`dispatchMoveOrAttack`/`tryAdjacentAttack`/
-// `tryRelocate`/`resolveMoveAdjacentTarget`/`hexHasLiveEnemy` all repeated
-// verbatim before Task 15.
 const BattleUnit* liveUnit(const BattleState& state, int idx) {
     if (idx < 0 || size_t(idx) >= state.units.size()) return nullptr;
     const BattleUnit& u = state.units[size_t(idx)];
     return u.men > 0 ? &u : nullptr;
 }
 
-// True if `hexId` currently holds a LIVE unit on the opposing side of
-// `mySide` -- the "is this order's targetHex actually an attack?" gate every
-// dispatch branch below needs before deciding whether to call devIssueAttack
-// or devIssueMove.
 // #103: the original's per-order switch selects the unit at 4773b1, and the selection's panel draw stores a
 // refreshed stat9, before the case's MP check and target-range returns, for cases 3/4/5/6/7/9/0xa/0x46/0x47/
 // 0x48/0x4a/0x4c; 8 and 0x49 do not select there. So a no-op order of those cases still stores.
@@ -50,23 +41,6 @@ bool hexHasLiveEnemy(const BattleState& state, int hexId, int mySide) {
 }
 
 }  // namespace
-
-std::optional<int> nearestHexInRange(const std::unordered_map<int, int>& range, int toHex, int minDist,
-                                     int maxDist, int tieHex) {
-    int best = -1, bestDist = INT_MAX, bestTie = INT_MAX;
-    for (const auto& [hex, cost] : range) {
-        (void)cost;
-        const int d = hexDistance(hex, toHex);
-        if (d < minDist || d > maxDist) continue;
-        const int t = hexDistance(hex, tieHex);
-        if (d < bestDist || (d == bestDist && (t < bestTie || (t == bestTie && hex < best)))) {
-            bestDist = d;
-            bestTie = t;
-            best = hex;
-        }
-    }
-    return best >= 0 ? std::optional<int>(best) : std::nullopt;
-}
 
 bool AiTurnDriver::tick(AppContext& ctx) {
     // Visible notices block both planning and dispatch. BattleScreen filters
@@ -350,21 +324,17 @@ void AiTurnDriver::dispatchMoveOrAttack(AppContext& ctx, const AiOrder& order, i
             // the previous attempt queued (openNextModal always overwrites
             // turnModal_), so only the LAST attempt's outcome is what the
             // human actually sees and must dismiss.
-            const AttackResult r = screen_.devIssueAttack(ctx, targetHex / 100, targetHex % 100);
+            const auto [col, row] = hexColRow(targetHex);
+            const AttackResult r = screen_.devIssueAttack(ctx, col, row);
             if (r.ok) return;
         }
         if (tryAdjacentAttack(ctx, unitIdx, targetHex)) return;
-        if (tryRelocate(ctx, unitIdx, targetHex)) return;
-        if (screen_.aiSelectUnit(unitIdx)) issueDigInOrder(ctx, unitIdx);
-        return;
     }
 
-    // Not an attack target -- move toward it (the "shared move/attack tail"'s
-    // OTHER half, ai.md's own "walk toward the target" framing).
-    if (issueMove(targetHex / 100, targetHex % 100).ok) return;
-    if (const std::optional<int> step = closestReachableHexToward(targetHex, unit->hexId))
-        if (issueMove(*step / 100, *step % 100).ok) return;
-    if (screen_.aiSelectUnit(unitIdx)) issueDigInOrder(ctx, unitIdx);
+    // 4774a8..47758e. Only failure to find the route/stop falls through
+    // to action 4. A move that stops on the unit's own hex still counts.
+    if (!screen_.aiMoveToward(unitIdx, targetHex) && screen_.aiSelectUnit(unitIdx))
+        issueDigInOrder(ctx, unitIdx);
 }
 
 bool AiTurnDriver::tryAdjacentAttack(AppContext& ctx, int unitIdx, int targetHex) {
@@ -372,10 +342,10 @@ bool AiTurnDriver::tryAdjacentAttack(AppContext& ctx, int unitIdx, int targetHex
     const BattleUnit* unit = liveUnit(state, unitIdx);
     if (!unit) return false;
     const int side = unit->side;
-    const int col = targetHex / 100, row = targetHex % 100;
+    const auto [col, row] = hexColRow(targetHex);
     for (const auto& [nc, nr] : hexNeighbors(col, row)) {
         if (nc < 0 || nr < 0) continue;
-        const int hex = nc * 100 + nr;
+        const int hex = hexIdOf(nc, nr);
         if (hex == targetHex) continue;
         if (!hexHasLiveEnemy(state, hex, side)) continue;
         if (!screen_.aiSelectUnit(unitIdx)) continue;
@@ -394,34 +364,6 @@ bool AiTurnDriver::tryAdjacentAttack(AppContext& ctx, int unitIdx, int targetHex
     return false;
 }
 
-bool AiTurnDriver::tryRelocate(AppContext& ctx, int unitIdx, int targetHex) {
-    (void)ctx;
-    const BattleState& state = screen_.model().state;
-    const BattleUnit* unit = liveUnit(state, unitIdx);
-    if (!unit) return false;
-    const int fromHex = unit->hexId;
-    if (!screen_.aiSelectUnit(unitIdx)) return false;
-    const auto* range = screen_.devMoveRangePtr();
-    if (!range) return false;
-
-    // A port stand-in with no live counterpart: on this path the original walks toward the target through
-    // 00498000 or queues a Dig-In (00476e60 case 3, 00476e60.c:296-357; #230), and the executor's 0x75
-    // relocation (004780d0) is dead (ai.md 0x75 row). Moves to the nearest reachable hex 1 or 2 hexes out;
-    // ties to the one nearest the order's target, then the lowest hex id (nearestHexInRange, #267).
-    const std::optional<int> best = nearestHexInRange(*range, fromHex, 1, 2, targetHex);
-    return best && issueMove(*best / 100, *best % 100).ok;
-}
-
-OrderResult AiTurnDriver::issueMove(int col, int row) {
-    // str-663 pin (ai_turn_driver.h's own "MESSAGE-BAR AI STATUS" citation):
-    // set unconditionally at entry, matching input_ApplyMoveCommand's own
-    // unconditional-before-execution write -- not gated on the move actually
-    // succeeding (see that citation's own note on the resulting cosmetic
-    // edge case).
-    screen_.devSetAiStatusHint("Enemy Troops Moving");
-    return screen_.devIssueMove(col, row);
-}
-
 int AiTurnDriver::resolveMoveAdjacentTarget(int unitIdx, int targetHex) const {
     const BattleState& state = screen_.model().state;
     const BattleUnit* unit = liveUnit(state, unitIdx);
@@ -432,10 +374,10 @@ int AiTurnDriver::resolveMoveAdjacentTarget(int unitIdx, int targetHex) const {
     // Candidates: the target itself + its 6 neighbors [RE ai.md: "tries 5
     // candidate hexes around the (blocked) target"].
     std::vector<int> candidates = {targetHex};
-    const int col = targetHex / 100, row = targetHex % 100;
+    const auto [col, row] = hexColRow(targetHex);
     for (const auto& [nc, nr] : hexNeighbors(col, row)) {
         if (nc < 0 || nr < 0) continue;
-        candidates.push_back(nc * 100 + nr);
+        candidates.push_back(hexIdOf(nc, nr));
     }
     int best = -1, bestDist = INT_MAX;
     for (int hex : candidates) {
@@ -443,7 +385,7 @@ int AiTurnDriver::resolveMoveAdjacentTarget(int unitIdx, int targetHex) const {
         // extended (Stage 7 Wave 5 Task S, same reasoning as ai_planner.cpp's
         // bestAdjacentAttackHex): this candidate-scoring pre-filter doesn't
         // model the new stack-pair gate either, but the real move this picks
-        // still executes via devIssueMove -> executeMove -> stepCost, which
+        // still executes via applyMovePath -> executeMovePath, which
         // re-applies the full gate -- no bypass.
         if (state.unitsAt(hex).size() >= 2) continue;
         const int d = hexDistance(fromHex, hex);
@@ -453,13 +395,6 @@ int AiTurnDriver::resolveMoveAdjacentTarget(int unitIdx, int targetHex) const {
         }
     }
     return best >= 0 ? best : targetHex;
-}
-
-std::optional<int> AiTurnDriver::closestReachableHexToward(int targetHex, int fromHex) const {
-    const auto* range = screen_.devMoveRangePtr();
-    if (!range) return std::nullopt;
-    // Ties to the hex nearest the unit's own, then the lowest hex id (nearestHexInRange, #267).
-    return nearestHexInRange(*range, targetHex, 0, INT_MAX, fromHex);
 }
 
 }  // namespace cwg2

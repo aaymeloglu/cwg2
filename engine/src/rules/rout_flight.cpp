@@ -212,13 +212,35 @@ std::vector<int> fleeBuffer(const FleeReach& reach, int fromHexId, int toHexId) 
     return buffer;
 }
 
+// 00498000(..., 0) at 4976f2 and 47750f. The flood charged each predecessor
+// edge at the same live MP. Its terminal enemy step uses Attack (possibly
+// with a formation cost), but 004dca30 never admits that endpoint.
+std::optional<std::vector<int>> ordinaryMovePath(const BattleState& state, int unitIdx, int target,
+                                                 const FleeReach& reach, const RuleTables& t) {
+    if (!pathExists(reach, target)) return std::nullopt;
+    const BattleUnit& unit = state.units[size_t(unitIdx)];
+    const auto path = fleeBuffer(reach, unit.hexId, target);
+    const PathStepCost cost = [&](int from, int to, int) { return reach.costAt(to) - reach.costAt(from); };
+    const int stop = stopHexAlongPath(state, unitIdx, path, unit.mp, cost, /*fleeFlag=*/false, t);
+    if (stop == kNoFleeTarget) return std::nullopt;
+    if (stop == unit.hexId) return std::vector<int>{};
+
+    // The ordinary 'M' uses the same cheapest prefix up to the stop, but the
+    // executor collapses 1 MP to zero (45c665). In that case the last step,
+    // necessarily a one-point step, never runs. Submit only the walked prefix.
+    const auto last = std::find(path.begin(), path.end(), stop);
+    if (last == path.end()) return std::nullopt;
+    const bool shortStep = last != path.begin() + 1 && reach.costAt(*(last - 1)) == unit.mp - 1;
+    return std::vector<int>(path.begin() + 1, shortStep ? last : last + 1);
+}
+
 }  // namespace
 
 std::vector<int> withdrawalMovePath(BattleState& state, int unitIdx, const RuleTables& t) {
     if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return {};
     BattleUnit& unit = state.units[size_t(unitIdx)];
     if (!BattleState::occupiesBoard(unit) || isRouted(unit)) return {};
-    const FleeReach reach = floodWithdrawalRange(state, unitIdx, t);
+    const FleeReach reach = floodMoveDecisionRange(state, unitIdx, kDecisionFloodBudget, t);
     const BattleUnit* hq = commandingHqUnit(state, unit);
     // 49765b..497683 only initializes +0xe4. Unlike a rout, this never stores
     // the supply target (+0xe8) or retries a failed HQ leg in supply mode.
@@ -226,21 +248,16 @@ std::vector<int> withdrawalMovePath(BattleState& state, int unitIdx, const RuleT
     if (unit.fleeMode == 1 && !hq) return {};
     const int target = unit.fleeMode == 1 ? hqLegEnd(state, *hq, unitIdx, reach, t)
                                           : supplyFleeTarget(state, unitIdx, reach, t);
-    if (!pathExists(reach, target)) return {};
-    const auto path = fleeBuffer(reach, unit.hexId, target);
-    // 4976f2, 00498000(..., 0). The flood priced these same predecessor
-    // edges at the same live MP. A terminal enemy is never an admitted stop.
-    const PathStepCost cost = [&](int from, int to, int) { return reach.costAt(to) - reach.costAt(from); };
-    const int stop = stopHexAlongPath(state, unitIdx, path, unit.mp, cost, /*fleeFlag=*/false, t);
-    if (stop == kNoFleeTarget || stop == unit.hexId) return {};
+    return ordinaryMovePath(state, unitIdx, target, reach, t).value_or(std::vector<int>{});
+}
 
-    // The ordinary 'M' uses the same cheapest prefix up to the stop, but the
-    // executor collapses 1 MP to zero (45c665). In that case the last step,
-    // necessarily a one-point step, never runs. Submit only the walked prefix.
-    const auto last = std::find(path.begin(), path.end(), stop);
-    if (last == path.end()) return {};
-    const bool shortStep = last != path.begin() + 1 && reach.costAt(*(last - 1)) == unit.mp - 1;
-    return {path.begin() + 1, shortStep ? last : last + 1};
+std::optional<std::vector<int>> aiMovePath(const BattleState& state, int unitIdx, int target,
+                                           const RuleTables& t) {
+    if (unitIdx < 0 || size_t(unitIdx) >= state.units.size() || !hexAt(t.map, target)) return std::nullopt;
+    const BattleUnit& unit = state.units[size_t(unitIdx)];
+    const int budget = 10 * hexDistance(unit.hexId, target); // 4774b6..4774cb
+    const FleeReach reach = floodMoveDecisionRange(state, unitIdx, budget, t, target);
+    return ordinaryMovePath(state, unitIdx, target, reach, t);
 }
 
 RoutFlightResult executeRoutFlight(BattleState& state, int unitIdx, std::optional<FleeAttackHexes> attack,

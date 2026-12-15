@@ -3,7 +3,6 @@
 #include <array>
 #include <optional>
 #include <string>
-#include <unordered_map>
 
 #include "gamedata/aiprefs.h"
 #include "gamedata/roster.h"
@@ -14,26 +13,13 @@
 
 namespace cwg2 {
 
-// The hex of `range` (a move range: hex id -> cost) nearest `toHex`, at a distance in [minDist, maxDist];
-// nullopt if none. Equally near hexes go to the one nearest `tieHex`, then to the lowest hex id (#267), so
-// the pick does not depend on the map's iteration order. A stable stand-in until #230: the two driver
-// fallbacks that use it (closestReachableHexToward, tryRelocate) have no scan order in the original to
-// copy. The DRL funnel walks toward its target through 00498000 (#230) and repositions through 00435700.
-// The executor's 0x75 follow-up ai_DrlFindFallbackHex (004780d0, a ring scan in direction order) is dead:
-// g_AiOrderResult's only writer 00477660 is called only from 00483e50 (4841e7) with its message id, and no
-// 00483e50 call passes 0x75; FUN_004c3570 is the legacy executor 004c0be0's twin. The hex id
-// alone is no neutral key: a one-hex ring tie then always goes one column west, and the AI's armies drift
-// apart (Stage 54 evidence, re/export/stage54-evidence/).
-std::optional<int> nearestHexInRange(const std::unordered_map<int, int>& range, int toHex, int minDist,
-                                     int maxDist, int tieHex);
-
 // Stage 7 Task 14: the AI turn driver. Ports ai.md's two nested loops --
 // `ai_ProcessTurn`/`ai_DrlProcessTurn`'s ONE-order-per-idle-tick executor
 // (`ai.md "Entry points"/"Half-turn pacing"`) sitting on top of Task 13's
 // `planAiTurn` (the per-turn planner, `ai_DrlSetupTurnOrders`'s port) -- onto
 // this port's OWN order lanes: every dispatched order is executed by calling
 // the SAME `BattleScreenInput`/`BattleScreen` methods a human mouse click or
-// hotkey reaches (`devIssueMove`/`devIssueAttack`/`devIssueDigIn`/
+// hotkey reaches (`applyMovePath`/`devIssueAttack`/`devIssueDigIn`/
 // `devIssueRest`, all reused verbatim, per the coordinator's house rule --
 // "the whole point is the human lanes"), so the AI's half plays out visibly
 // through the exact same camera/animation/modal/sound machinery a human
@@ -85,33 +71,10 @@ std::optional<int> nearestHexInRange(const std::unordered_map<int, int>& range, 
 //                              shared move/attack tail
 //   - kTerminator(0x49)      -> ends the half (see "Half-end" below)
 //
-// The SHARED MOVE/ATTACK TAIL (dispatchMoveOrAttack): if targetHex holds a
-// live enemy, attempt devIssueAttack there; on rejection, two follow-up
-// analogs (g_AiOrderResult's sole other pinned values, ai.md "Follow-up
-// semantics"):
-//   - 0x72 (recompute-adjacent-and-retry): try attacking one of targetHex's
-//     6 neighbors instead, if it too holds a live enemy in range. ai.md's own
-//     text ("ai_DrlFindAdjacentFreeHex finds an adjacent alternate; re-issue
-//     as Attack(3) there") doesn't pin WHICH hex's neighbors ("adjacent to
-//     the target" vs "adjacent to the attacker") -- this port reads it as
-//     "adjacent to the target", the reading `ai_DrlFindAdjacentFreeHex`'s own
-//     name and the 0x4c executor-arm's IDENTICAL "5 candidate hexes around
-//     the (blocked) target" shape both support. JUDGED, cited.
-//   - tryRelocate, a port stand-in with no live counterpart: move to a
-//     reachable (devMoveRangePtr) hex 1-2 out from the UNIT'S OWN current
-//     hex. On this path the original walks toward the target through
-//     00498000 or queues a Dig-In (00476e60 case 3; #230); the executor's
-//     0x75 relocation (ai_DrlFindFallbackHex 004780d0) is dead (ai.md 0x75
-//     row, Stage 54).
-// If NEITHER follow-up finds a legal action, the order falls back to
-// issueDigInOrder() (ai.md: the funnel's own move-path-failure fallback
-// "queues a fresh Dig-In(4) order", 0x477574).
-// If targetHex is NOT a live-enemy hex (the move-to-combat-line/move-
-// adjacent/no-target cases), the tail instead tries devIssueMove(targetHex)
-// directly, then -- on rejection (target outside this turn's move range) --
-// the closest REACHABLE hex toward it (devMoveRangePtr's own cached range,
-// this port's stand-in for `state_RecomputeMoveRange`/`ExtractMovePath`'s
-// "walk toward the target" fallback), then Dig-In as the final fallback.
+// The shared move/attack tail first tries an eligible enemy target, then
+// the adjacent attack retry (0x72). Unresolved orders walk the extracted
+// path toward the target (4774a8..477567). Failed extraction or a missing
+// stop queues Dig In (477574), handled inline like other follow-ups.
 //
 // ================================ HALF-END ================================
 // The terminator picks the idle-unit tier (004c00b0), applies it without
@@ -124,7 +87,7 @@ std::optional<int> nearestHexInRange(const std::unordered_map<int, int>& range, 
 // way) via `devClearUndo()`. This driver ALSO clears it again at AI-HALF END
 // (before `devFinishEndTurn`), a judged EXTENSION beyond the letter of that
 // instruction: since this driver's own move orders DO go through
-// `devIssueMove` (which pushes onto the SAME shared undo_ stack a human's
+// `applyMovePath` (which pushes onto the SAME shared undo_ stack a human's
 // move does), leaving those AI-authored entries in place between this half's
 // end and the SAME side's next half-start would let the human, on their OWN
 // intervening turn, press Undo and roll back the computer's last move -- a
@@ -181,21 +144,8 @@ std::optional<int> nearestHexInRange(const std::unordered_map<int, int>& range, 
 //   - 663 "Enemy Troops Moving" -- `input_ApplyMoveCommand` (0044d4e0:14,
 //     `FUN_00434b70(0x1ed)`), gated only on `ai_IsAutoPlayEnabled()`, at the
 //     top of the SAME move-execution routine both a human's and the AI's own
-//     move orders funnel through. Ported as this driver's own private
-//     `issueMove()` wrapper (see below), the single call point every
-//     `devIssueMove` call site in this file now goes through, so the hint
-//     fires for free wherever a move is actually attempted -- matching the
-//     original's own "one call site inside the shared executor" shape
-//     rather than repeating the hint-set at each of this driver's own three
-//     `devIssueMove` sites. JUDGED: the original writes this UNCONDITIONALLY
-//     at entry, not gated on the move actually succeeding; this port does
-//     the same (before knowing `OrderResult::ok`), so a move attempt that
-//     ultimately falls through to a dig-in fallback can leave a stale
-//     "Enemy Troops Moving" showing through that fallback's own dispatch --
-//     a cosmetic mismatch inherent in the message bar's own last-write-wins
-//     nature (the SAME nature that lets 664 simply overwrite 662, and would
-//     let a genuine 665 overwrite either, had it been wired), not something
-//     this port invents.
+//     move orders funnel through. issueAiMoveToward writes it only when
+//     submitting a move, including a stop on the unit's own hex.
 // 00434b70's three callers pass only 0x1ec..0x1ee. String 665
 // ("Enemy Attack Imminent", 0x1ef) has no message-bar call (#18).
 // `BattleScreen::devSetAiStatusHint()` is the dev seam both call sites use.
@@ -349,23 +299,9 @@ private:
     void dispatchMoveOrAttack(AppContext& ctx, const AiOrder& order, int targetHex, bool selected = false);
     // 0x72 analog: try attacking one of targetHex's own 6 neighbors.
     bool tryAdjacentAttack(AppContext& ctx, int unitIdx, int targetHex);
-    // Port stand-in (no live counterpart; the original walks through 00498000 or digs in, #230; 0x75 is
-    // dead): move to a reachable hex 1-2 out from the unit's own; ties toward targetHex.
-    bool tryRelocate(AppContext& ctx, int unitIdx, int targetHex);
     // ai.md's own 0x4c shape: -1 (no-op) if already at targetHex, else the
     // least-distant free candidate among {targetHex} + its 6 neighbors.
     int resolveMoveAdjacentTarget(int unitIdx, int targetHex) const;
-    // The closest devMoveRangePtr() hex to `targetHex` -- this port's "walk
-    // toward the target" fallback; ties to the hex nearest `fromHex` (the
-    // unit's own). nullopt if nothing's selected/reachable.
-    std::optional<int> closestReachableHexToward(int targetHex, int fromHex) const;
-    // str-663 pin (this header's own "MESSAGE-BAR AI STATUS" section): the
-    // ONE call point every devIssueMove() call site in this file goes
-    // through, so "Enemy Troops Moving" fires wherever a move is actually
-    // attempted, matching input_ApplyMoveCommand's own single shared call
-    // site rather than repeating the hint-set at each of this file's own
-    // three devIssueMove() sites.
-    OrderResult issueMove(int col, int row);
     BattleScreen& screen_;
     const Roster& roster_;
     const SpreadTable& unitTypes_;

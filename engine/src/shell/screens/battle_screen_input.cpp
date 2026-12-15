@@ -87,7 +87,7 @@ void BattleScreenInput::playRow(size_t rowIndex) {
 void BattleScreenInput::rejectHint(const std::string& reason, const std::string& fallback) {
     // A complete no-op while the acting side is AI-controlled (Q12; currentSide is
     // read fresh every call). The move rejections and an unaffordable Rest tier funnel
-    // here, the AI driver's tryRelocate fallback included; the Dig In / Formation / Rest
+    // here. The Dig In / Formation / Rest
     // pre-check refusals are silent (#272); attack rejections go through
     // presentRefusalCue, which carries the same gate.
     if (model_.state.aiControlled[size_t(model_.state.currentSide)]) return;
@@ -195,6 +195,23 @@ OrderResult BattleScreenInput::issueMoveOrder(int toHexId, bool silentRejection)
     const OrderResult result = applyMovePath(unitIdx, std::move(path));
     if (!result.ok && !silentRejection) rejectHint(result.reason, "No, sir");
     return result;
+}
+
+bool BattleScreenInput::issueAiMoveToward(int unitIdx, int targetHex) {
+    if (model_.selectedUnit != unitIdx || ownSideSelection() != unitIdx) return false;
+    auto path = aiMovePath(model_.state, unitIdx, targetHex, ruleTables());
+    if (!path) return false;
+    hud_.setStatusText("Enemy Troops Moving"); // 0044d4e0, before execution
+    if (path->empty()) {
+        // 0044d4e0 clears entrenchment even when 0045c1e0 returns at
+        // 45c250..45c267 (the current hex), then still calls 0044a670.
+        model_.state.units[size_t(unitIdx)].dugIn = false;
+        refreshUnitMorale(model_.state, unitIdx, ruleTables());
+        closeOrder(unitIdx);
+    } else {
+        applyMovePath(unitIdx, std::move(*path));
+    }
+    return true;
 }
 
 void BattleScreenInput::resolveWithdrawal(bool yes) {

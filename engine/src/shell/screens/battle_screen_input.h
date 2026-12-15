@@ -163,6 +163,8 @@ public:
     // the modal (45c9ed). An AI seat never asks (00477660 answers 7).
     // A hotseat game (no AI) asks on both sides' moves (§6.2).
     OrderResult issueMoveOrder(int toHexId, bool silentRejection = false);
+    // 00476e60. True when a move command was submitted, including a stop in place.
+    bool issueAiMoveToward(int unitIdx, int targetHex);
     bool withdrawalPending() const { return pendingWithdrawal_.has_value(); }
     void resolveWithdrawal(bool yes);
     struct PendingBoardExit {

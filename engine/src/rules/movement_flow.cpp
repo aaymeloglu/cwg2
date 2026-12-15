@@ -421,10 +421,8 @@ OrderResult executeMovePath(BattleState& state, int unitIdx, std::span<const int
     // unit leaves the roster, so the store it should have skipped is never read. Undo restores the
     // whole record from a snapshot taken at submit, before the executor runs, so `entry.before` keeps
     // the pre-move stat9.
-    // 45cc0a, where the entry store would be the lasting value, is taken when the destination is the
-    // current hex, -1 or 99999 (45c250..45c267). No caller reaches it: 44d4e0 passes only validated
-    // destinations, 497d68 is guarded by != 99999 and != the current hex (497d45..497d59), and 44d78b
-    // moves to a found hex other than the unit's own (retreatOrDestroy's guard).
+    // The computer's stop in place (45c250..45c267) only has the entry
+    // store. issueAiMoveToward handles this before calling applyMovePath.
     refreshUnitMorale(state, unitIdx, tables);
 
     if (undo) {
@@ -488,7 +486,7 @@ int enemyEntryCost(BattleUnit unit, int from, int to, const RuleTables& t) {
     return cost > 0 ? cost : kBlockedMoveCost;
 }
 
-// 0045e900. A voluntary withdrawal uses Move (flee=0), the rout and retreat use Flee.
+// 0045e900. A voluntary withdrawal and the AI use Move (flee=0), the rout and retreat use Flee.
 int decisionEdgeCost(const BattleState& state, int unitIdx, int fromHexId, int toHexId, int zocMp,
                      const RuleTables& tables, std::optional<FleeMode> flee) {
     for (const int hex : {toHexId, fromHexId}) {
@@ -510,7 +508,7 @@ int decisionEdgeCost(const BattleState& state, int unitIdx, int fromHexId, int t
     return cost > 0 ? cost : kBlockedMoveCost;
 }
 
-// 0045e520 (45e612..45e8ce). Both withdrawal and flight decisions keep raw
+// 0045e520 (45e612..45e8ce). The decision floods keep raw
 // costs beyond the unit's MP, without collapsing a remainder of 1.
 //   - Budget -1 is UNITTYPE MP when flee is set (45e612..45e659).
 //   - A popped hex takes its cost and predecessor (45e70d, 45e713). An enemy-occupied one is not
@@ -521,7 +519,8 @@ int decisionEdgeCost(const BattleState& state, int unitIdx, int fromHexId, int t
 //     queued again) only by a strictly lower cost (45e81e); an unqueued one is queued only if never
 //     popped (45e883).
 FleeReach floodDecisionRange(const BattleState& state, int unitIdx, int budget, const RuleTables& tables,
-                             std::optional<FleeAttackHexes> attack, std::optional<FleeMode> mode) {
+                             std::optional<FleeAttackHexes> attack, std::optional<FleeMode> mode,
+                             int target = -1) {
     constexpr size_t kHexIds = 100 * 100;
     FleeReach reach;
     reach.cost.assign(kHexIds, kBlockedMoveCost);
@@ -537,6 +536,7 @@ FleeReach floodDecisionRange(const BattleState& state, int unitIdx, int budget, 
         const auto [hexId, cost, pred] = open.pop();
         reach.cost[size_t(hexId)] = cost;
         reach.pred[size_t(hexId)] = pred;
+        if (hexId == target) break; // Its predecessor chain is final.
         if (enemyOccupied(state, unit.side, hexId)) continue;
 
         const auto [col, row] = hexColRow(hexId);
@@ -564,8 +564,9 @@ FleeReach floodFleeRange(const BattleState& state, int unitIdx, int budget, cons
     return floodDecisionRange(state, unitIdx, budget, tables, attack, mode);
 }
 
-FleeReach floodWithdrawalRange(const BattleState& state, int unitIdx, const RuleTables& tables) {
-    return floodDecisionRange(state, unitIdx, 1000, tables, std::nullopt, std::nullopt);  // 497632
+FleeReach floodMoveDecisionRange(const BattleState& state, int unitIdx, int budget, const RuleTables& tables,
+                                 int target) {
+    return floodDecisionRange(state, unitIdx, budget, tables, std::nullopt, std::nullopt, target);
 }
 
 // 0045d650: from `toHexId` back along the predecessors to `fromHexId`. A target of 99999 or one the
