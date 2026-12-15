@@ -3050,7 +3050,8 @@ void BattleScreen::update(AppContext& ctx, double dtSeconds) {
 
     // 4d0045..4d00e9 compares whole seconds with strict >, stops the timer, then
     // submits End Turn after the timed notice. Let an in-flight action finish first.
-    if (turnSecondsLeft_ && *turnSecondsLeft_ <= -1 && !model_.placingCommanderOrg) {
+    if (turnSecondsLeft_ && *turnSecondsLeft_ <= -1 && !model_.placingCommanderOrg &&
+        !(ctx.screens && ctx.screens->noticeOpen())) {
         turnSecondsLeft_.reset();
         if (aiControlsCurrentSide() && aiDriver_) {
             aiDriver_->endHalf(ctx);

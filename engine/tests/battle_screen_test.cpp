@@ -4289,6 +4289,30 @@ TEST_CASE("Task 8.5: the Rest button opens the SAME modal the hotkey does, via a
     CHECK(s.resupplyModal()->selectedTier() == SupplyTier::kFull);  // default
 }
 
+TEST_CASE("#303: a supply notice cannot hide the turn expiry warning", "[timer263][ladder303]") {
+    Harness h;
+    ScreenManager manager([](GamePhase) { return std::unique_ptr<Screen>{}; });
+    h.ctx.screens = &manager;
+    Prefs prefs;
+    prefs.timeLimit = TimeLimit::Min5;
+    h.ctx.prefs = &prefs;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    pressEnter(s, h.ctx);
+    BattleScreenTestApi::setSupplyPoolForTest(s, 0, 0);
+    REQUIRE(pressHudButton(s, h.ctx, BattleHud::kRestButtonIndex));
+    REQUIRE(manager.noticeOpen());
+    s.update(h.ctx, 301);
+    CHECK_FALSE(s.turnModalOpen());
+    s.update(h.ctx, 31);
+    CHECK_FALSE(s.resupplyModalOpen());
+    manager.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE_FALSE(manager.noticeOpen());
+    s.update(h.ctx, 0.01);
+    REQUIRE(s.turnModalOpen());
+    CHECK(BattleScreenTestApi::turnModalText(s) == "Time just ran out.");
+}
+
 TEST_CASE("#303 Rest and Dig In require a choice, or proceed at No without a ladder", "[ladder303]") {
     for (bool digIn : {false, true}) {
         // 3/8 supply, strength 77, supply cost 5. Half costs 48, Full costs 240.
