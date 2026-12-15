@@ -879,7 +879,17 @@ void overlayTour(Proc& p) {
         return ok;
     };
     const auto tent = [&] { return dynamic_cast<CommandTentScreen*>(T::overlayForTest(*b)) != nullptr; };
-    if (!menuCommand(p, menu_cmd::kCommandTent) || !is("the Command Tent after its menu item", tent())) return;
+    if (!is("a Command Tent menu item", menuCommand(p, menu_cmd::kCommandTent))) return;
+    // #246: the menu requires the picked side's half. In autoplay only side 0 passes
+    // the additional panel gate, even when the player picked side 1.
+    const int side = before.currentSide;
+    const bool autoplay = before.aiControlled[0] && before.aiControlled[1];
+    if (side != before.viewerSide() || (before.aiControlled[side] && !(autoplay && side == 0))) {
+        is("silent refusal of the Command Tent", !b->overlayOpen() && !p.screens->noticeOpen());
+        is("an unchanged battle after refusal", b->model().state == before);
+        return;
+    }
+    if (!is("the Command Tent after its menu item", tent())) return;
     p.renderOnce();
     p.down(CommandTentScreen::hotspotRect(TentHotspot::kCasualty));
     if (is("the casualty report from the tent", dynamic_cast<ReportScreen*>(T::overlayForTest(*b)) != nullptr)) {
