@@ -7,7 +7,7 @@
 
 #include "gamedata/turn_schedule.h"
 #include "rules/combat.h"
-#include "rules/combat_basics.h"  // roundHalfAway (00475250)
+#include "rules/combat_basics.h"
 #include "rules/movement.h"  // hexColRow/hexIdOf/hexNeighbors
 #include "rules/org_chart.h"
 #include "rules/retreat.h"   // admitsUnit (004dca30)
@@ -166,23 +166,16 @@ EndHalfResult TurnController::endHalf(BattleState& state, const RuleTables& tabl
 
 std::vector<ArrivalInfo> TurnController::closeHalf(BattleState& state, const RuleTables& tables, bool dayHalf) {
     if (state.fogOfWar) refreshSpotting(state, tables);  // 004bf710 before 004c0070
-    // 1. end-half work for the ENDING side. state_EndSideHalf itself (TOP of
-    //    the original function, BEFORE the flip, orders.md §5a) was never
-    //    chased past its on-board (vestigial) reinforcement pass by RE-prep
-    //    A -- nothing ported from IT. But state_AdvanceTurnCampaign's own
-    //    004c0070 wrapper (ui.tsv:404, Stage 6 Task 7 spec review's
-    //    callgraph re-walk) runs a reinforcement-arrival pass for the ending
-    //    side, at the turn value still in effect -- ported here, before the
-    //    flip. Its placements are real (mutates state.units/unitsByHex_) AND
-    //    surfaced (round-3 spec review: the earlier "silent by design"
-    //    reading is REFUTED -- state_ArriveReinforcements never branches on
-    //    a mode, so there is no code-level basis for suppressing this pass's
-    //    modal while showing the other's; see orders.md §5c's own REFUTED
-    //    note).
     const int endingSide = state.currentSide;
     std::vector<ArrivalInfo> arrivals = arriveReinforcements(state, endingSide, state.turn, tables);
-    // 1b. 0045a8a0 for the ending side (4bf7b9 pushes [0x5f3164]), after its arrivals: an arrival that
-    //     takes a VP hex accrues it this half (#108, pins-vp.md §2).
+    // 4bf758..4bf790, after arrivals and before scoring. 00467bf0 takes four points
+    // per started 25 toward zero, without refreshing stat9.
+    for (BattleUnit& unit : state.units) {
+        if (unit.side != endingSide || unit.historyStat == 0 || state.removedFromRoster(unit)) continue;
+        const int step = 4 * ceilAwaySlack(unit.historyStat * 4.0 * 0.01);
+        unit.historyStat -= std::clamp(step, std::min(0, unit.historyStat), std::max(0, unit.historyStat));
+    }
+    // 0045a8a0: an arrival that takes a VP hex accrues it this half (#108, pins-vp.md §2).
     accrueHeldHexVp(state, tables.map, endingSide, dayHalf);
     return arrivals;
 }
