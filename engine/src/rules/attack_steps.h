@@ -32,7 +32,7 @@ struct AttackStepInputs {
     const LiveRuleTables& tables;  // the map writable for the tails' Abatis strip (#61, stripAbatisAt)
     Rng& rng;                     // firepower (00466490) and leader rolls; stat decrements draw nothing (T2b)
     const StatRollInputs& rolls;  // difficulty, 00466610 boost and the attack's decrement record
-    int attackerIdx = -1;                      // A0: tells fireShot the attacker's shots from the defenders'
+    int attackerIdx = -1;                      // A0: tells shotFirePower the attacker's shots from the defenders'
     const AttackTestSeam* testSeam = nullptr;  // AttackOptions::testSeam (T2a), null outside tests
     struct SeamShots {
         size_t attacker = 0;
@@ -59,21 +59,17 @@ int menHeldAtTail(const AttackStepInputs& in, int unitIdx);
 // has one attacker slot (the second, 0x519e3c, is an existing bound).
 FirepowerRowSums reportFirepowerSums(const AttackStepInputs& in, const std::vector<int>& defenders);
 
-// One shot in the original's order: firepower (004654d0 / 00465830, one draw), severity (00462700, no
-// draw), casualties with the leader roll (00462a60 -> 00462b80). `leaderArg` is 00462a60's
-// arrival/sentinel argument (0 or 99999 roll, anything else does not); `leaderRearBonus` its +0.05
-// (rollLeaderCasualty). The men lost add to *casualtyAccumulator. The one consumer of the T2a test seam's
-// firepower override and leader stub.
+// Apply a rounded amount to one victim. 00462700 computes severity without
+// another firepower draw. 00462a60 then applies casualties and rolls for the leader.
 struct ShotResult {
-    int firePower = 0;
     double severity = 0.0;
     CasualtyResult casualties;
 };
-// `shooterSlotOutcome` scales the firepower (after the seam override) before the severity, as
-// scaleBySlotOutcome: 0048dee0's seeded attacker slot (48e133..48e184); 0 elsewhere.
-ShotResult fireShot(AttackStepInputs& in, int shooterIdx, int victimIdx, const FirePowerContext& fire,
-                    SeverityInputs severity, int leaderArg, bool leaderRearBonus, int* casualtyAccumulator,
-                    int shooterSlotOutcome = 0, double defenderScale = 1.0);
+ShotResult fireShot(AttackStepInputs& in, int shooterIdx, int victimIdx, int amount,
+                    SeverityInputs severity, int leaderArg, bool leaderRearBonus, int* casualtyAccumulator);
+
+// 48eae9..48eb68. Apply to the shared 004654d0 result, before indirect scaling and rounding.
+double rangedTargetMultiplier(size_t count, int defenderRange, StackTargetChoice choice);
 
 // A firepower amount scaled by its shooter's slot outcome: x0.25 for 1 ([0x4ea478]), x1/6 for 2
 // ([0x4ea480]), each product rounded by 00475250 (half away from zero); any other value leaves it. The
@@ -84,10 +80,9 @@ inline int scaleBySlotOutcome(int amount, int slotOutcome) {
     return amount;
 }
 
-// fireShot's two halves, for the melee volleys, which compute every firepower first and scale it before
-// the severity: the firepower draw (with the seam's override) ...
+// The firepower draw, including the test seam override.
 int shotFirePower(AttackStepInputs& in, int shooterIdx, int victimIdx, const FirePowerContext& fire);
-// ... and the casualties of a given 00462700 fraction (00462a60, with its leader roll).
+// Casualties from a 00462700 fraction, including the 00462a60 leader roll.
 CasualtyResult applyShotCasualties(AttackStepInputs& in, int victimIdx, double severity, int leaderArg,
                                    bool leaderRearBonus, int* casualtyAccumulator);
 

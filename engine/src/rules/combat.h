@@ -217,16 +217,6 @@ enum class MeleeDispatchReason { kOrdinary = 0, kRear = 1, kSurprise = 2 };
 // the original: the scale-down block (004654d0:51-59, 00465830:40-47), x0.1 for a
 // Range > 1 shooter and x1/3 for class 1 or 2.
 //
-// `twoDefenderStack`/`stackChoice` (Wave 5 Task M, Arm A "fish in a
-// barrel"): both default to the no-op reading (false/kNone) so every
-// pre-existing call site (melee, single-defender, return-fire) is
-// unaffected. resolveAttack's own kRangedMutual FORWARD per-defender loop is
-// the ONLY call site that ever passes `twoDefenderStack=true` -- the pinned
-// mechanic [RE FUN_0048e740:112-130] lives entirely inside that wrapper's
-// own forward loop, never its return-fire round (no `DAT_004f9ee8` read
-// anywhere in 0048e740's own return-fire block, lines 196-291). See
-// firePowerCore's own citation for the exact multiplier table and the raw
-// disasm this task re-derived it from.
 // Original FUN_004654d0 sixth argument: 0 or 1; FUN_00465830 fixes mode 1.
 enum class FirePowerCoverMode { kPreparedOrNatural, kNaturalForMelee };
 
@@ -236,15 +226,9 @@ enum class FirePowerFormula { kForward, kHandToHand };
 struct FirePowerContext {
     FirePowerFormula formula = FirePowerFormula::kForward;
     bool scaleDownFlag = false;
-    bool twoDefenderStack = false;
-    StackTargetChoice stackChoice = StackTargetChoice::kNone;
     FirePowerCoverMode coverMode = FirePowerCoverMode::kNaturalForMelee;
     // DAT_004ee810 lasts for the whole rear-attack resolution, including return shots.
     bool coverRearState = false;
-    // 0048e740:136-155 (indirectFireMultiplier, indirect_fire.h): set only on the
-    // FORWARD shot of an indirect attack; the return-fire context keeps 1.0
-    // (the counter-fire multipliers :245-260 are #11, out of scope).
-    double indirectFireMultiplier = 1.0;
 };
 
 int attackFirePowerTotal(const BattleState& state, int attackerIdx, int defenderIdx,
@@ -960,22 +944,11 @@ struct DefenderBreak {
 
 // Top-level: resolves ONE full attack order against every occupant of
 // `targetHexId` (combat.md's "Live per-attack call sequence", steps 1-6).
-// Order: (1) rear-attack determination; (2) for EACH defender occupying the
-// hex, in `state.unitsAt` order: firepower total -> severity -> apply
-// casualties (+ conditional leader roll) -> rout/retreat check -> resolve;
-// (3) a RETURN-FIRE round (the defender(s) firing back at the attacker) --
-// gated on the attacker's own weapon Range column != 1 (this port's own
-// reading of the brief's "return-fire round applies to 0048aba0/e740/c510"
-// pin, i.e. every wrapper EXCEPT the medium-range one, 0048dee0) AND on the
-// FIRST defender being within its OWN weapon reach of the attacker's hex
-// (Stage 6 Task 15 Batch C3: melee keeps mutual fire, out-of-reach artillery
-// duels stay one-sided -- a behavioral range-reach gate, NOT the full
-// WEAPON.TXT range-accuracy array, which stays unported) -- using
-// the FIRST defender's own stats as the "shooter" role, and passing
-// rearAttack=false (rear-attack is a FORWARD-round-only mechanic -- Stage 6
-// Task 15 F2 raw-disasm of all three return-fire wrappers, combat.md backlog
-// item 8: the original neither recomputes nor reuses the rear flag on the
-// return-fire round). Sets
+// Short and long fire share one forward amount across the target hex. Each
+// defender gets its own scaling, severity and casualty roll before the morale
+// pass. Long fire retains a separate return shot from the primary defender
+// if the attacker is in reach (#11). Melee follows its own exchange sequence.
+// A successful attack sets
 // `BattleUnit::fired`/`movedThisHalf` on the attacker on success (orders.md/
 // gameplay.md's own "fired flag blocks re-attack"/"attack also counts as
 // this half's action" pins) and clears `undo` (gameplay.md §5: "attacks

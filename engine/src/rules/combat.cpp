@@ -203,8 +203,6 @@ double firePowerCore(const BattleState& state, int attackerIdx, int defenderIdx,
                      const TileInfoTable& tileInfo, const ScenarioMap& map, double rngTerm,
                      const FirePowerContext& context, int difficulty) {
     const bool isReturnFire = context.formula == FirePowerFormula::kHandToHand;
-    const bool twoDefenderStack = context.twoDefenderStack;
-    const StackTargetChoice stackChoice = context.stackChoice;
     const BattleUnit& attacker = state.units[size_t(attackerIdx)];
     // Out-of-supply handling DIFFERS between the two live firepower functions
     // (Stage 7 Task 9 Wave 2, Item A -- read in full this pass):
@@ -421,58 +419,6 @@ double firePowerCore(const BattleState& state, int attackerIdx, int defenderIdx,
     // `_DAT_004ea310` = 1/6 rather than zeroed.
     if (isReturnFire && attacker.supply == 0) firePowerD *= (1.0 / 6.0);
 
-    // Stack-target-choice split (Wave 5 Task M, Arm A "fish in a barrel")
-    // [RE FUN_0048e740:112-130, re-verified this task both by a goto-trace
-    // of the decompiled C AND an independent raw x86 disassembly (capstone,
-    // gamefiles/WIN95/Cwg2.exe VA 0x48eae9-0x48eb4c) -- the two agree with
-    // each other]. Gated on the SAME attacker weapon Range this function
-    // already computed (`attackerWeaponRange`, since this whole per-defender
-    // multiplier chain only exists inside FUN_0048e740, the Range>1
-    // wrapper) AND `twoDefenderStack` (the caller's own echo of
-    // `DAT_00519e78==2`, true only for resolveAttack's kRangedMutual FORWARD
-    // per-defender loop -- attackFirePowerTotal's own citation). Applied to
-    // THIS defender's own weapon Range (`defenderWeaponRange`) BEFORE the
-    // final round+clamp (attackFirePowerTotal's own citation) -- matching
-    // the original's exact op-order: `local_20` (== firePowerD here)
-    // accumulates every multiplicative term including this one, then a
-    // SINGLE `FUN_00475250` round happens right before attackSeverity.
-    //
-    // `stackChoice==kJustArtillery` reproduces `DAT_004f9ee8==0`; anything
-    // else (kBothUnits/kJustCombat/kNone) reproduces the flag's own
-    // default-1 reading -- one boolean test suffices because "Just
-    // Artillery" is the ONLY value that ever flips the shared flag off its
-    // default in EITHER dialog (StackTargetChoice's own citation).
-    // Constants raw-PE-verified this task (file 0xe8e78/0xe8ea0/0xe8ea8):
-    //   Just Artillery: Range>=2 defender x1.25 (_DAT_004ea4a0), Range<2
-    //     defender x0.25 (_DAT_004ea478) -- concentrate fire on the battery,
-    //     all but spare the other occupant.
-    //   Both Units (the AI/no-click default): x0.75 (_DAT_004ea4a8) applied
-    //     to BOTH defenders UNIFORMLY, regardless of range -- own disasm
-    //     correction, CONFIRMED by the team lead after independent review:
-    //     an early brief read the Range<2 defender as untouched (x1.0)
-    //     under Both Units; the real jump targets (0x48eb12's `cmp
-    //     [519e78],2 / jne 0x48eb50` falls through, on a match, straight
-    //     into the SAME 0x48eb31 gate the Range>=2 arm reaches via its own
-    //     `cmp ebp,1 / jg 0x48eb31`) show the Range<2 arm reaching the 0.75
-    //     multiply unconditional on range -- both a goto-trace of the
-    //     decompiled C and the raw disasm agree on this, independently. See
-    //     re/notes/combat.md's own "Wave 5 Task M" section for the full
-    //     writeup (trigger conditions, the shared DAT_004f9ee8 flag, the
-    //     button-table corroboration) -- this is the authoritative record so
-    //     the x1.0 misreading can't resurface.
-    if (twoDefenderStack && attackerWeaponRange >= 2) {
-        const bool justArtillery = stackChoice == StackTargetChoice::kJustArtillery;
-        const int defenderWeaponRange = weaponIntCol(state.units[size_t(defenderIdx)], weapons, "Range", 0);
-        if (defenderWeaponRange >= 2) {
-            firePowerD *= justArtillery ? 1.25 : 0.75;
-        } else {
-            firePowerD *= justArtillery ? 0.25 : 0.75;
-        }
-    }
-    // 0048e740:136-155 indirect multiplier (Stage 14 #10): 1.0 except on an
-    // indirect attack's forward shot (FirePowerContext's own citation).
-    firePowerD *= context.indirectFireMultiplier;
-
     return firePowerD;
 }
 
@@ -531,8 +477,7 @@ double firePowerDeterministic(const BattleState& state, int attackerIdx, int def
                               const SpreadTable& unitTypes, const SpreadTable& weapons, const TerrFxTable& terrFx,
                               const TransFxTable& transFx, const TileInfoTable& tileInfo, const ScenarioMap& map,
                               const FirePowerContext& context, int difficulty) {
-    // Current deterministic callers use the no-op stack choice (false/kNone);
-    // the context keeps that choice explicit without consuming RNG.
+    // Estimates use the unweighted base with a neutral random factor.
     return firePowerCore(state, attackerIdx, defenderIdx, unitTypes, weapons, terrFx, transFx, tileInfo, map,
                          1.0, context, difficulty);
 }
@@ -1513,11 +1458,6 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
     BattleState& state = in.state;
     const RuleTables t = in.tables;
     const int primaryDefenderIdx = defenders.empty() ? -1 : defenders[0];
-    // Wave 5 Task M, Arm A gate: `DAT_00519e78==2`'s own port-side echo -- true only for the kRangedMutual
-    // FORWARD loop with a genuine 2-occupant target hex (never true for a Specialist attack, which has already
-    // collapsed `defenders` to size 1; Arm A/B are mutually exclusive in real play, see stackChoiceRequired's
-    // own citation).
-    const bool twoDefenderStack = result.dispatch == CombatDispatch::kRangedMutual && defenders.size() == 2;
     const bool shortRange = result.dispatch == CombatDispatch::kShortNoReturn;
     // The attacker slot [0x519e48], seeded from the attacker's +0xac at CR 1 setup (496024/49602a), as melee
     // seeds it (MeleeExchange). The order path has no +0xac gate, so a routed (2) unit can open a ranged or
@@ -1539,6 +1479,10 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
     if (shortRange)
         for (int defenderIdx : defenders)
             applyRoleDecrement(in, defenderIdx, TerrainDamageClass::kDefend, std::nullopt);
+    // 48e129 / 48ea16 compute one forward amount against slot zero. An empty
+    // scatter has no victim from which to read the firepower terms.
+    int amount = defenders.empty() ? 0 : shotFirePower(in, attackerIdx, primaryDefenderIdx, {});
+    if (shortRange) amount = scaleBySlotOutcome(amount, attackerSlot);  // 48e133..48e184
     // 00463840 calls 00434230(target, shooter), also for a non-adjacent shot.
     const int dir = defenders.empty() ? -1 : hexFacingDirection(result.defenderHexIdAtStart, attackerHexAtStart, t.map);
     for (size_t slot = 0; slot < defenders.size(); ++slot) {
@@ -1548,34 +1492,21 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
         // 48e1ed / 48ea9c classify each slot. Only Range 1 writes the attacked-from bytes.
         const auto reason = classifyAndMarkDefender(state, defenderIdx, dir, t.unitTypes, shortRange);
         if (reason == MeleeDispatchReason::kRear) result.rearAttack = true;
-        double defenderScale = reason == MeleeDispatchReason::kOrdinary ? 1.0 : 1.5;
-        // 48e1ca / 48eadf: halve before rounding, independently of the severity multiplier.
-        if (predictions[slot] != MoraleOutcome::kStandFast) defenderScale *= 0.5;
-        // 48eb50..48eb68: a lone long-range defender takes another factor before the same rounding.
-        if (!shortRange && defenders.size() == 1 && weaponIntCol(defender, t.weapons, "Range", 0) > 1)
-            defenderScale *= 1.5;
-        // A Range >= 1 attacker: the old gate's Range-0 term made the flag 0 (0048dee0 / 0048e740 pass 0).
-        // 0048e740 (48eb98..48ebed) uses this defender slot's mark, after any scatter.
-        const double forwardIndirectMultiplier =
-            opts.indirect ? indirectFireMultiplier(opts.indirect->hit, defender.spotted, indirectLos) : 1.0;
-        const FirePowerContext fire{.formula = FirePowerFormula::kForward,
-                                    .scaleDownFlag = false,
-                                    .twoDefenderStack = twoDefenderStack,
-                                    .stackChoice = opts.choice,
-                                    .coverMode = FirePowerCoverMode::kNaturalForMelee,
-                                    .coverRearState = false,
-                                    .indirectFireMultiplier = forwardIndirectMultiplier};
-        // Main/forward round: the defender is the victim -> Prepared cover is eligible (Batch C2).
-        // The leader roll's rear argument (00462a60 arg 5, +0.05 at 462bda) is fixed per wrapper, not the
-        // attack's rear flag (#72): 0048dee0 pushes 1 (48e26a); 0048e740 pushes ebx, zeroed at 48ea4f and
-        // not rewritten before 48ec5a.
-        // 0048dee0 scales its shot by the seeded slot, x0.25 for 1 and x1/6 for 2 (48e133..48e184, after
-        // 004654d0 at 48e129). 0048e740's forward fire has no such scale: its x0.25 / x1/6 at 48ee31..48ee66
-        // is the counter-battery shot of a defender, keyed on that defender's slot (#11).
+        // 48ea51 reloads the base amount for each long-range defender. Short
+        // fire carries EDI (48e21e, 48e2ee) into the next iteration instead.
+        double power = amount;
+        if (reason != MeleeDispatchReason::kOrdinary) power *= 1.5;
+        if (predictions[slot] != MoraleOutcome::kStandFast) power *= 0.5;
+        if (!shortRange) {
+            power *= rangedTargetMultiplier(defenders.size(), weaponIntCol(defender, t.weapons, "Range", 0), opts.choice);
+            if (opts.indirect) power *= indirectFireMultiplier(opts.indirect->hit, defender.spotted, indirectLos);
+        }
+        const int rounded = roundHalfAway(power);
+        if (shortRange) amount = rounded;
+        // 48e26a / 48ec5a: the leader bonus depends only on the wrapper (#72).
         const SeverityInputs severity{.victimSlotOutcome = static_cast<int>(predictions[slot])};
-        const ShotResult shot = fireShot(in, attackerIdx, defenderIdx, fire, severity,
-                                         /*leaderArg=*/0, /*leaderRearBonus=*/shortRange,
-                                         &result.defenderCasualties, shortRange ? attackerSlot : 0, defenderScale);
+        const ShotResult shot = fireShot(in, attackerIdx, defenderIdx, rounded, severity,
+                                         /*leaderArg=*/0, /*leaderRearBonus=*/shortRange, &result.defenderCasualties);
         defenderCasualtiesByIdx.emplace_back(defenderIdx, shot.casualties.menKilled);
         tallyLeaderCasualty(result, shot.casualties, /*victimIsAttacker=*/false);
         // Stage 8 W3 per-attack org/health decrement, DEFENDER role (severityClass 3), in the forward step:
@@ -1647,15 +1578,10 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
     if (result.dispatch == CombatDispatch::kRangedMutual && primaryDefenderIdx >= 0 &&
         state.units[size_t(primaryDefenderIdx)].men > 0 &&
         returnShotInReach(state, t.weapons, primaryDefenderIdx, attackerIdx)) {
-        const FirePowerContext fire{.formula = FirePowerFormula::kForward,
-                                    .scaleDownFlag = false,
-                                    .twoDefenderStack = false,
-                                    .stackChoice = StackTargetChoice::kNone,
-                                    .coverMode = FirePowerCoverMode::kPreparedOrNatural,
-                                    .coverRearState = false,
-                                    .indirectFireMultiplier = 1.0};
-        // The attacker is the victim -> param_5=1 forces Natural cover (Batch C2), never Prepared.
-        const ShotResult shot = fireShot(in, primaryDefenderIdx, attackerIdx, fire, SeverityInputs{.preparedCoverEligible = false},
+        const FirePowerContext fire{.coverMode = FirePowerCoverMode::kPreparedOrNatural};
+        const int returned = shotFirePower(in, primaryDefenderIdx, attackerIdx, fire);
+        const ShotResult shot = fireShot(in, primaryDefenderIdx, attackerIdx, returned,
+                                         SeverityInputs{.preparedCoverEligible = false},
                                          /*leaderArg=*/0, /*leaderRearBonus=*/false, &result.attackerCasualties);
         tallyLeaderCasualty(result, shot.casualties, /*victimIsAttacker=*/true);
         // No attacker hot-lead here: 0048e740 has no ordinary return round (Q16); its only attacker-role
