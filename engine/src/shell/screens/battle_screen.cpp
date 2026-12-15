@@ -1058,16 +1058,15 @@ void BattleScreen::dispatchMenuCommand(AppContext& ctx, int command) {
             if (ctx.campaign && !campaignSideMenuRefused()) openHospitalReport(ctx);
             break;
         case menu_cmd::kSaveGame:
-            // spec M1: quick-save to the battle's current name; falls into
-            // Save As (openSaveAs) when the battle has never been named yet.
-            // Coordinator ruling: showNotice(), not rejectHint() -- the
-            // latter's plumbing (hud_ map-hint text) is themed for map-click
-            // ORDER rejection, not a File-menu action.
+        case menu_cmd::kSaveAs:
+            // 0049e0b0 refuses either computer side silently. The campaign's post-battle
+            // prompt calls openSaveAs separately, after autoplay ends (004c0800).
+            if (aiControlsCurrentSide()) break;
             if (anyModalOpen()) {
                 if (ctx.screens) ctx.screens->showNotice(ctx, "Sir, we cannot save a game right now.");
                 break;
             }
-            if (currentSaveName_.empty()) {
+            if (command == menu_cmd::kSaveAs || currentSaveName_.empty()) {
                 openSaveAs(ctx);
                 break;
             }
@@ -1076,13 +1075,6 @@ void BattleScreen::dispatchMenuCommand(AppContext& ctx, int command) {
                 if (!writeSaveFile(ctx.userSaveDir / (currentSaveName_ + ".sav"), *sg))
                     if (ctx.screens) ctx.screens->showNotice(ctx, "Could not save the game.");
             }
-            break;
-        case menu_cmd::kSaveAs:
-            if (anyModalOpen()) {
-                if (ctx.screens) ctx.screens->showNotice(ctx, "Sir, we cannot save a game right now.");
-                break;
-            }
-            openSaveAs(ctx);
             break;
         case menu_cmd::kLoadGame:
             if (anyModalOpen()) {

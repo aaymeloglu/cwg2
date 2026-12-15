@@ -150,7 +150,7 @@ menu TEMPLATE bakes in, e.g. menu 103's `GRAYED` flags above).
 | cmd | item | target | grey condition (code-read) |
 |---|---|---|---|
 | 0x9c41 | Exit | confirm modal (`FUN_00483e50`) → on Yes, `PostMessageA(WM_CLOSE)` | `FUN_004869b0()` (a "can we leave the current screen" gate reused across most save/load/exit items) |
-| 0x9c45/0x9ccf | Save Game / Save As | `save_CanSaveNow`-gated write via a temp-file swap, `save_WriteGameIniSet` | `FUN_004869b0()` |
+| 0x9c45/0x9ccf | Save Game / Save As | `save_CanSaveNow`-gated write via a temp-file swap, `save_WriteGameIniSet` | `004869b0(1)`, then `0049e0b0` refuses either computer side (#243) |
 | 0x9c46 | Load Saved Game | `FUN_0049e190` gate → `save_ReadGameIniSet` reload | `FUN_004869b0()` |
 | 0x9c47 | New | multiplayer (`g_NetPlayerCount>1`): submits an `'N'`-tag-adjacent command via the normal order queue instead. Solo: confirm modal → on Yes, resets `g_CurrentPlayer=0`, net cleanup, `g_GameType=6`, `state_ChangePhase()` — **no report screen reached from this path** (confirms gameplay.md §11's "no ending screen, no after-action report on abort") | editor mode OR `FUN_00486980()`, AND `FUN_0049e160()` |
 | 0x9c48 | Grid | toggles the grid overlay | `FUN_004869b0()` |
@@ -250,3 +250,19 @@ and U5COLOR place the same actions at different coordinates.
 Hover changes go to uncaptured widgets (00448f58 and 00448fb6).
 The port keeps the Done shortcut and falls back to measured rectangles
 if the mask is missing.
+
+## Saving during a computer half (#243)
+
+Both File commands call `input_CanHumanAct(1)` (Save Game at `4d048e..4d0490`,
+Save As at `4d1fb3..4d1fb5`). Even when that side check passes, each calls
+`save_CanSaveNow` (`4d04c3`, `4d1fe8`). In a local game `49e0ed..49e10c`
+returns zero for autoplay, including computer vs computer. The refusal
+uses `004b55a0`, whose audience 0 message is suppressed by `00483e50`
+on computer halves. Neither command opens a dialog or writes a save.
+This covers the opening half too (`42c50c` sets autoplay before the
+opening `0042af70`).
+
+Gate the File commands together, ahead of the named quick save and
+unnamed Save As paths. Keep the campaign result prompt separate.
+`004c0800` clears autoplay before asking question 651 and sending
+`0x9ccf` on Yes, even when the computer ended the battle.
