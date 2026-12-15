@@ -249,6 +249,7 @@ std::string BattleScreen::windowTitle(AppContext& ctx) {
     if (overlay_) return overlay_->windowTitle(ctx);
     std::optional<int> seconds;
     if (turnSecondsLeft_) seconds = int(std::ceil(*turnSecondsLeft_));
+    else if (modalQueuePurpose_ == ModalQueuePurpose::kTimeExpired) seconds = -1;
     return title_.format(ctx.paths, model_, seconds);
 }
 
@@ -1920,7 +1921,6 @@ void BattleScreen::onTurnModalDismissed(AppContext& ctx) {
     closeModal();
     runQueuedActions(ctx);
     if (modalQueuePurpose_ == ModalQueuePurpose::kTimeExpired) {
-        modalQueuePurpose_ = ModalQueuePurpose::kHalfTransition;
         endTurn(ctx);
         return;
     }
@@ -2672,6 +2672,10 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
             if (confirmModal_->dismissed()) onCampaignSaveModalDismissed(ctx);
             return;
         case ModalKind::kResupply:
+            // Timer 17 always submits T after the ladder (4d00aa). Escape cannot
+            // return the player to an expired half.
+            if (modalQueuePurpose_ == ModalQueuePurpose::kTimeExpired &&
+                e.type == UiEvent::KeyDown && e.keycode == UiKey::Escape) return;
             // Both ladders disable the main window, including its menu (004bc9f5, 004bdf00).
             resupplyModal_->handleEvent(ctx, e);
             if (resupplyModal_->dismissed()) onResupplyModalDismissed(ctx);

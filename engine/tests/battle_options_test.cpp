@@ -206,6 +206,7 @@ TEST_CASE("#263: the configured clock starts after handover and expires once int
         REQUIRE(s.turnModalOpen());
         CHECK(BattleScreenTestApi::turnModalText(s) == "Time just ran out.");
         CHECK(BattleScreenTestApi::turnModalTitle(s) == "Question?");
+        CHECK(s.windowTitle(f.ctx).ends_with(" 0:00"));
         CHECK_FALSE(s.resupplyModalOpen());
         if (dismiss) s.handleEvent(f.ctx, UiEvent::key(UiKey::Enter));
         else {
@@ -213,6 +214,8 @@ TEST_CASE("#263: the configured clock starts after handover and expires once int
             REQUIRE(s.turnModalOpen());
             s.update(f.ctx, 0.5);
         }
+        REQUIRE(s.resupplyModalOpen());
+        s.handleEvent(f.ctx, UiEvent::key(UiKey::Escape));
         REQUIRE(s.resupplyModalOpen());
         s.update(f.ctx, 400);
         CHECK(s.resupplyModalOpen());
