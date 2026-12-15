@@ -621,7 +621,7 @@ private:
     // attack would be a UX regression nobody asked for). Tracks
     // lastQueuedModalMessage_ (the test seam) whenever the popped message is
     // not the cached handover text.
-    void openNextModal();
+    void openNextModal(AppContext& ctx);
     // Run the presentation steps up to the next visible notice. Filtered notices never block.
     void runQueuedActions(AppContext& ctx);
 
@@ -749,10 +749,13 @@ private:
     void openFlankWarningModal();
     bool openPendingWithdrawal();
     // #76: the board-exit offer, modal 0x76 -- 00483e50(0x76, 3, 4, "", string 406 with the hex's
-    // live list8[side]), opened when input_.pendingBoardExit() is set after a move (a map left-click
-    // or devIssueMove). The last step ends the voice before the question (45c9ed).
+    // live list8[side]). The last step ends the voice before the question (45c9ed).
+    // An approach's attack waits for either answer. Only Yes leaves an exit queued behind it.
+    std::optional<AttackResult> attackAfterExitPrompt_;
     void openBoardExitModal();
     void onBoardExitModalDismissed(AppContext& ctx);
+    void finishBoardExit(AppContext& ctx, bool yes);
+    void presentAfterApproach(AppContext& ctx, const AttackResult& attack);
     // Stage 39 B1: the campaign battle-end save prompt, modal 0x66 -- 00483e50(0x66, 3, 4, "", string
     // 651), empty title, Yes/No. Yes opens Save As, and the panel's close (a save, a cancel, a failed
     // write) opens the result screen, as 0x9ccf's push of 0x3d7 sits outside both save branches; No
@@ -760,7 +763,7 @@ private:
     void onCampaignSaveModalDismissed(AppContext& ctx);
     // 00491260 4915be / 00490430 490817: the pending order notice (title 382/385, body
     // 20/21/48) in the wood-styled turn modal; OK resolves the attack.
-    void openOrderNotice();
+    void openOrderNotice(AppContext& ctx);
     void onFlankWarningModalDismissed(AppContext& ctx);
     // After an attack order (a map left-click or devIssueAttack): open the
     // modal for whatever the input layer stashed -- a flank WARNING, an

@@ -724,6 +724,8 @@ private:
     // (selected, in range, the acting side's).
     AttackResult issueIndirectFireOrder(int unitIdx, int toHexId);
     OrderResult applyMovePath(int unitIdx, std::vector<int> path);
+    // Check the approach hex before combat can move the unit or change its value.
+    void checkBoardExit(int unitIdx, const std::vector<int>& path);
     // Shared successful-move presentation, in ordinary move ordering.
     void finishMove(int unitIdx, const std::vector<int>& path, int originHex, int outcomeCodeBefore);
 

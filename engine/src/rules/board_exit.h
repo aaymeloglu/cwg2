@@ -8,16 +8,16 @@
 
 namespace cwg2 {
 
-// The board exit (#76; re/export/stage38-evidence/pins-vp.md §6). At the end of an ordinary move,
+// The board exit (#76, #174, re/export/stage38-evidence/pins-vp.md §6). After a move or approach,
 // 0045c1e0 offers the mover an exit through its own side's supply hex for that hex's VP value
 // (modal 0x76, string 406, kBoardExitPromptFormat); Yes submits the non-undoable 'E' command,
-// whose handler 0044cfa0 adds the value and deletes the unit.
+// whose handler 0044cfa0 reads the unit's current hex after any queued attack and deletes the unit.
 
 // The offer test of 0045c1e0 (45c960..45c9d1), for a move that has just completed along `path` (the
 // hexes stepped into, path.back() the destination). Returns the live list8[side] of the destination
 // when every gate holds, else nullopt:
-//   - the step that lands on the destination is the last one (45c975); the port's executor never
-//     stops early, so this is `unit.hexId == path.back()`;
+//   - the step that lands on the destination is the last one (45c975); the caller supplies the
+//     walked path, so this is `unit.hexId == path.back()`;
 //   - there is no ZOC stop before the test: the flag 45c7c0 / 45c960 read is always 0 (45c6ef / 45c88d
 //     store 0045cdd0's return, 0, into it; 45d0ee), so 45cad1 / 45cade never run. Its one live effect,
 //     refusing a ZOC-to-ZOC step with less than full MP (45c584..45c5a9), is the move preview's
@@ -38,7 +38,7 @@ struct BoardExitResult {
     bool sideEliminated = false;  // the exit left the unit's side with no living unit
 };
 
-// The 'E' handler 0044cfa0 (44cfa0..44d0df), applied after the move and its tail (§6.7):
+// The 'E' handler 0044cfa0 (44cfa0..44d0df), applied after the move and any queued attack (§6.7):
 //   - list8[side] of the unit's hex, live, into [0x4ec1a4] and [0x7d0fb0] (44d024..44d045): awardVp.
 //     Not [0x7d0fb8] (vpFromHexes), which is the accrual's alone;
 //   - 00494750(unit, supply, 0, 1, 0) changes nothing (§6.4): no supply moves;
