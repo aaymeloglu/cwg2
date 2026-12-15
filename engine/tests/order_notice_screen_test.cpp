@@ -30,7 +30,7 @@ BattleModel makeMeleeModel(bool targetInLine, bool aiAttacker = false) {
         u.origMen = u.men = 100; u.u7 = 82; u.u8 = 85;
         return u;
     };
-    set.roster = cwg2::test::resolveTestRoster({unit(1, 0, 505), unit(2, 1, 506)}, {});
+    set.roster = cwg2::test::resolveCorpsRoster({unit(1, 0, 505), unit(2, 1, 506)});
     BattleModel m = cwg2::test::buildFixtureModel(std::move(set), /*playerSide=*/0, /*supply=*/8);
     m.state.units[0].formation = 1;  // no reform cost
     m.state.units[0].stat9 = 85;     // 004651c0 (> 24) and 00464e50 (85 * 0.016 = 1.36 > 1.2)
@@ -117,7 +117,7 @@ TEST_CASE("No order notice on an ordinary target or for an AI attacker (00483e50
         auto model = makeMeleeModel(/*targetInLine=*/false, /*aiAttacker=*/true);
         model.state.units[1].supply = 0;
         BattleScreen s(std::move(model));
-        s.enter(h.ctx);
+        selectKeepingStat9(s, [&] { s.enter(h.ctx); });
         drainTurnModals(s, h);
         selectKeepingStat9(s, [&] { REQUIRE(s.devSelectHex(505)); });
         const AttackResult r = s.devIssueAttack(h.ctx, 5, 6);

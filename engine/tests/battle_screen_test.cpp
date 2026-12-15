@@ -5243,6 +5243,77 @@ void enterPastOpeningModal(BattleScreen& s, Harness& h) {
 
 }  // namespace
 
+TEST_CASE("#242: an empty opening queue advances once after notice 401, silently on the AI half", "[empty242]") {
+    for (bool computer : {false, true}) {
+        CAPTURE(computer);
+        Harness h;
+        BattleModel m = vpAccrualModel();
+        m.state.units[0].mp = 0;
+        m.state.aiControlled[0] = computer;
+        BattleScreen s(std::move(m));
+        s.enter(h.ctx);
+        if (computer) {
+            REQUIRE_FALSE(s.turnModalOpen());
+            s.update(h.ctx, 0.01);
+        } else {
+            REQUIRE(s.turnModalOpen());
+            CHECK(BattleScreenTestApi::turnModalText(s) == s.turnModalMessage());
+            pressEnter(s, h.ctx);
+            REQUIRE(s.turnModalOpen());
+            CHECK(BattleScreenTestApi::turnModalTitle(s) == "ILLEGAL ACTION");
+            CHECK(BattleScreenTestApi::turnModalText(s) ==
+                  "Sir, there are no more troops to\nissue orders to! We must sit\n tight until our reinforcements arrive.");
+            CHECK(s.model().state.currentSide == 0);
+            CHECK_FALSE(s.model().selectedUnit);
+            pressEnter(s, h.ctx);
+        }
+        REQUIRE_FALSE(s.resupplyModalOpen());
+        REQUIRE(s.model().state.currentSide == 1);
+        CHECK(s.model().state.turn == 1);
+        CHECK(s.model().state.vpFromHexes == std::array<int, 2>{0, 0});  // setup flag still set
+        REQUIRE(s.turnModalOpen());
+        CHECK(BattleScreenTestApi::turnModalText(s) == s.turnModalMessage());
+        pressEnter(s, h.ctx);
+        CHECK_FALSE(s.turnModalOpen());
+        CHECK(s.model().selectedUnit == 1);
+    }
+}
+
+TEST_CASE("#385: loading a spent mid-turn position preserves the saved half", "[empty242]") {
+    Harness h;
+    BattleModel m = vpAccrualModel();
+    for (auto& unit : m.state.units) unit.mp = 0;
+    const SaveGame saved = BattleScreen(m, 111, 222).buildSaveGame();
+    const BattleScreenRestore restore{saved.rngState, saved.aiRngState, {}, "SPENT"};
+    BattleScreen s(std::move(m), 111, 222, &restore);
+    enterPastOpeningModal(s, h);
+    s.update(h.ctx, 0.01);
+    CHECK_FALSE(s.turnModalOpen());
+    CHECK(s.model().state.currentSide == 0);
+    CHECK(s.model().state.turn == 1);
+    CHECK(s.model().state.vpFromHexes == std::array<int, 2>{0, 0});
+    s.handleEvent(h.ctx, UiEvent::ctrl('T'));
+    CHECK(s.resupplyModalOpen());
+}
+
+TEST_CASE("#242: an empty half after setup scores its held hex exactly once", "[empty242]") {
+    Harness h;
+    BattleModel m = vpAccrualModel();
+    // Side 1 holds its hex but has no corps in the opening queue scan.
+    m.state.orgs[size_t(m.state.units[1].orgIdx)].level = 1;
+    BattleScreen s(std::move(m));
+    enterPastOpeningModal(s, h);
+    s.devFinishEndTurn(h.ctx);
+    REQUIRE(s.model().state.currentSide == 1);
+    pressEnter(s, h.ctx);
+    REQUIRE(BattleScreenTestApi::turnModalTitle(s) == "ILLEGAL ACTION");
+    CHECK(s.model().state.vpFromHexes == std::array<int, 2>{11, 0});
+    pressEnter(s, h.ctx);
+    CHECK(s.model().state.vpFromHexes == std::array<int, 2>{11, 19});
+    CHECK(s.model().state.turn == 2);
+    CHECK(s.model().state.currentSide == 0);
+}
+
 TEST_CASE("#108: ending a half accrues the ending side's held VP hexes once, after the day drift") {
     Harness h;
     BattleScreen s(vpAccrualModel());
@@ -7155,6 +7226,41 @@ bool resultScreenOpen(const BattleScreen& s) {
 }
 
 }  // namespace
+
+TEST_CASE("#242: losing the last Confederate unit in the sweep asks to save only once", "[empty242]") {
+    Harness h;
+    RecordingScreenManager rec;
+    h.ctx.screens = &rec;
+    h.ctx.campaign = CampaignRun{};
+    BattleModel m = makeSaveableTestModel();
+    m.state.currentSide = 1;
+    m.state.aiControlled[1] = true;
+    BattleScreen s(std::move(m));
+    CampaignCallLog log;
+    enterObservedBattle(h, s, log, false);
+    // As in #83, trap the routed unit so the real rally sweep removes it on handover.
+    auto& model = BattleScreenTestApi::modelForTest(s);
+    model.state.moveUnit(0, 0);
+    for (int hex : {1, 100, 101}) cwg2::test::setHarnessHexTerrain(rules_test::hexRef(model.set.map, hex), -1);
+    model.state.units[0].outcomeCode = kOutcomeRouted;
+    model.state.units[0].stat9 = 1;
+    s.devFinishEndTurn(h.ctx);
+    REQUIRE(model.state.units[0].outcomeCode == kOutcomeRemoved);
+    REQUIRE(s.turnModalOpen());
+    CHECK(BattleScreenTestApi::turnModalText(s) == s.turnModalMessage());
+    pressEnter(s, h.ctx);  // handover. The removal notice is audience 2, silent on this human half.
+    REQUIRE_FALSE(s.turnModalOpen());
+    REQUIRE(BattleScreenTestApi::campaignSaveModal(s) != nullptr);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // No
+    s.update(h.ctx, 0.1);
+    CHECK_FALSE(s.turnModalOpen());
+    CHECK_FALSE(BattleScreenTestApi::campaignSaveModal(s));
+    REQUIRE(resultScreenOpen(s));
+    CHECK(log.records.size() == 1);
+    pressEnter(s, h.ctx);
+    pressEnter(s, h.ctx);
+    CHECK(log.advances.size() == 1);
+}
 
 TEST_CASE("Stage 39 B1: a standalone battle end opens the result screen at once and records nothing") {
     Harness h;

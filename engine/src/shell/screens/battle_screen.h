@@ -948,6 +948,9 @@ private:
     // re-selects it at 40c5c6 after the advance's auto-select, a second panel store; openNextModal applies
     // it once, right after the first kHalfTransition auto-select, then clears it.
     std::optional<int> pendingRestoredSelection_;
+    // 00405080 keeps [0x4ed160] set through any empty opening halves (#242).
+    enum class HalfStart { kScenario, kRestore, kPlaying };
+    HalfStart halfStart_ = HalfStart::kScenario;
 
     // Stage 8 W1-C: late-bound in enter() from ctx.combatLog (screen.h), the
     // SAME "ctx isn't available at construction time" reason input_'s own
@@ -1014,7 +1017,10 @@ private:
     // kSweepBattleEnd: the half start whose rally sweep emptied the new side (#83): the ending side's
     // arrivals, the handover (#236) and the sweep's 00497760 notices, which the original shows before the
     // delete ends the battle, so their dismissal opens the endgame report (pendingSweepBattleEnd_).
-    enum class ModalQueuePurpose { kHalfTransition, kAttackResult, kAttackRefusal, kOrderNotice, kSweepBattleEnd };
+    // kEmptyHalf: advance after notice 401, or on the next tick when the computer plays.
+    enum class ModalQueuePurpose {
+        kHalfTransition, kAttackResult, kAttackRefusal, kOrderNotice, kSweepBattleEnd, kEmptyHalf
+    };
     ModalQueuePurpose modalQueuePurpose_ = ModalQueuePurpose::kHalfTransition;
     // The half-start rally sweep's 00497760 notices (RoutedRallyResult::routNotices), captured by
     // finishEndTurn's sweep hook for the half's modal sequence.
