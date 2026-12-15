@@ -7720,15 +7720,16 @@ covered it). `00463840` has nine callers (`--xref`): four in `00438d6a..0043926a
 attacker's Range ≤ 1, i.e. by `0048dee0` (Range 1) and never by `0048e740`. So the surprise case
 (2) also boosts ranged and short-range fire, per defender.
 
-**Port today:** `checkRearAttack` (`combat.cpp:224-248`) reproduces steps 1–4 (first occupant,
-test before mark, mark gated on Range ≤ 1) and returns only case 1; it is called once per attack
-(`:1590`) and the dispatch picks `kRearAttack` iff rear and Range ≤ 0 (`combat.cpp:1597-1600`).
-`result.rearAttack` feeds the firepower context and the leader roll (`:1716`, `:1725`), not a
-×1.5. No case 2 and no notice text (no "behind"/"britches"/"limbered"/"SURPRISE" in
-`engine/src`). **Port needs:** case 2 (evaluated only when case 1 fails) selecting the
-`0048c510` path for melee; for the ranged dispatches, a per-defender `00463840` call in the
-forward loop with both cases giving ×1.5 (and the marking for Range 1); the two ladders'
-notices (ids 20/21/48 per the table).
+**Port (#67).** The melee dispatch reads the first occupant. The short and
+ranged loops read each defender in the final hex, using `00434230` from
+the target toward the shooter even at a distance. Only the short wrapper
+marks the hex. Both apply the bonus after the shooter's slot scale and
+before `00462700`, rounding the product (`48e20c..48e21e`, `48ebed..48ec16`).
+The rear flag records any rear hit. A surprise gets the same multiplier
+without setting that flag. The leader and return shots retain their own
+arguments. The port still draws firepower per defender and folds stack
+and indirect factors into that draw. The short wrapper's running amount
+(`48e21e`) has only one target with the shipped Specialist weapons.
 
 ### Q3. `0048aba0` exchange 1, order of events (2D: A, V-melee)
 

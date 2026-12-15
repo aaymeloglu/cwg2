@@ -49,6 +49,15 @@ MeleeDispatchReason meleeDispatchReasonFor(const BattleUnit& occupant, int dir, 
     }
 }
 
+MeleeDispatchReason classifyAndMarkDefender(BattleState& state, int defenderIdx, int dir,
+                                             const SpreadTable& unitTypes, bool mark) {
+    const auto& defender = state.units[size_t(defenderIdx)];
+    const auto reason = meleeDispatchReasonFor(defender, dir, unitTypes);
+    if (mark && dir >= 0)
+        for (int idx : state.unitsAt(defender.hexId)) state.units[size_t(idx)].attackedFromDir[size_t(dir)] = true;
+    return reason;
+}
+
 MeleeDispatchReason classifyMeleeDispatch(BattleState& state, int attackerIdx, int targetHexId,
                                           const SpreadTable& unitTypes, const SpreadTable& weapons, bool mark) {
     const std::vector<int>& occupants = state.unitsAt(targetHexId);
@@ -58,10 +67,8 @@ MeleeDispatchReason classifyMeleeDispatch(BattleState& state, int attackerIdx, i
     const auto [toCol, toRow] = hexColRow(targetHexId);
     const int dir = hexDirection(toCol, toRow, fromCol, fromRow);
     if (dir < 0) return MeleeDispatchReason::kOrdinary;  // not adjacent: the direction log does not apply
-    const MeleeDispatchReason reason = meleeDispatchReasonFor(state.units[size_t(occupants[0])], dir, unitTypes);
-    if (mark && weaponIntCol(attacker, weapons, "Range", 0) <= 1)
-        for (int idx : occupants) state.units[size_t(idx)].attackedFromDir[size_t(dir)] = true;
-    return reason;
+    return classifyAndMarkDefender(state, occupants[0], dir, unitTypes,
+                                   mark && weaponIntCol(attacker, weapons, "Range", 0) <= 1);
 }
 
 const MeleeWrapperSpec& meleeWrapperSpecFor(CombatDispatch dispatch) {

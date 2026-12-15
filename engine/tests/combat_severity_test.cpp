@@ -442,6 +442,7 @@ TEST_CASE("resolveAttack [RE]: a real 12# Napoleon SB attacking a dug-in infantr
         REQUIRE(stateAtSetup(st, {unitTypes, weapons, map, tileInfo, terrFx, transFx}, {0}).units[0].stat9 == 75);
         st.units[1].stat7 = 60;
         st.units[1].stat8 = 60;
+        standInLine(st.units[1]);  // the hand calculation below is for an ordinary shot
         st.units[1].dugIn = true;  // Prepared cover eligible on the forward round (Batch C2)
         FixedRng rng(40);  // rngTerm=1.20; both units' leaderIdx defaults to -1, no leader-roll confound
         return resolveAttack(st, 0, defenderHexId, {unitTypes, weapons, map, tileInfo, terrFx, transFx}, rng, nullptr);

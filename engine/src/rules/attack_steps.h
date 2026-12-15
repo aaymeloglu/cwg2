@@ -73,7 +73,7 @@ struct ShotResult {
 // scaleBySlotOutcome: 0048dee0's seeded attacker slot (48e133..48e184); 0 elsewhere.
 ShotResult fireShot(AttackStepInputs& in, int shooterIdx, int victimIdx, const FirePowerContext& fire,
                     SeverityInputs severity, int leaderArg, bool leaderRearBonus, int* casualtyAccumulator,
-                    int shooterSlotOutcome = 0);
+                    int shooterSlotOutcome = 0, double defenderScale = 1.0);
 
 // A firepower amount scaled by its shooter's slot outcome: x0.25 for 1 ([0x4ea478]), x1/6 for 2
 // ([0x4ea480]), each product rounded by 00475250 (half away from zero); any other value leaves it. The

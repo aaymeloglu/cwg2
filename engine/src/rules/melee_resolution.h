@@ -17,14 +17,13 @@ namespace cwg2 {
 // else ordinary (4639f5). No RNG, no state.
 MeleeDispatchReason meleeDispatchReasonFor(const BattleUnit& occupant, int dir, const SpreadTable& unitTypes);
 
-// combat_DrlCheckRearAttack, 00463840 with its marking (combat.md Stage 16 T1 Q2), on the target
-// cell's FIRST occupant (48ac73, before CR 1's slot sort: resolveAttack calls it before
-// fixupDefenderSet). `dir` is the direction from the target hex to the attacker's hex; a
-// non-adjacent attacker gets kOrdinary and no marking (the port's rule for the attack's own call;
-// the ranged wrappers' own per-defender 00463840 is "Not in this stage"). The rear test (4638b2)
-// runs before the marking; when `mark` (48ac87 passes 1) and the attacker's weapon Range <= 1
-// (4638f3, 4638fb), every occupant's attacked-from byte for `dir` is set (463963). kRear and
-// kSurprise both run 0048c510 (48ac97).
+// Read the selected occupant before setting the direction byte on every
+// occupant when the caller passes mark and the shooter's Range <= 1 (4638f3..463963).
+MeleeDispatchReason classifyAndMarkDefender(BattleState& state, int defenderIdx, int dir,
+                                             const SpreadTable& unitTypes, bool mark);
+
+// 48ac73..48ac97: use the first occupant before the slot sort. A melee attack
+// must be adjacent. The ranged wrappers use 00434230 on the final hex instead.
 MeleeDispatchReason classifyMeleeDispatch(BattleState& state, int attackerIdx, int targetHexId,
                                           const SpreadTable& unitTypes, const SpreadTable& weapons, bool mark);
 
