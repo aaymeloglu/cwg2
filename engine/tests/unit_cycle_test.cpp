@@ -234,12 +234,15 @@ TEST_CASE("DEVIATION row 27: a selection outside the queue, or none, starts from
     CHECK(press(s, h, "=-") == std::vector<int>{kUnion, kUnion});  // nothing to pick: never deselected
 }
 
-TEST_CASE("an empty queue leaves the selection alone", "[stage45][cycle]") {
+TEST_CASE("a queue emptied mid-half leaves the selection alone", "[stage45][cycle]") {
     Harness h;
     BattleModel m = cycleModel();
-    for (const int u : {kA, kB, kC, kD}) m.state.units[size_t(u)].mp = 0;
     BattleScreen s(std::move(m));
     enterPastModal(s, h);
+    auto& model = BattleScreenTestApi::modelForTest(s);
+    for (const int u : {kA, kB, kC, kD}) model.state.units[size_t(u)].mp = 0;
+    BattleScreenTestApi::unitCycleForTest(s).reset();
+    s.update(h.ctx, 0.01);
     CHECK(queueOf(s).empty());
     REQUIRE(s.devSelectHex(808));
     CHECK(press(s, h, "=-") == std::vector<int>{kC, kC});

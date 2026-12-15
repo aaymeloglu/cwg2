@@ -172,3 +172,27 @@ Files: `engine/src/shell/screens/battle_screen.{h,cpp}`, `battle_screen_test_api
 | #165, selection half | default the pref to true; at the end of each order (move, attack, rest, dig in, formation, rally), when the unit can do nothing more and the human is acting, Skip (A2) | one line per tail once step 5 exists: it is just "issue Skip" | `battle_screen.cpp`, `battle_screen_input.{h,cpp}`, `shell/prefs.cpp` |
 | #165, camera half | gate the port's camera-follow calls on the option (A4) | separate, small, touches every follow site (move start, rout flight, arrivals) | `battle_screen.cpp` |
 | #175 | on board exit: take Next before the removal, select it after and centre on it (X1, X2) | a few lines on the above | `battle_screen.cpp` (`onBoardExitModalDismissed`) |
+
+## Empty half at the opening selection (#242)
+
+After arrivals, `004bf710` builds the incoming side’s queue and selects its
+head (`4bff05..4bff12`). If the selection is -1, `4bffe0..4c0006` calls
+`00483e50(0x66,0,0,...)` and then advances again with `004bf710(-1)`.
+The local turn path has the same check at `4c47aa..4c47e3`. Audience 0
+(`483ec9..483fe7`) shows the notice on human halves, including hotseat.
+The title and body pointers at `005e10d8` and `005e10f8` are slots 0x18a
+and 0x192 in the cache at `005e0ab0`. Loader `0041a570` maps them to
+strings 393 (“ILLEGAL ACTION”) and 401 (“Sir, there are no more troops…”).
+The advance bypasses the End Turn resupply question and closes the half
+once, including its VP accrual (`4bf7bf`) during play. During scenario
+setup (`00405080`, `004057a0`), `[0x4ed160]` stays set through nested
+advances. Only the phase and clock advance. There is no closing work,
+rally sweep, arrival or movement refresh (`4bf72d`, `4bf7b0`, `4bfecf`,
+`004c02d0`, [orders.md](orders.md) Stage 21).
+
+A mid-turn save resumes at the saved position in the port. The original
+load flag around `0040bfa0`'s advance and its effect on a spent save are
+tracked separately in #385.
+
+A sweep that has already ended the battle takes precedence over this
+check in the port. See [deviation 38](deviations.md).

@@ -187,12 +187,8 @@ std::vector<ArrivalInfo> TurnController::closeHalf(BattleState& state, const Rul
     return arrivals;
 }
 
-EndHalfResult TurnController::startNextHalf(BattleState& state, const RuleTables& tables,
-                                           std::vector<ArrivalInfo> endingSideArrivals,
-                                           const std::function<bool(BattleState&)>& beforeNewSideStart) {
-    const SpreadTable& unitTypes = tables.unitTypes;
+EndHalfResult TurnController::flipHalf(BattleState& state) {
     EndHalfResult result;
-    result.endingSideArrivals = std::move(endingSideArrivals);
     const int endingSide = state.currentSide;
 
     // 2. flip.
@@ -210,6 +206,15 @@ EndHalfResult TurnController::startNextHalf(BattleState& state, const RuleTables
         ++state.turn;
         result.turnAdvanced = true;
     }
+    return result;
+}
+
+EndHalfResult TurnController::startNextHalf(BattleState& state, const RuleTables& tables,
+                                           std::vector<ArrivalInfo> endingSideArrivals,
+                                           const std::function<bool(BattleState&)>& beforeNewSideStart) {
+    const SpreadTable& unitTypes = tables.unitTypes;
+    EndHalfResult result = flipHalf(state);
+    result.endingSideArrivals = std::move(endingSideArrivals);
 
     // 3b. 004bf710's 00497f60 (the routed rally sweep) for the NEW side, before 004c02d0's
     //     arrivals and resets (#80): a forced retreat can take or free a hex an arrival's

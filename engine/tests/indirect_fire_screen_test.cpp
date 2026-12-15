@@ -35,16 +35,6 @@ const std::string kTransFxTextWithTree = cwg2::test::kTransFxText + cwg2::rules_
 
 void installTrees(Harness& h) { cwg2::test::writeTextFile(h.dir / "SPREAD" / "TRANSFX.TXT", kTransFxTextWithTree); }
 
-// resolveTestRoster's shape against kWeaponTextIndirect (charge_screen_test.cpp's
-// resolveChargeRoster precedent: resolve locally rather than add a shared helper).
-Roster resolveIndirectRoster(std::vector<UnitRecord> units) {
-    const SpreadTable unitTypes = parseSpreadTable(reinterpret_cast<const uint8_t*>(cwg2::test::kUnitTypeText.data()),
-                                                   cwg2::test::kUnitTypeText.size(), "UNITTYPE.TXT");
-    const SpreadTable weapons = parseSpreadTable(reinterpret_cast<const uint8_t*>(kWeaponTextIndirect.data()),
-                                                 kWeaponTextIndirect.size(), "WEAPON.TXT");
-    return resolveRoster(std::move(units), {}, {}, unitTypes, weapons);
-}
-
 // Confederate artillery (9003, deployed) at 505; Union infantry at each of
 // `unionHexes` (state ids 1, 2, ... in order), then Confederate infantry at each
 // of `confedHexes`; a tree at 507 when `tree`. Vertical line, no spine pair.
@@ -68,7 +58,7 @@ BattleModel makeArtilleryModel(int weaponId, bool tree, std::vector<int> unionHe
         own.weaponId = 501; own.origMen = own.men = 100; own.u7 = 82; own.u8 = 85;
         units.push_back(own);
     }
-    set.roster = resolveIndirectRoster(std::move(units));
+    set.roster = cwg2::test::resolveCorpsRoster(std::move(units), kWeaponTextIndirect);
     set.placement = buildPlacement(set.roster.units);
     BattleModel m = cwg2::test::buildFixtureModel(std::move(set), /*playerSide=*/0, /*supply=*/8);
     m.state.units[0].formation = 1;  // deployed: clears the unlimber gate
@@ -76,15 +66,11 @@ BattleModel makeArtilleryModel(int weaponId, bool tree, std::vector<int> unionHe
     return m;
 }
 
-// Entered, turn modal dismissed, the 505 gun selected (no org table: the
-// auto-select finds no unit, so nothing recenters the camera either) and the
-// camera scrolled so rows 5..9 sit clear of the bottom HUD bar.
+// Select the 505 gun and scroll so rows 5..9 sit clear of the bottom HUD bar.
 void enterWithGunSelected(BattleScreen& s, Harness& h) {
     s.enter(h.ctx);
-    selectKeepingStat9(s, [&] {
-        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
-        REQUIRE(s.devSelectHex(505));
-    });
+    selectKeepingStat9(s, [&] { s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter)); });
+    selectKeepingStat9(s, [&] { REQUIRE(s.devSelectHex(505)); });
     REQUIRE(s.devCamera());
     s.devCamera()->scrollTo(0, 4);
     for (int row : {5, 6, 8, 9}) {
@@ -109,7 +95,7 @@ TEST_CASE("Line of Fire preference gates direct-fire shading and clicks", "[stag
         s.enter(h.ctx);
         selectKeepingStat9(s, [&] {
             s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
-            REQUIRE(s.devSelectHex(505));  // no org table: auto-select finds no unit
+            REQUIRE(s.devSelectHex(505));
         });
         REQUIRE(s.devAttackRangePtr());
         CHECK(s.devAttackRangePtr()->count(509) == (lineOfFire ? 0u : 1u));
@@ -135,7 +121,7 @@ TEST_CASE("Line of Fire never blocks an indirect weapon's shading", "[stage14][l
     s.enter(h.ctx);
     selectKeepingStat9(s, [&] {
         s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
-        REQUIRE(s.devSelectHex(505));  // no org table: auto-select finds no unit
+        REQUIRE(s.devSelectHex(505));
     });
     REQUIRE(s.devAttackRangePtr());
     CHECK(s.devAttackRangePtr()->count(509) == 1u);
@@ -204,7 +190,7 @@ TEST_CASE("An AI-controlled indirect battery auto-answers Yes without a modal", 
     BattleModel m = makeArtilleryModel(506, false);
     m.state.aiControlled[0] = true;
     BattleScreen s(std::move(m));
-    s.enter(h.ctx);
+    selectKeepingStat9(s, [&] { s.enter(h.ctx); });
     selectKeepingStat9(s, [&] { REQUIRE(s.aiSelectUnit(0)); });
     const auto saved = s.buildSaveGame();
     const AttackResult r = s.devIssueAttack(h.ctx, 5, 8);
@@ -258,9 +244,9 @@ TEST_CASE("An undeployed indirect gun's empty-hex click is code 10 -- silent wit
     installTrees(h);
     BattleModel m = makeArtilleryModel(506, false);
     m.state.units[0].formation = 0;
-    m.state.units[0].mp = 0;  // the move cannot succeed
     BattleScreen s(std::move(m));
     enterWithGunSelected(s, h);
+    BattleScreenTestApi::modelForTest(s).state.units[0].mp = 0;  // exhausted after the half start
     const BattleState before = s.model().state;
     const auto saved = s.buildSaveGame();
     const int noSirBefore = BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow);
@@ -456,10 +442,8 @@ TEST_CASE("Code 10 is silent: a limbered gun's attack shows and plays nothing", 
     m.state.units[0].formation = 0;  // limbered; kUnitTypeText 9003 has Form Change 1
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
-    selectKeepingStat9(s, [&] {
-        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
-        REQUIRE(s.devSelectHex(505));
-    });
+    selectKeepingStat9(s, [&] { s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter)); });
+    selectKeepingStat9(s, [&] { REQUIRE(s.devSelectHex(505)); });
     const std::string hintBefore = s.hud().messageText();
     const int noSirBefore = BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow);
     const AttackResult r = s.devIssueAttack(h.ctx, 5, 9);

@@ -134,6 +134,8 @@ public:
     // Step 1 for the ending side (state.currentSide): its arrivals, then 0045a8a0. Returns the arrivals
     // for startNextHalf to report in EndHalfResult::endingSideArrivals.
     static std::vector<ArrivalInfo> closeHalf(BattleState& state, const RuleTables& tables, bool dayHalf);
+    // Steps 2..3 only. An empty half during scenario setup flips without arrivals or a reset.
+    static EndHalfResult flipHalf(BattleState& state);
     // Steps 2..4: the flip, turn++, the sweep hook, and the new side's start.
     static EndHalfResult startNextHalf(BattleState& state, const RuleTables& tables,
                                        std::vector<ArrivalInfo> endingSideArrivals,

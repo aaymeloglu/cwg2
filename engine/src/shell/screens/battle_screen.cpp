@@ -265,6 +265,9 @@ void BattleScreen::endTurn(AppContext& ctx) {
 }
 
 void BattleScreen::finishEndTurn(AppContext& ctx) {
+    const bool skipDuringLoad = halfStart_ == HalfStart::kScenario &&
+                                modalQueuePurpose_ == ModalQueuePurpose::kEmptyHalf;
+    modalQueuePurpose_ = ModalQueuePurpose::kHalfTransition;
     // No order's Skip outlives its half. A guard only: settleAutoSelect already drops a Skip whose side
     // is not up, at the first idle moment of the next half.
     input_.clearPendingAutoSkip();
@@ -284,7 +287,7 @@ void BattleScreen::finishEndTurn(AppContext& ctx) {
     // exit that empties its side ends the battle at the exit instead (onBoardExitModalDismissed,
     // deviations.md row 3).
     std::vector<ArrivalInfo> endingSideArrivals;
-    if (!eitherSideEliminated(model_.state))
+    if (!skipDuringLoad && !eitherSideEliminated(model_.state))
         endingSideArrivals = TurnController::closeHalf(model_.state, input_.ruleTables(),
                                                        TurnController::isDayHalf(ctx.paths, model_.set.info, model_.state));
     // Stage 6 Task 13: the battle-end check runs with currentSide == the side that just acted, BEFORE
@@ -313,16 +316,19 @@ void BattleScreen::finishEndTurn(AppContext& ctx) {
     sweepRoutNotices_.clear();
     sweepRoutFlights_.clear();
     const BattlePhaseChange phase(ctx.screens, inputPhase_);  // 0x3a0 / 0x3a1
-    const EndHalfResult result = TurnController::startNextHalf(
-        model_.state, input_.ruleTables(), std::move(endingSideArrivals),
-        [this](BattleState& state) {
-            RoutedRallyResult sweep = sweepRoutedUnitsForRally(state, state.currentSide, unitTypes_, weapons_,
-                                                               model_.set.map, tileInfo_, terrFx_, transFx_,
-                                                               input_.statRollInputsForRules());
-            sweepRoutNotices_ = std::move(sweep.routNotices);
-            sweepRoutFlights_ = std::move(sweep.routFlights);
-            return sweep.sideEliminated;
-        });
+    // [0x4ed160] during setup skips closing work, the rally sweep, arrivals and MP reset
+    // (4bf72d, 4bf7b0, 4bfecf, 004c02d0). The phase and turn still advance.
+    const auto sweep = [this](BattleState& state) {
+        RoutedRallyResult rally = sweepRoutedUnitsForRally(state, state.currentSide, unitTypes_, weapons_,
+                                                           model_.set.map, tileInfo_, terrFx_, transFx_,
+                                                           input_.statRollInputsForRules());
+        sweepRoutNotices_ = std::move(rally.routNotices);
+        sweepRoutFlights_ = std::move(rally.routFlights);
+        return rally.sideEliminated;
+    };
+    const EndHalfResult result = skipDuringLoad
+        ? TurnController::flipHalf(model_.state)
+        : TurnController::startNextHalf(model_.state, input_.ruleTables(), std::move(endingSideArrivals), sweep);
     // The sweep's flights move now, as the port's other automatic moves do (no animation). Their camera
     // and rout voice wait behind the handover with the notices (beginHalfModalSequence, #261).
     // #83: when the sweep deleted the new side's last unit, result.battleEnd is set and the half start
@@ -1254,6 +1260,8 @@ void BattleScreen::beginHalfModalSequence(AppContext& ctx, const EndHalfResult& 
     // the new side is the first player (the 0x3a0 arm, the recorded deviation: the report then reads the
     // advanced turn). The report opens once the queue is dismissed (onTurnModalDismissed).
     runQueuedActions(ctx);  // an AI half without a preceding box starts its flights immediately
+    // DEVIATION (#242): stop here even if the queue has no head. Resuming the original's
+    // 4bffe0 check after 004c0800 can ask to save the same campaign result twice.
     if (result.battleEnd.over) {
         if (modalQueue_.empty()) {
             openEndgameReport(ctx, result.battleEnd, totalTurns);
@@ -1291,6 +1299,16 @@ void BattleScreen::openNextModal(AppContext& ctx) {
             finishBoardExit(ctx, true);
         if (modalQueuePurpose_ == ModalQueuePurpose::kHalfTransition) {
             selectFirstPlayerUnit();
+            // A mid-turn save resumes the saved half, even if its last unit is spent (#385).
+            if (!model_.selectedUnit && halfStart_ != HalfStart::kRestore) {
+                // 4bffe0..4c0006: notice 401, then advance without the End Turn resupply prompt.
+                modalQueuePurpose_ = ModalQueuePurpose::kEmptyHalf;
+                queueNotice(0, "Sir, there are no more troops to\nissue orders to! We must sit\n"
+                               " tight until our reinforcements arrive.", "ILLEGAL ACTION");
+                if (!modalQueue_.empty()) openNextModal(ctx);
+                return;
+            }
+            halfStart_ = HalfStart::kPlaying;
             centerCameraOnFirstPlayerUnit();
             // 0040bfa0 40c5c6: a load re-selects the saved selection after the auto-select (#103).
             if (pendingRestoredSelection_) selectUnit(*pendingRestoredSelection_);
@@ -1888,6 +1906,10 @@ void BattleScreen::onTurnModalDismissed(AppContext& ctx) {
         dispatchAttackOutcome(ctx, input_.resolvePendingOrderNotice());  // the attack runs now
         return;
     }
+    if (modalQueuePurpose_ == ModalQueuePurpose::kEmptyHalf) {
+        finishEndTurn(ctx);
+        return;
+    }
     if (modalQueuePurpose_ == ModalQueuePurpose::kSweepBattleEnd && modalQueue_.empty()) {
         modalQueuePurpose_ = ModalQueuePurpose::kHalfTransition;
         const BattleEndResult end = *pendingSweepBattleEnd_;
@@ -2332,6 +2354,7 @@ void BattleScreen::enter(AppContext& ctx) {
     hud_.setUndoEnabled(false);
     // Stage 6 Task 8.5: no resupply order is pending at battle start.
     pendingResupply_ = PendingResupply::kNone;
+    halfStart_ = pendingRestorePlans_ ? HalfStart::kRestore : HalfStart::kScenario;
     unitCycle_.reset();  // a load or a new battle rebuilds the queue (40c4dd)
     input_.clearPendingAutoSkip();
     input_.clearPendingBoardExit();
@@ -2938,6 +2961,13 @@ void BattleScreen::update(AppContext& ctx, double dtSeconds) {
     }
     // The queue has already filtered silent notices. Every visible box blocks the AI.
     if (openModal_ != ModalKind::kNone) return;
+
+    // An AI half hides notice 401. Advance one empty half per tick so two waiting
+    // armies cannot recurse through a whole battle before the next arrival.
+    if (modalQueuePurpose_ == ModalQueuePurpose::kEmptyHalf) {
+        finishEndTurn(ctx);
+        return;
+    }
 
     // Stage 6 Task 8: the move-order camera animation, while one is in
     // flight, takes over from edge-scroll for this frame (a player's mouse

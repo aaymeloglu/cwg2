@@ -34,7 +34,7 @@ BattleModel makeFlankModel(std::vector<int> flankHexes) {
     };
     std::vector<UnitRecord> units{unit(1, 0, 505, 9002, 501), unit(2, 0, 506, 9003, 505), unit(3, 1, 507, 9001, 501)};
     for (int hex : flankHexes) units.push_back(unit(int(units.size()) + 1, 1, hex, 9001, 501));
-    set.roster = cwg2::test::resolveTestRoster(std::move(units), {});
+    set.roster = cwg2::test::resolveCorpsRoster(std::move(units));
     BattleModel m = cwg2::test::buildFixtureModel(std::move(set), /*playerSide=*/0, /*supply=*/8);
     m.state.units[0].formation = 1;  // no reform cost
     m.state.units[0].stat9 = 85;     // 004651c0 (> 24) and 00464e50 (85 * 0.016 = 1.36 > 1.2)
@@ -44,10 +44,8 @@ BattleModel makeFlankModel(std::vector<int> flankHexes) {
 
 void enterSelectingA(BattleScreen& s, Harness& h) {
     s.enter(h.ctx);
-    selectKeepingStat9(s, [&] {
-        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
-        REQUIRE(s.devSelectHex(505));
-    });
+    selectKeepingStat9(s, [&] { s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter)); });
+    selectKeepingStat9(s, [&] { REQUIRE(s.devSelectHex(505)); });
 }
 }  // namespace
 
@@ -110,7 +108,7 @@ TEST_CASE("The AI answers WARNING No: the attack is refused silently", "[stage15
     m.state.aiControlled[0] = true;
     m.state.units[0].supply = 3;  // aiShouldCharge's supply < 4 gate: an ordinary attack, so rung 9 decides
     BattleScreen s(std::move(m));
-    s.enter(h.ctx);
+    selectKeepingStat9(s, [&] { s.enter(h.ctx); });
     selectKeepingStat9(s, [&] { REQUIRE(s.aiSelectUnit(0)); });
     const BattleState before = s.model().state;
     const int noSirBefore = BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow);

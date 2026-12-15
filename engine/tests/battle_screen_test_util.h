@@ -169,22 +169,17 @@ inline ScenarioSet makeBareMap() {
 // resolveRoster against kUnitTypeText/kWeaponText -- the SAME text the
 // Harness writes to disk, so a unitTypeId of 9001/9002 resolves to the same
 // row BattleScreen::enter()'s own unitTypes_ resolves it to.
-inline Roster resolveTestRoster(std::vector<UnitRecord> units, std::vector<OrgRecord> orgs) {
+inline Roster resolveTestRoster(std::vector<UnitRecord> units, std::vector<OrgRecord> orgs,
+                                const std::string& weaponText = kWeaponText) {
     const SpreadTable unitTypes = parseSpreadTable(
         reinterpret_cast<const uint8_t*>(kUnitTypeText.data()), kUnitTypeText.size(), "UNITTYPE.TXT");
     const SpreadTable weapons = parseSpreadTable(
-        reinterpret_cast<const uint8_t*>(kWeaponText.data()), kWeaponText.size(), "WEAPON.TXT");
+        reinterpret_cast<const uint8_t*>(weaponText.data()), weaponText.size(), "WEAPON.TXT");
     return resolveRoster(std::move(units), {}, std::move(orgs), unitTypes, weapons);
 }
 
-// One unit per side. Task 13: unitSelectionOrder scans by ORG-table-order
-// + UNITTYPE class priority -- each side needs its own Corps-level
-// (orgLevel==0) org, and each unit needs a class-4 unitTypeId, nonzero
-// movePoints, and an orgNodeId resolving to that side's org to be a
-// selectable candidate at all.
-inline ScenarioSet makeSet() {
-    ScenarioSet set = makeBareMap();
-
+// A unit needs a corps in the selection scan. Without one the half passes automatically (#242).
+inline Roster resolveCorpsRoster(std::vector<UnitRecord> units, const std::string& weaponText = kWeaponText) {
     OrgRecord confedOrg;
     confedOrg.id = 100;
     confedOrg.name = "Test Confederate Corps";
@@ -197,7 +192,12 @@ inline ScenarioSet makeSet() {
     unionOrg.side = 1;
     unionOrg.orgLevel = 0;
     unionOrg.corpsOrgId = 200;
+    for (auto& unit : units) unit.orgNodeId = unit.side == 0 ? confedOrg.id : unionOrg.id;
+    return resolveTestRoster(std::move(units), {confedOrg, unionOrg}, weaponText);
+}
 
+inline ScenarioSet makeSet() {
+    ScenarioSet set = makeBareMap();
     UnitRecord confed;
     confed.id = 1;
     confed.side = 0;
@@ -205,7 +205,6 @@ inline ScenarioSet makeSet() {
     confed.arrivalTurn = 0;
     confed.movePoints = 5;
     confed.unitTypeId = 9001;
-    confed.orgNodeId = confedOrg.id;
     confed.weaponId = 501;  // kWeaponText's own row -- resupply-ladder tests
     confed.origMen = 100;
     confed.men = 100;
@@ -218,14 +217,13 @@ inline ScenarioSet makeSet() {
     unionUnit.arrivalTurn = 0;
     unionUnit.movePoints = 5;
     unionUnit.unitTypeId = 9001;
-    unionUnit.orgNodeId = unionOrg.id;
     unionUnit.weaponId = 501;
     unionUnit.origMen = 100;
     unionUnit.men = 100;
     unionUnit.u7 = 82;
     unionUnit.u8 = 85;
 
-    set.roster = resolveTestRoster({confed, unionUnit}, {confedOrg, unionOrg});
+    set.roster = resolveCorpsRoster({confed, unionUnit});
     set.placement = buildPlacement(set.roster.units);
     return set;
 }
