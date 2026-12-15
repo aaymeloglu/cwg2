@@ -293,8 +293,7 @@ BattleState buildBattleState(const ScenarioSet& set) {
     st.vpRules = set.vpRules;
     // .SCF VP=a,b (00471f80 472241 -> [0x4ec1a4]) is copied into [0x7d0fb0] at load (405512..405522); the
     // two stay equal all battle. A missing field leaves 0.
-    for (size_t side = 0; side < 2 && side < set.info.vp.size(); ++side)
-        st.vpAccrued[side] = st.vpHexValue[side] = set.info.vp[side];
+    st.origVp = st.vpAccrued = st.vpHexValue = set.info.initialVp();
     // Initial pools match .SCF supply in [Confederate, Union] order:
     // oracle BULL1 10000/40000 (orders.md §9). Missing values leave 0/0.
     if (set.info.supply.size() >= 2) {

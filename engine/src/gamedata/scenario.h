@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <string>
@@ -54,6 +55,10 @@ struct ScenarioInfo {
     int rebLeaderGfxId = 0;
     std::string unionLeaderName;
     int unionLeaderGfxId = 0;
+
+    std::array<int, 2> initialVp() const {
+        return {vp.empty() ? 0 : vp[0], vp.size() < 2 ? 0 : vp[1]};
+    }
 };
 
 // The .MPF map metadata.

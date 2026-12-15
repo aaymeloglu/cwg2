@@ -556,38 +556,9 @@ double menRatio(const BattleState& state, int a, int b);
 //     makes `hqOrderFromGlobalChangeChance` a LIVE aiprefs consumption site
 //     (Task 13's original pass found it structurally dead; that was a
 //     correct read of an incomplete design, not of the original).
-// `previous == nullptr` reproduces Task 13's original (pre-fix-round)
-// behavior EXACTLY -- every group forms fresh, every order applies
-// unconditionally, strategy computes fresh every call (see
-// calculateGlobalStrategy's own two-path split in the .cpp) -- a
-// regression guard: this is genuinely the correct, faithful behavior for a
-// side's first half (no prior turn's `g_AiGroupTable`/`g_AiGlobalStrategy`
-// exists yet to carry forward).
-//
-// The strategy layer is stateful the SAME way (`ai_CalculateGlobalStrategy`,
-// 0043af20 -- RE-DERIVED DIRECTLY from the decompiled body this pass, not
-// just a relayed summary; ai_planner.cpp's own citation on
-// computeStrategyCandidate carries the full derivation): only computes a
-// strategy from scratch when there's no persisted value (this port's own
-// `previous == nullptr` stand-in for the original's `g_AiGlobalStrategy
-// [side]==99999` gate -- the real function's own turn-number check
-// (`g_CurrentTurn < 2`) is, under this port's own "the untraced
-// DAT_007d24f0 hint never fires" approximation, EQUIVALENT to that 99999
-// check, not merely an analogous proxy -- see the .cpp's own citation).
-// This fresh path is FULLY DETERMINISTIC (no RNG roll anywhere in the real
-// function's own 99999 branch) -- a correction from Task 13's original
-// (pre-fix-round) implementation, which incorrectly rolled unconditionally
-// even on a side's first-ever computation.
-//
-// Otherwise (a persisted value already exists) it derives a CANDIDATE via
-// the same baseline test every call (`g_AiStrategyThisTurn`, the pre-gate
-// recompute) and only rolls `changeChance` when that candidate DISAGREES
-// with the persisted standing value -- an agreeing candidate is a silent
-// no-op, consuming no roll. The original additionally gates the disagree
-// branch on an untraced per-side signal (`DAT_007d24f0`) this port does NOT
-// chase (bounded, flagged APPROXIMATION at the call site) -- the
-// persistence+candidate+disagreement-gate STRUCTURE is exact; only that one
-// scalar condition is approximated (assumed always-satisfied).
+// Without a previous plan all groups form fresh and take their first orders.
+// 0043af20 opens with the scenario VP hint. After turn 1 only a candidate
+// that differs from an existing strategy rolls changeChance (43b1ea).
 //
 // Task 14's driver owns holding the AiPlan history and threading `previous`
 // call to call -- this seam is plain value semantics (AiPlan is copyable),

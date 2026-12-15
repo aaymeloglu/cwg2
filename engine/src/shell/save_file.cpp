@@ -730,8 +730,10 @@ std::string writeSaveText(const SaveGame& save) {
         });
         const std::string countsCsv = joinSortedByHex(save.state.meleeVpCounts, intText);
         out << "\n[vp]\n"
-            << "vpowner=" << vpOwnerCsv << "\n"
-            << "victory_pts=" << save.state.vpAccrued[0] << "," << save.state.vpAccrued[1] << "\n"  // [format doc sav.md:23]
+            << "vpowner=" << vpOwnerCsv << "\n";
+        if (save.origVpSaved)
+            out << "orig_VP=" << save.state.origVp[0] << "," << save.state.origVp[1] << "\n";
+        out << "victory_pts=" << save.state.vpAccrued[0] << "," << save.state.vpAccrued[1] << "\n"  // [format doc sav.md:23]
             << "vphexvalue=" << save.state.vpHexValue[0] << "," << save.state.vpHexValue[1] << "\n"
             << "pts_from_VPs=" << save.state.vpFromHexes[0] << "," << save.state.vpFromHexes[1] << "\n"  // [format doc sav.md:23]
             << "hexvp=" << hexVpCsv << "\n"
@@ -853,6 +855,7 @@ std::optional<SaveGame> parseSaveText(const std::string& text, std::string* err)
             save.state.ruinedFortHexes = csvSplitInts(terrain.optValue("ruinedforts", ""));
         }
 
+        save.origVpSaved = false;
         if (hasSection(root, "vp")) {
             const IniDoc& vpSec = root.section("vp");
             for (const std::string& tok : csvSplitStrings(vpSec.optValue("vpowner", ""))) {
@@ -862,6 +865,8 @@ std::optional<SaveGame> parseSaveText(const std::string& text, std::string* err)
                 const int side = parseInt(tok.substr(colon + 1), "vp side");
                 save.state.vpOwner[hex] = side;
             }
+            save.origVpSaved = !vpSec.optValue("orig_VP", "").empty();
+            readPairInto(vpSec, "orig_VP", save.state.origVp);
             readPairInto(vpSec, "victory_pts", save.state.vpAccrued);
             readPairInto(vpSec, "vphexvalue", save.state.vpHexValue);
             readPairInto(vpSec, "pts_from_VPs", save.state.vpFromHexes);

@@ -133,6 +133,7 @@ RestoredBattle restoreBattle(const SaveGame& save, ScenarioSet scenario, const T
         if (!valid) throw std::runtime_error(message);
     };
     BattleState state = save.state;
+    if (!save.origVpSaved) state.origVp = scenario.info.initialVp();
     require(state.firstPlayer == scenario.info.firstPlayer, "save does not match the scenario's opening side");
     // 00462f90 appends minted leaders after the .LDR rows.
     require(state.leaders.size() >= scenario.roster.leaders.size(), "save leader table does not match the scenario");

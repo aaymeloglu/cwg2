@@ -306,6 +306,7 @@ struct BattleState {
     // VP= field, equal to vpAccrued all battle (same writers; pins-vp.md §4.1). Both start at the .SCF
     // VP= pair (00405080 405512..405522, §4.2).
     std::array<int, 2> vpAccrued{}, vpHexValue{};
+    std::array<int, 2> origVp{}; // [0x7d24f0] orig_VP, fixed at load (405739/40573e) for 0043af20
     // [0x7d0fb8] pts_from_VPs: the per-half held-hex accrual alone (45a911), zeroed at load (4054fc..405510).
     std::array<int, 2> vpFromHexes{};
     // The live per-hex VP state, sparse over the map: the cell's list8 pair (+0x40/+0x44, .MHX field 8)

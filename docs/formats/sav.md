@@ -73,6 +73,9 @@ the `.CMP` and its `.BTL` and resumes the campaign; the battle's end then runs t
 is port-designed: the original's campaign checkpoint is its INI save-set plus the `.CPS` history file,
 and its resume was not traced. A file older than 6, or a 6 without `[campaign]`, is a standalone battle.
 
+The optional `[vp]` key `orig_VP=` preserves the AI's starting points (#171).
+A file without the key takes the scenario's `VP=` pair on restore.
+
 Version 8 carries engineering changes in `[map]`. The optional keys
 `abatisbuilt=` and `ruinedforts=` use the same ascending, unique hex IDs
 as `abatisstripped=`. Building and removing abatis on the same hex cancel
