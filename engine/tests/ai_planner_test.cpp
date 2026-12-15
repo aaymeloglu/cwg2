@@ -610,15 +610,13 @@ TEST_CASE("planAiTurn queues a routed unit's move and attack orders alike; the d
           "[stage54]") {
     // Group 1 (unit 0, org key 1): stat9=90 (the BULL1 corpus anchor other
     // tests in this file use to escape the closing clamp) keeps its
-    // Attack(0)-assigned group order -> decision 6 -> attackNearbyTargetOr
+    // Attack(0)-assigned group order -> decision 6 -> nearestUnusedEnemyTarget
     // finds the only enemy on the board (unit 1, at hex 102) via
     // computeObjectiveHex's own "nearest enemy hex" reading for an
     // Attack-ordered group -- a genuine ATTACK-family order.
     // Group 3 (unit 2, org key 3): stat9 defaults to 0, so the closing
     // clamp (avg stat9 < 50) forces Defend(8) regardless of globalStrategy
-    // -> case 8's moveToScoredHexOr ALWAYS finds a candidate
-    // (findNearbyFriendlyHexes unconditionally includes the unit's own
-    // hex) -- a MOVE-family order, queued although unit 2 is routed.
+    // -> case 8 queues a MOVE-family order even with no map.
     Fixture f = makeFixture(
         {makeAiUnit(1000, 0, 101, 9001, 501, /*orgNodeId=*/1, /*men=*/50, /*origMen=*/50, /*stat9=*/90),
          makeAiUnit(2000, 1, 102, 9001, 501, /*orgNodeId=*/2),
@@ -1566,18 +1564,14 @@ TEST_CASE("scoreAttackTargetHex: the risk division property -- a rich hex "
 
 TEST_CASE("findNearbyFriendlyHexes: within radius, friendly-or-empty only "
           "-- excludes enemy-occupied, excludes out-of-radius [RE FUN_00437bb0]") {
-    // Real neighbors of hex101 (col1,row1) -- combat.cpp's own hexDistance
-    // formula means a "same column +2 rows" hex is NOT actually adjacent
-    // (distance 2, not 1), so this uses the genuine 6-neighbor set rather
-    // than an assumed offset.
-    const auto neighbors = hexNeighbors(1, 1);
-    const int enemyHex = neighbors[0].first * 100 + neighbors[0].second;
-    const int friendlyHex = neighbors[1].first * 100 + neighbors[1].second;
+    const int enemyHex = 102;
+    const int friendlyHex = 201;
     Fixture f = makeFixture(
         {makeAiUnit(1000, 0, 101, 9001, 501, 1), makeAiUnit(2000, 1, enemyHex, 9001, 501, 2),
          makeAiUnit(1001, 0, friendlyHex, 9001, 501, 1)},
         {makeOrg(1, 1), makeOrg(2, 2)});
-    const auto hexes = findNearbyFriendlyHexes(f.state, 0, 101, /*radius=*/1);
+    const auto hexes = findNearbyFriendlyHexes(f.state, 0, 101, 1, makeAiMap());
+    CHECK(std::find(hexes.begin(), hexes.end(), 100) == hexes.end());  // odd column, top row
     CHECK(std::find(hexes.begin(), hexes.end(), friendlyHex) != hexes.end());  // friendly-occupied: included
     CHECK(std::find(hexes.begin(), hexes.end(), enemyHex) == hexes.end());     // enemy-occupied: excluded
     CHECK(std::find(hexes.begin(), hexes.end(), 101) != hexes.end());  // own (empty of OTHER units): included
@@ -1696,7 +1690,7 @@ TEST_CASE("emitArmForUnit: decision-value 8 (Engineer, class 2) routes "
     AiGroup g;
     g.active = true;
     g.phase0 = {0};
-    g.objectiveHex = -1;
+    g.objectiveHex = 101;
     AiTargetUsage usage;
     // globalStrategy=0 (Attack): hex 102's own 0x40 bit returns score+300,
     // dwarfing every plain grass candidate's own base-only score.
@@ -1754,7 +1748,7 @@ TEST_CASE("emitArmForUnit: decision-value 8, a ranged unit's real candidate "
     AiGroup g;
     g.active = true;
     g.phase0 = {0};
-    g.objectiveHex = -1;
+    g.objectiveHex = 710;
     AiTargetUsage usage;
     auto order = emitArmForUnit(f.state, 0, 0, g, /*decisionValue=*/8, makeUnitTypes(), makeWeapons(),
                                 AiPrefs{}, ctx, 0, &usage);
@@ -1819,7 +1813,7 @@ TEST_CASE("emitArmForUnit: decision-value 0xc targets a rich-but-WEAKLY-held "
 }
 
 TEST_CASE("emitArmForUnit: decision-value 6 does not re-target an enemy "
-          "already used twice this plan -- a THIRD unit gets redirected to a "
+          "already used twice this phase -- a THIRD unit gets redirected to a "
           "DIFFERENT nearby enemy once the usage cap hits [RE ai.md "
           "'usage-cap 2', AiTargetUsage]") {
     // Three friendly units on three DISTINCT hexes (buildBattleState's own
@@ -1831,7 +1825,7 @@ TEST_CASE("emitArmForUnit: decision-value 6 does not re-target an enemy "
         {makeAiUnit(1000, 0, 101, 9001, 501, 1), makeAiUnit(1001, 0, 103, 9001, 501, 1),
          makeAiUnit(1002, 0, 104, 9001, 501, 1),
          makeAiUnit(2000, 1, 102, 9001, 501, 2),   // the ONLY close enemy -- would be picked every time without a cap
-         makeAiUnit(2001, 1, 900, 9001, 501, 2)},  // a far-away second enemy, still within radius 10 of hex101
+         makeAiUnit(2001, 1, 401, 9001, 501, 2)},  // second enemy on the radius-three boundary
         {makeOrg(1, 1), makeOrg(2, 2)});
     AiGroup g;
     g.active = true;
@@ -1851,7 +1845,104 @@ TEST_CASE("emitArmForUnit: decision-value 6 does not re-target an enemy "
     CHECK(o3->action == AiAction::kAttackNearbyTarget);
     CHECK(o1->targetHex == 102);
     CHECK(o2->targetHex == 102);  // usage count now 2 -- at the cap, not yet over it
-    CHECK(o3->targetHex != 102);  // 3rd unit redirected -- the cap-2 enemy is skipped this time
+    CHECK(o3->targetHex == 401);
+}
+
+TEST_CASE("Friendly positions use the group objective and one claim per hex", "[assign17]") {
+    Fixture f = makeFixture({makeAiUnit(1000, 0, 101, 9001, 501, 1),
+                             makeAiUnit(1001, 0, 102, 9001, 501, 1)}, {makeOrg(1, 1)});
+    ScenarioMap map = makeAiMap(12);
+    const auto ti = makeAiTileInfo();
+    const auto fx = makeAiTerrFx(1, 5, 0, 0, 0);
+    const auto trans = makeAiTransFx();
+    const AiMapContext ctx{&map, &ti, &fx, &trans};
+    AiGroup g;
+    g.objectiveHex = 707;
+    findHex(map, 707)->elevGrid = 100;
+    findHex(map, 710)->elevGrid = 90;
+    findHex(map, 711)->elevGrid = 200;  // outside the playable rectangle and radius
+    findHex(map, 703)->elevGrid = 200;  // playable, but four steps from the objective
+    AiTargetUsage usage;
+    auto pick = [&](int idx, int decision) {
+        auto order = emitArmForUnit(f.state, idx, 0, g, decision, makeUnitTypes(), makeWeapons(),
+                                    AiPrefs{}, ctx, 0, &usage);
+        REQUIRE(order);
+        CHECK(order->action == AiAction::kMoveToScoredHex);
+        return order->targetHex;
+    };
+    CHECK(pick(0, 8) == 707);
+    CHECK(pick(1, 0xb) == 710);  // 707 has already been used
+    g.objectiveHex = 101;
+    CHECK(pick(0, 10) != 101);
+    CHECK(pick(0, 8) == 101);
+}
+
+TEST_CASE("Friendly positions distinguish no candidates from no winner", "[assign17]") {
+    Fixture f = makeFixture({makeAiUnit(1000, 0, 0, 9001, 501, 1),
+                             makeAiUnit(2000, 1, 1, 9001, 501, 2)}, {makeOrg(1, 1), makeOrg(2, 2)});
+    ScenarioMap map = makeAiMap(3);  // 0, 1 and 101 playable
+    AiGroup g;
+    g.objectiveHex = 101;
+    AiTargetUsage usage;
+    auto pick = [&](int decision) {
+        auto order = emitArmForUnit(f.state, 0, 0, g, decision, makeUnitTypes(), makeWeapons(),
+                                    AiPrefs{}, {&map}, 0, &usage);
+        REQUIRE(order);
+        CHECK(order->action == AiAction::kMoveToScoredHex);
+        return order->targetHex;
+    };
+    CHECK(pick(10) == 101);  // own hex excluded
+    CHECK(pick(10) == 0);    // slot zero even though excluded
+    CHECK_FALSE(usage.hexCount.contains(0));
+    CHECK(pick(8) == 0);
+    CHECK(pick(8) == 0);
+    CHECK(usage.hexCount.at(0) == 1);
+    map.info.xsize = 1;  // no playable cell
+    CHECK(pick(8) == 101);
+}
+
+TEST_CASE("Decision 6 searches around the objective and retains action 6 on fallback", "[assign17]") {
+    Fixture f = makeFixture({makeAiUnit(1000, 0, 510, 9001, 501, 1),
+                             makeAiUnit(2000, 1, 509, 9001, 501, 2),
+                             makeAiUnit(2001, 1, 502, 9001, 501, 2)},
+                            {makeOrg(1, 1), makeOrg(2, 2)});
+    AiGroup g;
+    g.objectiveHex = 505;
+    AiTargetUsage usage;
+    auto pick = [&](int decision) {
+        auto order = emitArmForUnit(f.state, 0, 0, g, decision, makeUnitTypes(), makeWeapons(), AiPrefs{},
+                                    {}, 0, &usage);
+        REQUIRE(order);
+        CHECK(order->action == AiAction::kAttackNearbyTarget);
+        CHECK(order->auxTarget == 510);
+        return order->targetHex;
+    };
+    CHECK(pick(6) == 502);  // 509 is closer to the unit but four from 505
+    CHECK(pick(6) == 502);
+    CHECK(pick(6) == 502);  // exhausted list reuses slot zero
+    CHECK(usage.enemyUnitIndexCount.at(2) == 2);
+    g.objectiveHex = 515;
+    CHECK(pick(6) == 515);  // no enemy within three
+    CHECK(pick(0xc) == 509);  // the light group has radius ten
+}
+
+TEST_CASE("An enemy claimed twice by one group remains available to the next", "[assign17]") {
+    Fixture f = makeFixture({makeAiUnit(1000, 0, 501, 9001, 501, 1, 50, 50, 90),
+                             makeAiUnit(1001, 0, 502, 9001, 501, 1, 50, 50, 90),
+                             makeAiUnit(1002, 0, 503, 9001, 501, 3, 50, 50, 90),
+                             makeAiUnit(2000, 1, 504, 9001, 501, 2),
+                             makeAiUnit(2001, 1, 507, 9001, 501, 2)},
+                            {makeOrg(1, 1), makeOrg(2, 2), makeOrg(3, 3)});
+    AiPrefs prefs = neutralPrefs();
+    prefs.attackThreshold = -1e9f;
+    FixedRng rng(50);
+    const auto plan = planAiTurn(f.state, f.set.roster, makeUnitTypes(), makeWeapons(), prefs, 48, rng);
+    REQUIRE(plan.groups.size() == 2);
+    REQUIRE(plan.orders.size() == 4);
+    for (int i = 0; i < 3; ++i) {
+        CHECK(plan.orders[i].action == AiAction::kAttackNearbyTarget);
+        CHECK(plan.orders[i].targetHex == 504);
+    }
 }
 
 // ---------------------------------------------------------------------

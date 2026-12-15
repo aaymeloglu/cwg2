@@ -45,12 +45,8 @@ namespace cwg2 {
 // four hex/target SCORER functions (FUN_004369e0/FUN_00436e90/FUN_00436c90/
 // FUN_00436910) that were unopened when this note was first written are now
 // PORTED, faithfully, for decision-values 6/8/10/0xb-else/0xc -- see
-// `scoreFriendlyHex`/`scoreEngineerHex`/`scoreAttackTargetHex` below. What
-// stays approximated in that specific slice is narrower now: not the
-// scorers' own arithmetic (real), but the three Assign*/combine-and-pick
-// WRAPPER functions around them, which ai.md's own "REFUTED" section
-// confirms were never traced at all (a DIFFERENT, still-genuinely-unopened
-// wall) -- each combinator below cites that distinction individually.
+// `scoreFriendlyHex`/`scoreEngineerHex`/`scoreAttackTargetHex` below.
+// See re/notes/ai.md "Group target assignment" for the assignment gates.
 // `bestAdjacentAttackHex` (decision-value 9, outside this task's scope)
 // still uses its own older nearest-enemy-distance placeholder; its own
 // citation flags this as a residual fidelity gap, not a fresh guess.
@@ -135,13 +131,7 @@ struct AiOrder {
     bool operator==(const AiOrder&) const = default;
 };
 
-// Action codes this planner actually queues into AiOrder::action (ai.md's
-// executor-arms table + ai_DrlEmitGroupOrders' 13-arm table). 6/7/9/10 are
-// PLANNER-INTENT-but-executor-dead codes (ai.md: "never directly executed --
-// always resolved through [ai_DrlRedirectOrder] before submission") -- this
-// planner never queues bare 6/7/9/10 itself; where the ORIGINAL's emission
-// table would (decision-values 6/8/9/10/0xb-else/0xc), see this header's own
-// "smallest approximation" note on planAiTurn.
+// Action codes emitted before driver redirects (see redirectsBeforeSelectable).
 namespace AiAction {
 inline constexpr int kNoop = 1;
 inline constexpr int kMoveToCombatLine = 2;
@@ -198,20 +188,8 @@ struct AiMapContext {
     const TransFxTable* transFx = nullptr;
 };
 
-// Per-PLAN "already used" tracking the real ai_DrlAssignBestScoredHex/
-// ai_DrlAssignBestScoredAttackHex/ai_DrlAssignNearestUnusedTarget interiors
-// imply (ai.md's own table: all three redirects pick an "unused candidate")
-// but whose own bodies are UNOPENED (ai.md's "REFUTED" section -- these 3
-// wrapper functions were never traced this pass, unlike the gatherers/
-// scorers they compose). APPROXIMATION: a usage CAP of 2 per candidate
-// (hex or enemy-unit index), applied uniformly across all three combinators
-// below -- ai.md's own text only names the cap explicitly for the
-// enemy-unit case ("usage-cap 2"), so extending the SAME cap to the two
-// hex-target combinators is this port's own choice, not independently
-// pinned for those two. Lives for exactly one planAiTurn call (constructed
-// fresh each call, never persisted across halves -- ai.md gives no
-// evidence the original's own usage tracking survives past one emission
-// pass either).
+// One set of counts per group phase (437262, 436629, 436769). The
+// gatherers emit each candidate once, so its ID serves as its slot key.
 struct AiTargetUsage {
     std::unordered_map<int, int> hexCount;         // candidate hexId -> times chosen
     std::unordered_map<int, int> enemyUnitIndexCount;  // candidate unit index -> times chosen
@@ -376,17 +354,10 @@ int scoreAttackTargetHex(const BattleState& state, int unitIdx, int hexId, const
 // re/export/decomp bodies, pinned (radii/filters/caps read directly off
 // each function): FUN_00437bb0, FUN_00437520, FUN_00437e60.
 
-// ai_DrlFindNearbyFriendlyHexes: every on-board hex within `radius` of
-// `centerHex` that is either empty or occupied by a `unitIdx`-side unit
-// (first occupant only, matching the decompiled body's own single-occupant
-// read). "On-board" APPROXIMATED as non-negative col/row -- the SAME
-// convention bestAdjacentAttackHex's own citation already uses (no
-// ScenarioMap threaded into this specific check; unlike the scorers above,
-// the gatherers' own board-bound test doesn't need per-hex DATA, just an
-// upper/lower bound this port doesn't have without a map). Capped at 2000
-// (the decompiled body's own cap, unreachable for any real board+radius
-// this port exercises).
-std::vector<int> findNearbyFriendlyHexes(const BattleState& state, int unitIdx, int centerHex, int radius);
+// 00437bb0 gathers up to 2000 playable cells in column order within the
+// inclusive radius. Empty cells and those with a friendly first occupant qualify.
+std::vector<int> findNearbyFriendlyHexes(const BattleState& state, int unitIdx, int centerHex, int radius,
+                                         const ScenarioMap& map);
 
 // 0043ba70. First own supply hex with positive live VP and Move admission,
 // or 99999. The historical name refers to the supply flag, independent of ownership.
@@ -411,28 +382,12 @@ std::vector<int> findWeakEnemyObjectiveHexes(const BattleState& state, int unitI
 // already diverts to ai_DrlRedirectOrder (P-17, re/notes/ai.md Stage 14 T1).
 std::vector<int> findNearbyEnemyUnits(const BattleState& state, int unitIdx, int centerHex, int radius);
 
-// ---- Wave 8 Task H: the three combinators --------------------------------
-// APPROXIMATION (owner-ruled): ai_DrlAssignBestScoredHex/
-// ai_DrlAssignBestScoredAttackHex/ai_DrlAssignNearestUnusedTarget -- the
-// functions that COMBINE a gatherer with its scorer and pick a winner --
-// are UNOPENED interiors (ai.md's "REFUTED" section: never traced this
-// pass, not merely approximated). These three are this port's own smallest
-// defensible combinator over the pinned gatherers+scorers above: gather,
-// score every non-capped-out candidate, keep the max, mark it used. Not a
-// port of a read function body, because none exists in the export set.
+// ---- Group assignment ---------------------------------------------------
 
-// Cases 8/10/0xb-else's own combinator: best-scoring candidate from
-// findNearbyFriendlyHexes(unitIdx, unit's own hex, radius 3 [APPROXIMATION:
-// borrowed from FUN_00435480's own radius-3 call to this SAME gatherer --
-// FUN_00435480 is a DIFFERENT function on a DIFFERENT call path per ai.md's
-// own "REFUTED" section (ai_AssignDefensiveGroupOrder's still-unported
-// order==8 escalation, not this redirect), so its radius is a borrowed
-// data point, not a proven one]), scored via scoreEngineerHex for a
-// class-2 unit or scoreFriendlyHex otherwise. `excludeOwnHex` is the
-// literal 0/1 toggle ai.md's table cites (case 8 passes false, case 10
-// true; 0xb-else follows case 8's shape per ai.md: "matching value 8/10's
-// shape"). `usage` may be null (no cap enforced -- standalone-arm tests).
-std::optional<int> bestScoredFriendlyHex(const BattleState& state, int unitIdx,
+// 00436750 scores unused positions within three hexes of the objective.
+// Only decision 10 excludes the current position. An exhausted list
+// returns the first candidate, an empty list returns nullopt.
+std::optional<int> bestScoredFriendlyHex(const BattleState& state, int unitIdx, int objectiveHex,
                                          const SpreadTable& unitTypes, const SpreadTable& weapons,
                                          const AiPrefs& prefs, const AiMapContext& mapCtx,
                                          int globalStrategy, bool excludeOwnHex, AiTargetUsage* usage);
@@ -442,14 +397,10 @@ std::optional<int> bestScoredFriendlyHex(const BattleState& state, int unitIdx,
 std::optional<int> bestScoredWeakEnemyObjectiveHex(const BattleState& state, int unitIdx,
                                                    const AiMapContext& mapCtx, AiTargetUsage* usage);
 
-// Case 6's own combinator (and case 0xc's `<1` middle sub-branch, ai.md:
-// "the SAME pairing decision-value 6 uses"): nearest (by hex distance from
-// the scoring unit's own current hex) unused candidate from
-// findNearbyEnemyUnits(unitIdx, centerHex, radius), returning that enemy's
-// OWN current hex. `centerHex` is the group's own objectiveHex (ai.md:
-// "args include group's +0xc"); `radius` 10 is case 0xc's own pinned value,
-// reused here too since decision-value 6's own direct call site pins no
-// radius of its own (APPROXIMATION).
+// 00437250 picks the nearest enemy to the scoring unit, at most twice per
+// enemy. Once full it takes the first enemy again. Only an empty list
+// returns nullopt. Decision 6 searches within three hexes of the objective,
+// decision 0xc within ten.
 std::optional<int> nearestUnusedEnemyTarget(const BattleState& state, int unitIdx, int centerHex,
                                             int radius, AiTargetUsage* usage);
 
@@ -468,19 +419,13 @@ bool hexHasNeighborStructure(const AiMapContext& mapCtx, int hexId);
 // group/strategy/turn context, ai.md's own "Structure" steps 1-2). Exposed
 // so a test can exercise one specific arm (esp. decision-values this port's
 // own reduced-scope order propagation never actually reaches end-to-end,
-// e.g. 9/10 -- see planAiTurn's own "smallest approximation" citation) and
+// e.g. 9/10) and
 // so Task 14 can reuse the SAME arm table if it ever needs to re-derive an
 // order outside the normal planning pass. nullopt for a decision value with
 // no arm (ai.md: NAI_GLOBAL_NONE/99999, phase-1's always-empty default in
 // this port -- "no arm, no order").
-// `prefs`/`mapCtx`/`usage`/`globalStrategy` (Wave 8 Task H, all defaulted so
-// every existing arm-level test keeps compiling): feed the real per-arm
-// scorers cases 8/10/0xb-else/0xc/6 now use instead of the uniform
-// "combat-line alias" placeholder. Defaulted `prefs=AiPrefs{}`/
-// `mapCtx={}`/`usage=nullptr` degrade those five arms to their OLD
-// unconditional-Move-to-Combat-Line shape whenever no real candidate scores
-// (empty gather, e.g. no map threaded) -- never a crash, matching this
-// file's own graceful-degradation convention throughout.
+// Pass a shared usage object for members of one phase. Standalone calls
+// with null usage leave all targets available.
 std::optional<AiOrder> emitArmForUnit(const BattleState& state, int unitIdx, int groupIndex,
                                       const AiGroup& group, int decisionValue,
                                       const SpreadTable& unitTypes, const SpreadTable& weapons,
@@ -514,27 +459,9 @@ double menRatio(const BattleState& state, int a, int b);
 // from ScenarioInfo/TURNTIME.TXT; needed for the Attack-branch Rest gate's
 // own "not the scenario's last turn" condition (ai.md's own pin).
 //
-// ================= "Smallest approximation" for decision-values
-// 6/8/10/0xb-else/0xc (ai.md's own explicit guidance, verbatim: "treat
-// cases 6/8/10/0xb-else/0xc's redirect branches as 'Attack via combat line'
-// (alias to case 2's ai_DrlBuildCombatLine path) until these are opened")
-// =================
-// Every one of those five arms normally redirects through a planner-
-// exclusive scorer/queue-writer pair (ai_DrlFindNearbyEnemyUnits/
-// FriendlyHexes/WeakEnemyObjectiveHexes -> ai_DrlAssignNearestUnusedTarget/
-// BestScoredHex/BestScoredAttackHex) whose OWN interiors ai.md leaves
-// unopened (the "~12 Assign* sub-helpers" the owner ruled out of the Task
-// 12b grind). This port takes ai.md's own suggested port shape literally:
-// each of those five decision-values queues Move-to-Combat-Line (action 2,
-// the combat-line sentinel target) UNCONDITIONALLY -- NOT gated by
-// shouldDigInInstead the way case 2's OWN arm is. ai.md's Task 12 fix round
-// pins this explicitly: "every observed re-queued action from this family
-// (3, 6, 9) is combat/positioning-adjacent, never Rest or Dig-In" -- so
-// aliasing to case 2's gated SHAPE (as opposed to its non-dig-in-branch
-// OUTPUT) would import a degrade-to-Dig-In these five arms never have in
-// the original. (Fixed Stage 7 playtest Wave 4 Task B: the earlier gated
-// alias made virtually every front-line unit dig in, since
-// assignGroupOrders defaults to kAttack(6)/kDefend(8).)
+// Decisions 6/8/10/0xb-else/0xc use the assignment helpers above and
+// bypass the shouldDigInInstead gate used by decisions 2/3/5/7.
+//
 // ================= Cross-turn persistence (fix round, reviewer-confirmed
 // gap closed) =================
 // `previous` is the LAST AiPlan this same side planned (nullptr for the
