@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -10,6 +11,7 @@
 #include "battle/battle_model.h"
 #include "shell/screen.h"
 #include "shell/screens/battle_title.h"
+#include "shell/ui_widget_list.h"
 #include "ui/widget.h"
 #include "ui/wood_style.h"
 
@@ -37,6 +39,7 @@ public:
     }
     void enter(AppContext&) override;
     void handleEvent(AppContext&, const UiEvent&) override;
+    void update(AppContext&, double dtSeconds) override;
     void render(AppContext&, IndexedFramebuffer&) override;
 
     // Command Tent "objectives report" reuse (Task 13): gameplay.md §4 pins
@@ -81,7 +84,8 @@ public:
     // Click geometry, exposed the way ScenarioSelectScreen exposes its own
     // (buttonRect precedent) so tests can synthesize clicks without
     // duplicating pixel literals.
-    static Rect scrollButtonRect();
+    static Rect upArrowRect();
+    static Rect downArrowRect();
     static Rect startButtonRect();
     // The .OVW preview's fixed box (Wave 3 fix, owner bug #1: code-exact,
     // see briefing_screen.cpp's kOvwRect citation) -- exposed so a test can
@@ -97,6 +101,7 @@ public:
     static Rect textRect();
 
 private:
+    void command(AppContext&, int id);
     void start(AppContext&);
     int visibleLineCount(const AppContext&) const;
     int maxScrollLine(const AppContext&) const;
@@ -126,11 +131,9 @@ private:
     std::vector<std::string> lines_;
     int scrollLine_ = 0;
 
-    // Wood-bevel skin for the start button (FULL_A.LBM bakes no button art --
-    // Task 13 flag; the oracle's start button is a gold-bevel raised button,
-    // re/oracle/11-briefing-screen.png). Reuses the same style the battle
-    // turn modal uses so the whole shell shares one wood button look.
-    WoodStyle startStyle_;
+    UiWidgetList widgets_;
+    std::optional<IndexedImage> sprites_;
+    WoodStyle startStyle_;  // fallback when MOUSE01 is missing
 };
 
 }  // namespace cwg2
