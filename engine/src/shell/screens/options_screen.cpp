@@ -296,28 +296,26 @@ const FontAtlas* OptionsScreen::chromeFont(AppContext& ctx) {
     return preferMenuFont(ctx);
 }
 
-void OptionsScreen::drawChrome(AppContext& ctx, IndexedFramebuffer& fb) const {
-    const FontAtlas* f = chromeFont(ctx);
-
+void OptionsScreen::drawChrome(const Win95Style& style, const FontAtlas* f, IndexedFramebuffer& fb) const {
     // Group-box frames: gap the top border for the caption (only if we can
     // measure it; without a font, draw a solid frame).
     for (const GroupBox& g : kGroups) {
         Rect r = du(g.r.x, g.r.y, g.r.w, g.r.h);
         int gap = f ? f->textWidth(g.label) + 4 : 0;
-        ctx.style.drawGroupBox(fb, r, gap);
+        style.drawGroupBox(fb, r, gap);
     }
 
     // Etched divider lines (shadow over highlight, one pixel down-right).
     Rect v = du(kVertDivider.x, kVertDivider.y, kVertDivider.w, kVertDivider.h);
-    vLine(fb, v.x, v.y, v.h, ctx.style.textColor(false));
-    vLine(fb, v.x + 1, v.y, v.h, ctx.style.selectedTextColor());
+    vLine(fb, v.x, v.y, v.h, style.textColor(false));
+    vLine(fb, v.x + 1, v.y, v.h, style.selectedTextColor());
     Rect hd = du(kHorizDivider.x, kHorizDivider.y, kHorizDivider.w, kHorizDivider.h);
-    hLine(fb, hd.x, hd.y, hd.w, ctx.style.textColor(false));
-    hLine(fb, hd.x, hd.y + 1, hd.w, ctx.style.selectedTextColor());
+    hLine(fb, hd.x, hd.y, hd.w, style.textColor(false));
+    hLine(fb, hd.x, hd.y + 1, hd.w, style.selectedTextColor());
 
     if (!f) return;  // text below needs a font; chrome above does not
 
-    const uint8_t ink = ctx.style.textColor(true);
+    const uint8_t ink = style.textColor(true);
     for (const GroupBox& g : kGroups) {
         Rect r = du(g.r.x, g.r.y, g.r.w, g.r.h);
         f->drawText(fb, r.x + Win95Style::kGroupLabelInset,
@@ -330,30 +328,27 @@ void OptionsScreen::drawChrome(AppContext& ctx, IndexedFramebuffer& fb) const {
 }
 
 void OptionsScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
-    // Backdrop: the caller's parchment if we have it, else a plain gray fill so
-    // the dialog still reads as a centered Win95 modal.
+    const auto& style = ctx.dialogStyle();
     if (backdropLoaded_) {
         blitImage(fb, backdrop_, 0, 0);
     } else if (!battle_) {
-        ctx.style.drawPanel(fb, {0, 0, IndexedFramebuffer::kWidth,
-                                 IndexedFramebuffer::kHeight});
+        style.drawPanel(fb, {0, 0, IndexedFramebuffer::kWidth, IndexedFramebuffer::kHeight});
     }
 
     const int clientW = units_.toPixelsX(280);
     const int clientH = units_.toPixelsY(263);
     // Whole window (caption + client) as one raised panel, then a caption strip.
-    ctx.style.drawPanel(
+    style.drawPanel(
         fb, {originX_ - kSidePadding, originY_ - kCaptionH, clientW + 2 * kSidePadding, kCaptionH + clientH});
-    ctx.style.drawSelectionBar(
+    style.drawSelectionBar(
         fb, {originX_ - kSidePadding + 3, originY_ - kCaptionH + 2, clientW + 2 * kSidePadding - 6, kCaptionH - 3});
 
-    drawChrome(ctx, fb);
-
     const FontAtlas* f = chromeFont(ctx);
+    drawChrome(style, f, fb);
     if (f) {
         f->drawText(fb, originX_ + 6, originY_ - kCaptionH + 4, "Options",
-                    ctx.style.selectedTextColor());
-        widgets_.render(fb, ctx.style, *f);
+                    style.selectedTextColor());
+        widgets_.render(fb, style, *f);
     }
 }
 

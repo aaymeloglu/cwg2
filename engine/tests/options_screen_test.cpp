@@ -6,6 +6,8 @@
 
 #include <cmath>
 
+#include "assets/lbm.h"
+#include "corpus_util.h"
 #include "platform/framebuffer.h"
 #include "shell/prefs.h"
 #include "shell/screens/options_screen.h"
@@ -310,4 +312,65 @@ TEST_CASE("Escape discards without writing prefs and returns to caller") {
     CHECK(h.rec.lastRequested == GamePhase::ScenarioSelect);  // back to caller
     CHECK_FALSE(std::filesystem::exists(h.ctx.prefsPath));    // nothing saved
     CHECK(h.prefs.difficulty == Difficulty::Beginner);        // ctx.prefs untouched
+}
+
+TEST_CASE("Parchment Options draws the bundled paper without moving controls", "[dialog-theme]") {
+    TempDir tmp{"options_parchment"};
+    Harness h;
+    h.ctx.prefsPath = tmp / "prefs.ini";
+    h.ctx.paths = test::bundledGamePaths();
+    h.ctx.menuFont = std::make_unique<FontAtlas>(narrowSyntheticFont());
+    const auto paper = loadLbm(h.ctx.paths.picsDir() / "PANEL.LBM");
+    OptionsScreen s;
+    s.enter(h.ctx);
+    IndexedFramebuffer fb;
+    s.render(h.ctx, fb);
+    CHECK(&h.ctx.dialogStyle() == &h.ctx.style);
+    const auto classic = fb.pixel(100, 50);
+
+    h.prefs.parchmentDialogs = true;
+    OptionsScreen themed;
+    themed.enter(h.ctx);
+    themed.render(h.ctx, fb);
+    CHECK(themed.controlCount() == s.controlCount());
+    CHECK(fb.pixel(100, 50) != classic);
+
+    // The left margin is clear of caption and controls. Compare it directly
+    // to PANEL.LBM, mapped into the setup screen's BACKDRP5 palette.
+    const int left = (IndexedFramebuffer::kWidth - DialogUnits{}.toPixelsX(280)) / 2 - 18;
+    const int top = (IndexedFramebuffer::kHeight - DialogUnits{}.toPixelsY(263) - 18) / 2;
+    for (int y = 50; y < 80; ++y) {
+        const int src = (64 + y - top - 2) * paper.width + 32 + 100 - left - 2;
+        CHECK(fb.pixel(100, y) == nearestIndex(h.ctx.palette.master(), paper.palette[paper.pixels.at(src)]));
+    }
+
+    clickDu(themed, h.ctx, 119, 148, 61, 10);  // Sound Effects
+    clickDu(themed, h.ctx, 224, 221, 37, 15);  // Confirm
+    const Prefs saved = Prefs::load(h.ctx.prefsPath);
+    CHECK_FALSE(saved.soundFx);
+    CHECK(saved.parchmentDialogs);
+}
+
+TEST_CASE("Parchment follows the screen palette and falls back if art is missing", "[dialog-theme]") {
+    Harness h;
+    h.prefs.parchmentDialogs = true;
+    SECTION("custom data without PANEL.LBM") {
+        TempDir tmp{"options_no_paper"};
+        h.ctx.paths.root = tmp / "empty";
+        CHECK(&h.ctx.dialogStyle() == &h.ctx.style);
+    }
+    SECTION("a new palette remaps the same cached texture") {
+        h.ctx.paths = test::bundledGamePaths();
+        IndexedFramebuffer fb;
+        for (int index : {8, 23}) {
+            std::array<Color, 256> pal{};
+            pal[index] = {215, 163, 67};
+            h.ctx.palette.setMaster(pal);
+            fb.clear(42);
+            h.ctx.dialogStyle().drawPanel(fb, {10, 10, 320, 180});
+            CHECK(fb.pixel(12, 12) == index);
+            CHECK(fb.pixel(327, 187) == index);
+            CHECK(fb.pixel(330, 20) == 42);
+        }
+    }
 }

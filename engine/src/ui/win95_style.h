@@ -26,7 +26,7 @@ namespace cwg2 {
 // after the palette is installed.
 class Win95Style : public WidgetStyle {
 public:
-    void resolve(const std::array<Color, 256>& palette);
+    virtual void resolve(const std::array<Color, 256>& palette);
 
     void drawPanel(IndexedFramebuffer&, Rect) const override;
     void drawButtonFace(IndexedFramebuffer&, Rect, bool pressed, bool focused,
@@ -57,6 +57,8 @@ private:
     void drawFocusRect(IndexedFramebuffer&, Rect) const;
     void pset(IndexedFramebuffer&, int x, int y, uint8_t color) const;
 
+protected:
+    // Parchment dialogs share the same button, well and group-box geometry.
     uint8_t face_ = 0, highlight_ = 0, shadow_ = 0, dark_ = 0,
             selection_ = 0, selectedText_ = 0, text_ = 0, disabledText_ = 0;
 };

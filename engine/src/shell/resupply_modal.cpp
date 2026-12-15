@@ -129,7 +129,7 @@ Rect ResupplyModal::optionRect(int index) const {
 }
 
 const WidgetStyle& ResupplyModal::activeStyle(AppContext& ctx) const {
-    return styleOverride_ ? *styleOverride_ : static_cast<const WidgetStyle&>(ctx.style);
+    return styleOverride_ ? *styleOverride_ : ctx.dialogStyle();
 }
 
 void ResupplyModal::render(AppContext& ctx, IndexedFramebuffer& fb) {

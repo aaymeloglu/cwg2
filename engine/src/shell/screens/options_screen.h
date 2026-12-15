@@ -19,7 +19,7 @@ class FontAtlas;
 
 // GamePhase::Options — the one genuine Win95-chrome screen in the shell
 // (re/notes/shellflow.md row 7; ui_OptionsDlgProc 004d3150, template 0xbe). A
-// centered gray Win32 dialog laid out from the template's dialog-unit
+// centered dialog laid out from the template's dialog-unit
 // coordinates (re/export-resources/dialog_190.txt) over the select-screen
 // parchment. Reached by requestPhase(Options) from either select screen's
 // OPTIONS button; Confirm (or Escape) returns to whichever one opened it via
@@ -69,7 +69,7 @@ private:
     Rect du(int x, int y, int w, int h) const;
     void build(AppContext&);
     void commit(AppContext&);   // read widgets -> work_ -> ctx.prefs + save
-    void drawChrome(AppContext&, IndexedFramebuffer&) const;
+    void drawChrome(const Win95Style&, const FontAtlas*, IndexedFramebuffer&) const;
     // The font this screen draws its own text with -- menuFont first (see
     // its own citation in options_screen.cpp: kSmallFontSpec's 'c' glyph is a
     // baked original-asset defect on this screen's font row).

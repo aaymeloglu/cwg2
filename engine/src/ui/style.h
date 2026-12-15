@@ -7,8 +7,7 @@
 
 namespace cwg2 {
 
-// How chrome is drawn. Win95Style (Task 12) is the Stage 4 implementation; a
-// themed skin can swap in later (GitHub issue #3) without touching widgets.
+// Widgets share geometry and input across the classic, parchment and wood styles.
 //
 // Text ownership: a style draws chrome only (panels, borders, glyphless button
 // faces, wells, selection bars). Widgets draw their own text via FontAtlas,

@@ -136,7 +136,7 @@ void NoticeBox::layoutTable(AppContext& ctx) {
 }
 
 const WidgetStyle& NoticeBox::activeStyle(AppContext& ctx) const {
-    return styleOverride_ ? *styleOverride_ : static_cast<const WidgetStyle&>(ctx.style);
+    return styleOverride_ ? *styleOverride_ : ctx.dialogStyle();
 }
 
 void NoticeBox::render(AppContext& ctx, IndexedFramebuffer& fb) {

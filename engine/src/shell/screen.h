@@ -12,6 +12,7 @@
 #include "platform/framebuffer.h"
 #include "render/palette.h"
 #include "rules/campaign_run.h"
+#include "shell/dialog_style.h"
 #include "shell/game_phase.h"
 #include "shell/screens/battle_screen_restore.h"  // BattleScreenRestore -- pendingRestore below (Stage 9 T5)
 #include "ui/cursor.h"
@@ -45,6 +46,9 @@ struct AppContext {
     GameDataPaths paths;
     PaletteManager palette;
     Win95Style style;
+    std::optional<ParchmentStyle> parchmentStyle;
+    const Win95Style& dialogStyle();
+
     // SpriteCursor's default ctor is private (only load() yields a usable one),
     // so the cursor is optional: main() fills it via SpriteCursor::load after
     // SDL init; tests leave it empty. Draw guarded on has_value().
