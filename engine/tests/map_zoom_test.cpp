@@ -20,6 +20,62 @@ void installHalfArt(test::Harness& h) {
 }
 }  // namespace
 
+TEST_CASE("#308: firing and impact draw the keyed cuts at both scales and wait 300 ms each", "[map-zoom]") {
+    test::Harness h;
+    installHalfArt(h);
+    const auto pics = test::bundledGamePaths().picsDir();
+    for (const char* file : {"MOUSE01.LBM", "MAPBITS.LBM", "HALFBITS.LBM"})
+        std::filesystem::copy_file(pics / file, h.dir / "PICS" / file, std::filesystem::copy_options::overwrite_existing);
+    for (bool half : {false, true}) for (int side : {0, 1}) {
+        CAPTURE(half, side);
+        BattleScreen s(test::makeTestModel());
+        s.enter(h.ctx);
+        test::pressEnter(s, h.ctx);
+        if (half) s.handleEvent(h.ctx, UiEvent::text('z'));
+        REQUIRE(s.camera()->halfZoom() == half);
+        AttackResult r;
+        r.ok = true;
+        r.dispatch = CombatDispatch::kRangedMutual;
+        r.attackerIdx = side;
+        r.defenderIdx = 1 - side;
+        r.attackerHexIdAtStart = s.model().state.units[side].hexId;
+        r.defenderHexIdAtStart = s.model().state.units[1 - side].hexId;
+        const auto checkCut = [&](const char* file, Rect cut, int hex, int offset) {
+            IndexedFramebuffer fb;
+            s.render(h.ctx, fb);
+            const auto pos = hexToScreen(*s.camera(), hex / 100, hex % 100);
+            const auto sheet = loadLbm(pics / file);
+            int ink = 0, matched = 0;
+            for (int y = 0; y < cut.h; ++y) for (int x = 0; x < cut.w; ++x) {
+                const auto pixel = sheet.pixels[(cut.y + y) * sheet.width + cut.x + x];
+                if (!pixel) continue;
+                ++ink;
+                if (fb.pixel(pos.x + offset + x, pos.y + y) == pixel) ++matched;
+            }
+            CHECK(ink > 0);
+            CHECK(matched == ink);
+        };
+        s.presentAttackResult(h.ctx, r);
+        REQUIRE(s.shellAnimating());
+        s.handleEvent(h.ctx, UiEvent::ctrl('T'));
+        s.update(h.ctx, .299);
+        CHECK_FALSE(s.turnModalOpen());
+        CHECK(BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kAttack) == 1);
+        CHECK(BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kArtyShellImpact) == 0);
+        checkCut("MOUSE01.LBM", half ? Rect{side ? 206 : 170, 399, 27, 32} : Rect{side ? 86 : 16, 386, 55, 67},
+                 r.attackerHexIdAtStart, (side ? -1 : 1) * (half ? 18 : 45));
+        s.update(h.ctx, .002);
+        CHECK(BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kArtyShellImpact) == 1);
+        s.update(h.ctx, .298);
+        CHECK_FALSE(s.turnModalOpen());
+        checkCut(half ? "HALFBITS.LBM" : "MAPBITS.LBM", half ? Rect{140, 180, 35, 30} : Rect{280, 360, 70, 60},
+                 r.defenderHexIdAtStart, 0);
+        s.update(h.ctx, .002);
+        CHECK_FALSE(s.shellAnimating());
+        CHECK(s.turnModalOpen());
+    }
+}
+
 TEST_CASE("Zoom preserves the centre and distinguishes toggle, scroll and focus bounds", "[map-zoom]") {
     Camera cam(80, 60);
     cam.scrollTo(23, 18);

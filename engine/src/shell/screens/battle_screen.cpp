@@ -17,6 +17,7 @@
 #include "gamedata/tileinfo.h"
 #include "gamedata/turn_schedule.h"
 #include "platform/framebuffer.h"
+#include "render/blit.h"
 #include "rules/ai_planner.h"
 #include "rules/battle_state.h"
 #include "rules/campaign_run.h"
@@ -233,7 +234,7 @@ void BattleScreen::settleAutoSelect(AppContext& ctx) {
     if (!unit) return;
     // The original sends the Skip from the order's tail, after the order's own modals and its walk. The
     // port's order is applied before its presentation, so the Skip waits for that to finish.
-    if (anyModalOpen() || !modalQueue_.empty() || moveAnim_ || input_.pendingBoardExit()) return;
+    if (anyModalOpen() || !modalQueue_.empty() || moveAnim_ || rangedShot_ || input_.pendingBoardExit()) return;
     input_.clearPendingAutoSkip();
     // The half has moved on, the order was undone, or the player has picked another unit meanwhile:
     // nothing to skip.
@@ -1305,7 +1306,7 @@ void BattleScreen::openNextModal(AppContext& ctx) {
         auto action = std::move(modalQueue_.front().action);
         modalQueue_.pop_front();
         action(ctx);
-        if (moveAnim_ && moveAnim_->fleeing) return;
+        if (rangedShot_ || (moveAnim_ && moveAnim_->fleeing)) return;
     }
     if (modalQueue_.empty()) {
         if (modalQueuePurpose_ == ModalQueuePurpose::kSweepBattleEnd) {
@@ -1486,7 +1487,54 @@ CombatPresentationInput BattleScreen::buildCombatPresentationInput(AppContext& c
     return input;
 }
 
-void BattleScreen::playCombatClips(AppContext& ctx, const CombatPresentationInput& input, double holdSeconds) {
+void BattleScreen::startRangedShot(int unitIdx, int from, int target) {
+    endMoveAnimation();
+    rangedShot_.emplace(RangedShot{unitIdx, from, target});
+    centerCameraOnHex(from);  // 00460370 -> 004b7660
+    input_.playUnitVoice(unitIdx, SoundFxAction::kAttack);  // 4909b5
+}
+
+void BattleScreen::advanceRangedShot(AppContext& ctx, double dtSeconds) {
+    auto& shot = *rangedShot_;
+    shot.elapsed += dtSeconds;
+    constexpr double delay = .300;  // 00485680 at 490a24 and 490bc1
+    if (shot.elapsed < delay) return;
+    if (!shot.impact) {
+        shot.impact = true;
+        shot.elapsed -= delay;
+        centerCameraOnHex(shot.target);  // 490a39
+        input_.playUnitVoice(shot.unitIdx, SoundFxAction::kArtyShellImpact);  // 490b84
+        return;
+    }
+    rangedShot_.reset();
+    if (input_.pendingStackChoiceAttack()) {
+        firedBeforeStackChoice_ = true;
+        openStackChoiceModal();  // 490bc9 asks 0x69 after the impact
+    } else {
+        openNextModal(ctx);
+    }
+}
+
+void BattleScreen::drawRangedShot(IndexedFramebuffer& fb) const {
+    const auto& shot = *rangedShot_;
+    const bool half = camera_->halfZoom();
+    const int hex = shot.impact ? shot.target : shot.from;
+    auto pos = hexToScreen(*camera_, hex / 100, hex % 100);
+    if (shot.impact) {
+        const auto& bits = half ? halfMap_->art.bits : fullArt_.bits;
+        if (const auto cell = bits.shellImpact())
+            blitImageRect(fb, *cell->sheet, cell->srcX, cell->srcY, cell->w, cell->h, pos.x, pos.y, true);
+    } else if (const auto* sheet = hud_.buttonSheet()) {
+        // 00454bb0 cuts both directions from MOUSE01. 490aee..490b3e shifts
+        // the muzzle toward the side the unit faces, independent of the target.
+        const bool unionSide = model_.state.units[size_t(shot.unitIdx)].side == 1;
+        const int x = half ? (unionSide ? 206 : 170) : (unionSide ? 86 : 16);
+        pos.x += (unionSide ? -1 : 1) * (half ? 18 : 45);
+        blitImageRect(fb, *sheet, x, half ? 399 : 386, half ? 27 : 55, half ? 32 : 67, pos.x, pos.y, true);
+    }
+}
+
+void BattleScreen::playCombatClips(AppContext& ctx, const CombatPresentationInput& input) {
     if (!ctx.playClip) return;  // headless/tests -- the seam's own null-safe contract (screen.h)
     const std::vector<PresentationStep> steps = buildCombatPresentation(input, videoTable_, variantRng_);
     const auto isClip = [](const PresentationStep& step) { return step.kind == PresentationStepKind::kClip; };
@@ -1496,11 +1544,8 @@ void BattleScreen::playCombatClips(AppContext& ctx, const CombatPresentationInpu
     // paused. That is unreachable with the shipped VIDEO.TXT and WEAPON.TXT (presentation_test.cpp's corpus
     // case): every wrapper's unconditional lookups hit, and no HQ weapon has a Range above 0.
     if (std::none_of(steps.begin(), steps.end(), isClip)) return;
-    // Walks have already finished. Give 00490430's fire and impact their time before video mode.
-    // Port bound: the frame on screen during the hold is the last one drawn.
-    if (holdSeconds > 0 && ctx.holdAudio) ctx.holdAudio(holdSeconds);
     // video_EnterVideoMode (00403aa0) 403d37: audio_StopSfxAll as the clip queue starts. Whatever is left of
-    // the Attack voice (presentAttackCue) is cut here and does not resume after the clips (004040f0 resumes
+    // the attack or shell impact sound is cut here and does not resume after the clips (004040f0 resumes
     // only the music).
     if (ctx.sfx) ctx.sfx->stopAll();
     for (const PresentationStep& step : steps)
@@ -1576,6 +1621,7 @@ void BattleScreen::queueAttackRetreats(const AttackResult& result) {
 void BattleScreen::showAttackResult(AppContext& ctx, const AttackResult& result) {
     modalQueue_.clear();
     pendingAttackTable_.reset();  // stale-table hardening: the !ok path never sets it below
+    const bool firedBeforeChoice = std::exchange(firedBeforeStackChoice_, false);
     modalQueuePurpose_ = result.ok ? ModalQueuePurpose::kAttackResult : ModalQueuePurpose::kAttackRefusal;
 
     if (!result.ok) {
@@ -1585,17 +1631,16 @@ void BattleScreen::showAttackResult(AppContext& ctx, const AttackResult& result)
         return;
     }
 
-    // 00416c10 sends every attack with weapon Range > 1 (416c48..416c52) through 00490430, whose accepted
-    // arm (code 0, 490875) plays the Attack voice (4909b5), waits 00485680(300) (490a24), plays the shell
-    // impact (490b84) and waits 300 again (490bc1), before 0048e740's tail reaches 00404260. A Yes to the
-    // counter-battery question 0x6b ([0x4f9ee4], 490e4d) adds a second pair (490f9b..4911c7); the port asks no
-    // such question (#11), so it holds for the one pair. Port bounds: the impact voice starts with the Attack
-    // voice (presentAttackCue), not 300 ms after it, and the shell sprite is not drawn.
-    const double hold = result.dispatch == CombatDispatch::kRangedMutual ? kRangedFireSeconds : 0;
+    // The stack answer resolves the same shot. Its first pair already played before 0x69.
+    if (result.dispatch == CombatDispatch::kRangedMutual && !firedBeforeChoice) {
+        const int target = result.indirect ? result.indirect->finalHexId : result.defenderHexIdAtStart;
+        modalQueue_.emplace_back([this, unit = result.attackerIdx, from = result.attackerHexIdAtStart, target]
+                                 (AppContext&) { startRangedShot(unit, from, target); });
+    }
     queueAttackRetreats(result);
     if (ctx.playClip)
-        modalQueue_.emplace_back([this, hold, input = buildCombatPresentationInput(ctx, result)](AppContext& c) {
-            playCombatClips(c, input, hold);
+        modalQueue_.emplace_back([this, input = buildCombatPresentationInput(ctx, result)](AppContext& c) {
+            playCombatClips(c, input);
         });
     // An indirect shot at an empty final hex has only the Attacker-fires clip (0048e740).
     if (zeroDefenderShot(result)) {
@@ -1959,8 +2004,7 @@ void BattleScreen::onStackChoiceModalDismissed(AppContext& ctx) {
     }
     closeModal();
     const AttackResult r = input_.resolvePendingStackChoiceAttack(choice);
-    // Stage 11 Task 5: resolvePendingStackChoiceAttack replays through
-    // issueAttackOrderWithChoice, which can ITSELF now stash a pending Charge
+    // A Specialist answer replays through issueAttackOrderWithChoice, which can stash a Charge
     // confirm or a refusal notice (the SAME three-way check handleMapLeftClick's
     // own dispatch needs, its own citation) -- a stack-choice answer and a
     // charge confirm can chain on the SAME click when a unit is both
@@ -2190,8 +2234,11 @@ void BattleScreen::dispatchAttackOutcome(AppContext& ctx, const std::optional<At
         openFlankWarningModal();
     } else if (input_.pendingIndirectFire()) {
         openIndirectFireModal();
-    } else if (input_.pendingStackChoiceAttack()) {
-        openStackChoiceModal();
+    } else if (const auto& pending = input_.pendingStackChoiceAttack()) {
+        if (pending->which == StackChoiceModal::kFishInBarrel)
+            startRangedShot(pending->unitIdx, model_.state.units[size_t(pending->unitIdx)].hexId, pending->toHexId);
+        else
+            openStackChoiceModal();
     } else if (input_.pendingChargeAttack()) {
         openChargeModal();
     } else if (input_.pendingOrderNotice()) {
@@ -2369,6 +2416,8 @@ void BattleScreen::enter(AppContext& ctx) {
     input_.clearPendingAutoSkip();
     input_.clearPendingBoardExit();
     attackAfterExitPrompt_.reset();
+    rangedShot_.reset();
+    firedBeforeStackChoice_ = false;
     // Stage 6 Task 13: no overlay open at battle start.
     overlay_.reset();
     pendingOverlay_ = OverlayTransition::kNone;
@@ -2576,6 +2625,7 @@ void BattleScreen::enter(AppContext& ctx) {
 void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
     // A second order, Undo or End Turn must not replace the walk or change sides before
     // its pending question or attack. Ordinary moves remain interruptible.
+    if (rangedShot_) return;
     if (moveAnim_ && (moveAnim_->fleeing || moveAnim_->followingAttack || input_.pendingBoardExit())) return;
     if (commanderHoldMs_ > 0) {
         commanderHeldInput_.push_back(e);
@@ -2981,6 +3031,11 @@ void BattleScreen::update(AppContext& ctx, double dtSeconds) {
         return;
     }
 
+    if (rangedShot_) {
+        advanceRangedShot(ctx, dtSeconds);
+        return;
+    }
+
     // Stage 6 Task 8: the move-order camera animation, while one is in
     // flight, takes over from edge-scroll for this frame (a player's mouse
     // sitting at a screen edge shouldn't fight the order's own camera pans
@@ -3124,6 +3179,7 @@ void BattleScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
                                showRanges ? input_.attackRangePtr() : nullptr,
                                animSprite ? &*animSprite : nullptr, showRanges ? input_.indirectBlindPtr() : nullptr,
                                reportPaint ? &*reportPaint : nullptr);
+        if (rangedShot_) drawRangedShot(fb);
     }
 
     // Task 11: the real HUD -- needs a live camera for the minimap's

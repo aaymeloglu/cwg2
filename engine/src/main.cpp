@@ -604,6 +604,8 @@ int runScreenshotMode(const GameDataPaths& paths, BattleModel model, const std::
     if (attack) {
         if (auto* battle = dynamic_cast<BattleScreen*>(screens.current())) {
             const AttackResult r = battle->devIssueAttack(ctx, attack->first, attack->second);
+            // --attack captures the first question or report after the shot, even without video.
+            for (int i = 0; i < 2 && battle->shellAnimating(); ++i) screens.update(ctx, .300);
             std::fprintf(stderr, "--attack %d,%d: %s%s%s\n", attack->first, attack->second,
                         r.ok ? "ok" : "rejected", r.reason.empty() ? "" : " -- ", r.reason.c_str());
         }
@@ -1139,15 +1141,8 @@ int main(int argc, char** argv) {
             if (ctx.music) ctx.music->resume();
         };
 
-        // The hold before a clip queue (#300, screen.h): the music and SFX
-        // keep pumping, at the main loop's own pump order, while nothing is
-        // drawn. Its length is the longest of: a snapped walk's stepped hexes
-        // x kMoveStepSeconds (0.075 s), bounded by a flight's MP and the
-        // retreat budget of 30; 00490430's 0.6 s for a Range > 1 attack; an
-        // approach walk's remaining bound. SDL_PumpEvents keeps the window
-        // responsive but reads no event. Port bound: a left press or an
-        // advance key during the hold stays queued, and the first clip's
-        // pollSkipEvents takes it as a skip of that clip.
+        // Human Rest and visible Dig In pause for 300 ms after selecting the unit.
+        // Keep pumping audio in the main loop's order and leave input queued.
         ctx.holdAudio = [&music, &sfx](double seconds) {
             const Uint64 end = SDL_GetTicks64() + Uint64(std::max(0.0, seconds) * 1000.0);
             while (SDL_GetTicks64() < end) {

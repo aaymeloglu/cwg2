@@ -24,6 +24,11 @@ CellRef MapBitsSet::cell(int col, int row) const {
     return gridCell(sheet_.get(), col, row, HexGeometry::width(halfZoom_), HexGeometry::height(halfZoom_));
 }
 
+std::optional<CellRef> MapBitsSet::shellImpact() const {
+    if (!sheet_) return std::nullopt;
+    return cell(4, 6);
+}
+
 std::optional<CellRef> MapBitsSet::counter(int side) const {
     if (!sheet_ || side < 0 || side >= 2) return std::nullopt;
     return cell(2 + side, 6);

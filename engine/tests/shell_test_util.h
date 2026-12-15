@@ -241,6 +241,11 @@ inline void pressEnter(BattleScreen& s, AppContext& ctx) {
     if (s.modalOkFlashing()) s.update(ctx, 1.0);
 }
 
+// Stop as soon as the impact presents its question, walk, clip or report.
+inline void finishShell(BattleScreen& s, AppContext& ctx) {
+    for (int i = 0; i < 2 && s.shellAnimating(); ++i) s.update(ctx, .300);
+}
+
 // Walks now separate notices, clips and the report (#296). Advance only the walk,
 // so the next AI order cannot start and a newly opened notice stays visible.
 inline void finishWalks(BattleScreen& s, AppContext& ctx) {
@@ -259,6 +264,7 @@ inline int runFullHalfSimulatingHuman(AiTurnDriver& driver, BattleScreen& s, App
     while (more) {
         more = driver.tick(ctx);
         ++ticks;
+        finishShell(s, ctx);
         finishWalks(s, ctx);
         if (more && s.turnModalOpen()) {
             pressEnter(s, ctx);

@@ -29,6 +29,8 @@ public:
     // (0x8c,0x168,0x46,0x3c) and side 1 one column to the right at
     // (0xd2,0x168) -> cellX = 2+side, cellY = 6. side must be in [0,2).
     std::optional<CellRef> counter(int side) const;
+    // 445a5c and 445acc register the burst in the same grid slot at both zooms.
+    std::optional<CellRef> shellImpact() const;
 
     // Leader/org attachment marker, drawn when unit.unk_0xc0 != 99999.
     // g_UnitOrgMarkerTable (005acdf0): 00443dd0 packs the 6 (side,pos) slots

@@ -203,6 +203,7 @@ public:
     // the Stage 14 consent modal; the AI's own calls never stash.
     AttackResult devIssueAttack(AppContext& ctx, int toCol, int toRow);
     bool moveAnimating() const { return moveAnim_.has_value(); }
+    bool shellAnimating() const { return rangedShot_.has_value(); }
     bool undoEmpty() const { return undo_.empty(); }
     // Stage 6 playtest pass 4 (item 5): the move-and-attack shading set
     // (which enemy hexes render UNSHADED) -- AiTurnDriver's target scan too.
@@ -809,12 +810,19 @@ private:
     // (headless/tests -- the seam's own null-safe contract, screen.h's
     // citation) -- every call site must still be reachable without a
     // renderer for the existing headless test suite to stay green.
-    // `holdSeconds` is how long the original sounds before the wrapper tail's video_PlayQueuedClips (00404260):
-    // 00490430's fire-and-impact delays for a Range > 1 attack
-    // (kRangedFireSeconds). When a clip will play the port first holds that
-    // long with the audio pumping (ctx.holdAudio), then ends every sound, as video_EnterVideoMode does (403d37,
-    // audio_StopSfxAll), before the first clip (#300).
-    void playCombatClips(AppContext& ctx, const CombatPresentationInput& input, double holdSeconds);
+    void playCombatClips(AppContext& ctx, const CombatPresentationInput& input);
+
+    // 00490430: fire, 300 ms, impact on the final hex, 300 ms, then the stack question or result.
+    struct RangedShot {
+        int unitIdx, from, target;
+        bool impact = false;
+        double elapsed = 0;
+    };
+    std::optional<RangedShot> rangedShot_;
+    bool firedBeforeStackChoice_ = false;
+    void startRangedShot(int unitIdx, int from, int target);
+    void advanceRangedShot(AppContext& ctx, double dtSeconds);
+    void drawRangedShot(IndexedFramebuffer& fb) const;
 
     BattleTitle title_;
     std::optional<double> turnSecondsLeft_;  // timer 17, armed after the handover
