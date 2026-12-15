@@ -6085,6 +6085,32 @@ TEST_CASE("Task 14: the VP-locations menu item toggles the display flag and its 
     CHECK(s.menuBar().checked(menu_cmd::kShowVpLocations));  // highlight VP locations on the Overview
 }
 
+TEST_CASE("#283: HUD End Turn and Undo cannot interfere with a computer opening or handover", "[hud283]") {
+    for (int computerSide : {0, 1}) {
+        CAPTURE(computerSide);
+        Harness h;
+        BattleModel m = makeTestModel(1 - computerSide);
+        m.state.aiControlled[computerSide] = true;
+        BattleScreen s(std::move(m));
+        enterPastOpeningModal(s, h);
+        if (computerSide == 1) {
+            s.devFinishEndTurn(h.ctx);
+            drainAllModals(h, s);
+        }
+        REQUIRE(s.model().state.currentSide == computerSide);
+        // The fixture has one unit per side, indexed by side. Give Undo a real order.
+        REQUIRE(s.aiSelectUnit(computerSide));
+        REQUIRE(s.devIssueFormationToggle().ok);
+        REQUIRE_FALSE(s.undoEmpty());
+        const BattleState before = s.model().state;
+        CHECK_FALSE(pressHudButton(s, h.ctx, BattleHud::kUndoButtonIndex));
+        CHECK_FALSE(s.undoEmpty());
+        CHECK_FALSE(pressHudButton(s, h.ctx, BattleHud::kEndTurnButtonIndex));
+        CHECK_FALSE(s.resupplyModalOpen());
+        CHECK(s.model().state == before);
+    }
+}
+
 // --- Stage 7 Task 15 fix round wave 2: review-caught census gap -------------
 // The menu bar's own "Game Controls > End Turn" command reaches endTurn()
 // through dispatchMenuCommand(), a code path entirely separate from the HUD
