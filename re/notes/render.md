@@ -174,9 +174,8 @@ glyph pixel-pointers into the sheet.
 - Roles of the two unnamed WinG DIBs (005f4d98, 005f28dc) — likely the map and
   unit-panel layers; confirm from their blit call sites (ui lane will touch
   these via drlovr 00431d20 / chatWind 00461760).
-- `render_DrawHexGridOverlay` (00451ea0) is tentative — DISPLAY.C is a 53-fn
-  module and only its overlay entry (plus the VP-flag icon draw it also
-  contains, unitgfx.md gap 5) is characterized here. The live map compositor
+- `render_DrawHexGridOverlay` (00451ea0) draws a grid and chooses between
+  two transparent cells (map-overlays.md). The live map compositor
   is `render_ComposeMapWindow` (0045d100, drlmove.c — named in Stage 5 Task 2,
   see re/notes/unitgfx.md); `004b72f0` (drldisp.c) is **not** a compositor —
   Task 2 read and named it `render_DrawMapLabel`, the per-hex `.MLB` text

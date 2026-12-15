@@ -449,12 +449,9 @@ left-click actions are Stage 6.
   (16-battle-enemy-selected-dugin.png, Union defender) — present at battle
   start for pre-entrenched units.
 - **VP/objective flag markers:** a flag-on-pole sprite (US flag observed by
-  Stone Bridge, 17-battle-two-panels-vpflag.png) marks what is presumably a
-  victory-point hex, in the owning side's colors. **[RESOLVED, Task 2]**
-  source field = `g_HexFlagGrid[hex]` low-byte bits `0x10`/`0x20`/`0x30`
-  (side-capture flags, same per-hex flag dword driving terrain-fx elsewhere);
-  drawn by `render_DrawHexGridOverlay` (00451ea0) via `sprite_PutSprite`; see
-  re/notes/unitgfx.md "Task 2 gap resolutions" #5.
+  Stone Bridge, 17-battle-two-panels-vpflag.png) marks a victory-point
+  hex in the owning side's colors. See map-objectives.md for the MAPBITS
+  records and map-overlays.md for the transparent 00451ea0 cuts.
 - **Map labels render** in gold drop-shadowed text near their anchor
   ("van Pelt farm", "Stone Bridge", "Lookout Hill", "Centreville Rd.",
   "(1 mile to Manassas)", "Lewis Ford") — `.MLB` text confirmed on the map;

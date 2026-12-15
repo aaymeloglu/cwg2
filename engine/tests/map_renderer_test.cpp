@@ -5,6 +5,7 @@
 // needing real corpus art.
 #include <catch2/catch_test_macros.hpp>
 
+#include "assets/lbm.h"
 #include "battle/camera.h"
 #include "battle/hex_geometry.h"
 #include "battle/map_bits.h"
@@ -18,7 +19,6 @@
 #include "gamedata/game_set.h"
 #include "gamedata/spread.h"
 #include "gamedata/tileinfo.h"
-#include "render/palette.h"
 #include "rules/attack_plan.h"
 #include "rules/los.h"
 #include "ui/font_atlas.h"
@@ -415,10 +415,9 @@ TEST_CASE("terrain compose: a hex with an unresolved tile id is skipped, never t
 TEST_CASE("renderUnits: unit figure draws at its hex; markers stack in original order") {
     // sprite_DrawUnit (004d9180) sub-draw order, read directly off the shard:
     // figure/counter -> org/leader marker -> stack pips -> dug-in marker ->
-    // render_DrawUnitOutline (hex-outline chrome), ALL at the exact same
-    // render_HexToScreen(*param_3,*param_4) destination — no layer applies a
-    // per-marker offset. Marking every layer's cell at local (0,0) means the
-    // final framebuffer pixel at the hex origin is whichever layer drew LAST;
+    // render_DrawUnitOutline. Local (0,1) in the outline coincides with
+    // local (0,0) in each earlier layer (004b9990 subtracts one from y).
+    // The framebuffer pixel at the hex origin is whichever layer drew LAST;
     // this single pixel therefore pins the full order figure(1)->org(2)->
     // dugIn(4)->outline(5) in one assertion (the defense count is zero).
     std::vector<IndexedImage> sheets;
@@ -432,7 +431,7 @@ TEST_CASE("renderUnits: unit figure draws at its hex; markers stack in original 
     MapBitsSet mapBits = MapBitsSet::forTest(std::move(mapBitsSheet));
 
     IndexedImage chromeSheet = blankSheet(640, 480);
-    chromeSheet.pixels[0 * 640 + 0] = 5;  // outline(kBlueAtRest) -> rect(0,0,71,61)
+    chromeSheet.pixels[640] = 5;  // outline starts one row above the tile
     UnitChromeSet chrome = UnitChromeSet::forTestOutline(std::move(chromeSheet));
 
     SpreadTable unitTypes = miniUnitTypes();
@@ -481,7 +480,7 @@ TEST_CASE("renderUnits: a mid-move unit draws at its slide hex, not its committe
     UnitSpriteSet sprites = UnitSpriteSet::forTest(std::move(sheets));
 
     IndexedImage chromeSheet = blankSheet(640, 480);
-    chromeSheet.pixels[0 * 640 + 0] = 5;  // outline(kBlueAtRest) -> rect(0,0,71,61)
+    chromeSheet.pixels[640] = 5;  // outline starts one row above the tile
     UnitChromeSet chrome = UnitChromeSet::forTestOutline(std::move(chromeSheet));
 
     SpreadTable unitTypes = miniUnitTypes();
@@ -564,9 +563,9 @@ TEST_CASE("renderUnits: hex outlines — blue at-rest friendly, white selected f
     // at rest, the selected friendly unit's outline turns white, a selected
     // enemy unit gets red, unselected enemy units have none.
     IndexedImage chromeSheet = blankSheet(640, 480);
-    chromeSheet.pixels[2 * 640 + 2] = 1;    // outline(kBlueAtRest), local(2,2) -- cell 0, pitch 71
-    chromeSheet.pixels[2 * 640 + 73] = 2;   // outline(kWhiteSelected), local(2,2) -- cell 1: 71+2
-    chromeSheet.pixels[2 * 640 + 144] = 3;  // outline(kRedSelectedEnemy), local(2,2) -- cell 2: 142+2
+    chromeSheet.pixels[3 * 640 + 2] = 1;    // outline(kBlueAtRest), local(2,3) -- cell 0, pitch 71
+    chromeSheet.pixels[3 * 640 + 73] = 2;   // outline(kWhiteSelected), local(2,3) -- cell 1: 71+2
+    chromeSheet.pixels[3 * 640 + 144] = 3;  // outline(kRedSelectedEnemy), local(2,3) -- cell 2: 142+2
     UnitChromeSet chrome = UnitChromeSet::forTestOutline(std::move(chromeSheet));
     UnitSpriteSet sprites = blankUnitSprites();
     MapBitsSet mapBits = blankMapBits();
@@ -624,8 +623,8 @@ TEST_CASE("renderUnits: the blue at-rest outline only draws for a friendly unit 
     // (unselected) outline on mp > 0 (`unk_0x9c+4`), while the white (selected)
     // outline is unconditional. See map_renderer.cpp's drawOccupant() citation.
     IndexedImage chromeSheet = blankSheet(640, 480);
-    chromeSheet.pixels[2 * 640 + 2] = 1;   // outline(kBlueAtRest), local(2,2) -- cell 0, pitch 71
-    chromeSheet.pixels[2 * 640 + 73] = 2;  // outline(kWhiteSelected), local(2,2) -- cell 1: 71+2
+    chromeSheet.pixels[3 * 640 + 2] = 1;   // outline(kBlueAtRest), local(2,3) -- cell 0, pitch 71
+    chromeSheet.pixels[3 * 640 + 73] = 2;  // outline(kWhiteSelected), local(2,3) -- cell 1: 71+2
     UnitChromeSet chrome = UnitChromeSet::forTestOutline(std::move(chromeSheet));
     UnitSpriteSet sprites = blankUnitSprites();
     MapBitsSet mapBits = blankMapBits();
@@ -883,7 +882,7 @@ TEST_CASE("renderUnits hides the opposing commander's star even when selected", 
 
 TEST_CASE("Command stars follow the viewer while outlines follow the active side", "[viewer297]") {
     IndexedImage chromeSheet = blankSheet(640, 480);
-    chromeSheet.pixels[2 * 640 + 2] = 1;  // outline(kBlueAtRest), local(2,2) -- cell 0, pitch 71
+    chromeSheet.pixels[3 * 640 + 2] = 1;  // outline(kBlueAtRest), local(2,3) -- cell 0, pitch 71
     UnitChromeSet chrome = UnitChromeSet::forTestOutline(std::move(chromeSheet));
     IndexedImage mapBitsSheet = blankSheet(640, 480);
     mapBitsSheet.pixels[0 * 640 + 70] = 9;  // orgMarker(side=1, pos=0) -> rect(70,0,70,60)
@@ -1517,66 +1516,57 @@ TEST_CASE("renderUnits: a Gfx id# of 0xb/0xc alone does NOT force the figure —
     REQUIRE(fb.pixel(pos.x, pos.y) == 55);  // the counter drew, not the figure
 }
 
-// ============================================================================
-// UnitChromeSet::generate() (Item 2, hex-outline ring). A synthetic 4-entry
-// palette with the three oracle-sampled ring colors at known, easily
-// distinguished indices (everything else black) — the same nearestIndex
-// mechanism win95_style_test.cpp/wood_style_test.cpp already exercise for
-// their own generated chrome, applied here.
-// ============================================================================
-
-TEST_CASE("UnitChromeSet::generate produces a distinctly-colored, hollow hex ring per Outline state") {
-    std::array<Color, 256> pal{};
-    pal[10] = Color{0, 0, 245};      // blue -> kBlueAtRest
-    pal[20] = Color{255, 255, 255};  // white -> kWhiteSelected
-    pal[30] = Color{234, 51, 35};    // red -> kRedSelectedEnemy
-
-    UnitChromeSet chrome = UnitChromeSet::generate(pal);
-
-    const auto blue = chrome.outline(UnitChromeSet::Outline::kBlueAtRest);
-    const auto white = chrome.outline(UnitChromeSet::Outline::kWhiteSelected);
-    const auto red = chrome.outline(UnitChromeSet::Outline::kRedSelectedEnemy);
-    REQUIRE(blue.has_value());
-    REQUIRE(white.has_value());
-    REQUIRE(red.has_value());
-
-    // Cell size is the round-5b-pinned 71x61 (kCellW/kCellH + 1), not the
-    // ordinary 70x60 unit-art cell.
-    REQUIRE(blue->w == 71);
-    REQUIRE(blue->h == 61);
-    // Three non-overlapping cells, laid out left to right.
-    REQUIRE(blue->srcX == 0);
-    REQUIRE(white->srcX == 71);
-    REQUIRE(red->srcX == 142);
-
-    auto sample = [](const CellRef& c, int localX, int localY) {
-        return c.sheet->pixels[size_t(c.srcY + localY) * size_t(c.sheet->width) + size_t(c.srcX + localX)];
+TEST_CASE("MOUSE01 day and night map overlays both skip every pixel", "[map-overlays]") {
+    const auto sheet = loadLbm(test::bundledGamePaths().picsDir() / "MOUSE01.LBM");
+    REQUIRE(sheet.width == 640);
+    REQUIRE(sheet.height == 480);
+    const auto nonzero = [&](int x, int y, int w, int h) {
+        int count = 0;
+        for (int row = y; row < y + h; ++row)
+            for (int col = x; col < x + w; ++col)
+                count += sheet.pixels[row * sheet.width + col] != 0;
+        return count;
     };
+    CHECK(nonzero(455, 136, 70, 60) == 0);   // 004f2c40, day
+    CHECK(nonzero(530, 136, 70, 60) == 0);   // 004f2c44, night
+    CHECK(nonzero(290, 137, 71, 61) == 190); // the grid on the same sheet
+}
 
-    // Flat top edge (y=0): a continuous run of the cell's own color, wide
-    // enough to be unmistakably the flat hex edge, not a stray pixel.
-    int topRunBlue = 0;
-    for (int x = 0; x < 71; ++x)
-        if (sample(*blue, x, 0) == nearestIndex(pal, Color{0, 0, 245})) ++topRunBlue;
-    REQUIRE(topRunBlue > 20);
-
-    // Hollow: the cell's own center pixel is background (transparent index
-    // 0), not filled -- this is a RING, not a solid hex.
-    REQUIRE(sample(*blue, 35, 30) == 0);
-    REQUIRE(sample(*white, 35, 30) == 0);
-    REQUIRE(sample(*red, 35, 30) == 0);
-
-    // Left/right points (x=0 and x=70) both present at the ring's own split
-    // row (y=31 -- map_renderer.cpp's own tuned kRingSplitY) -- the two ends
-    // of the same ring, not just one edge drawn.
-    REQUIRE(sample(*white, 0, 31) != 0);
-    REQUIRE(sample(*white, 70, 31) != 0);
-
-    // Each state's ring is colored with ITS OWN nearest-index color, not a
-    // shared/copy-pasted one.
-    REQUIRE(sample(*blue, 0, 31) == nearestIndex(pal, Color{0, 0, 245}));
-    REQUIRE(sample(*white, 0, 31) == nearestIndex(pal, Color{255, 255, 255}));
-    REQUIRE(sample(*red, 0, 31) == nearestIndex(pal, Color{234, 51, 35}));
+TEST_CASE("UnitChromeSet recolors each MOUSE01 mask at both scales", "[map-overlays]") {
+    auto mouse = loadLbm(test::bundledGamePaths().picsDir() / "MOUSE01.LBM");
+    std::array<Color, 256> palette{};
+    palette[10] = Color{0, 0, 245};
+    palette[20] = Color{255, 255, 255};
+    palette[30] = Color{234, 51, 35};
+    using Outline = UnitChromeSet::Outline;
+    constexpr int inks[] = {10, 20, 30, 0x76};
+    for (bool half : {false, true}) {
+        CAPTURE(half);
+        const auto chrome = UnitChromeSet::generate(palette, &mouse, half);
+        const auto fallback = UnitChromeSet::generate(palette, nullptr, half);
+        const int width = half ? 36 : 71, height = half ? 31 : 61;
+        const int sx = half ? 370 : 290, sy = half ? 164 : 137;
+        for (auto kind : {Outline::kBlueAtRest, Outline::kWhiteSelected, Outline::kRedSelectedEnemy, Outline::kGrid}) {
+            CAPTURE(int(kind));
+            const auto cut = chrome.outline(kind);
+            REQUIRE(cut);
+            REQUIRE(cut->w == width);
+            REQUIRE(cut->h == height);
+            int mismatches = 0;
+            for (int y = 0; y < height; ++y)
+                for (int x = 0; x < width; ++x) {
+                    const auto src = mouse.pixels[(sy + y) * mouse.width + sx + x];
+                    const auto dst = cut->sheet->pixels[y * cut->sheet->width + cut->srcX + x];
+                    mismatches += dst != (src ? inks[int(kind)] : 0);
+                }
+            CHECK(mismatches == 0);
+        }
+        CHECK(fallback.outline(Outline::kGrid)->sheet->pixels == chrome.outline(Outline::kGrid)->sheet->pixels);
+        // Custom data must use the actual mask even when it differs from the fallback.
+        mouse.pixels[sy * mouse.width + sx] = 1;
+        const auto custom = UnitChromeSet::generate(palette, &mouse, half);
+        CHECK(custom.outline(Outline::kBlueAtRest)->sheet->pixels.front() == 10);
+    }
 }
 
 TEST_CASE("renderUnits: a direct-fire target without LOS shades when Line of Fire is on",

@@ -187,63 +187,19 @@ std::unordered_map<int, int> classStrengthThreshold(const std::vector<UnitRecord
     return threshold;
 }
 
-// Hex-outline ring cell size — the round-5b memory dump's own registered
-// rect for DAT_005f4e90 (map_renderer.h's own citation): w/h = kCellW/kCellH
-// + 1, one px larger than the ordinary 70x60 unit-art cell.
-constexpr int kOutlineCellW = HexGeometry::kCellW + 1;   // 71
-constexpr int kOutlineCellH = HexGeometry::kCellH + 1;   // 61
-
-// Procedural hex-ring generator (Item 2). HexGeometry's own constants are
-// already a flat-top-hex-consistent set — kXPitch=53 ≈ 3/4*kCellW=52.5,
-// kCellH=60 ≈ kCellW*sqrt(3)/2=60.6 — so the ring this draws is the SAME
-// hexagon every other cell in this renderer is implicitly cut to, just
-// stroked instead of filled. Traced as: two straight diagonal edges (one
-// pixel per row, `left`/`right`) converging on the left/right points at
-// `kRingSplitY`, plus a filled horizontal run on the flat top (`y=0`) and
-// bottom (`y=kOutlineCellH-1`) edges — matches the recovered dump's own row
-// structure exactly (a continuous top/bottom run, a lone pixel pair every
-// other row). `kRingHalfWidth`/`kRingSplitY` are tuned to the ONE existing
-// ground truth (the round-5b dump's 71x61 full-zoom ring,
-// re/extracted/battle-sprites/hex_outline_fullzoom.png — gitignored, not
-// runtime-loadable, but usable for THIS development-time comparison): a
-// row-by-row diff against that dump with the geometrically "clean" values
-// (half-width=71/4=17.75, split at the true center row (h-1)/2=30, each row
-// interpolated linearly between the two and rounded half-up) gave 37/61
-// rows exactly matching; these two integer-rounded values instead give
-// 52/61 rows pixel-exact and the remaining 9 off by exactly 1px on both
-// edges (never more) — visually indistinguishable at render scale, and the
-// best fit found without curve-fitting further constants. Verified with a
-// throwaway comparison script this session (not committed, same precedent
-// as `compose_frame`/`dump_lbm`); battlefield.md records the match rate.
-constexpr int kRingHalfWidth = 17;
-constexpr int kRingSplitY = 31;
-
-int fullRingInset(int y) {
-    double x;
-    if (y <= kRingSplitY) {
-        x = kRingHalfWidth * (1.0 - double(y) / kRingSplitY);
-    } else {
-        x = kRingHalfWidth * (double(y - kRingSplitY) / (kOutlineCellH - 1 - kRingSplitY));
-    }
-    return static_cast<int>(std::floor(x + 0.5));
-}
-
-void drawHexRingCell(IndexedImage& img, int width, int slot, uint8_t colorIndex) {
-    // 00454970, g_UnitOutlineSheetBaseHalf. Insets from the oracle mask
-    // hex_outline_halfzoom.png, mirrored across the cell (map-zoom.md Z3).
-    static constexpr int halfInsets[] = {9,8,7,7,6,6,5,5,4,3,3,2,2,1,1,0,
-                                          0,1,1,2,2,3,3,4,5,5,6,6,7,7,8};
-    const int originX = slot * width;
-    for (int y = 0; y < img.height; ++y) {
-        const int left = img.height == kOutlineCellH ? fullRingInset(y) : halfInsets[y];
-        const int right = width - 1 - left;
-        if (y == 0 || y == img.height - 1) {
-            for (int px = left; px <= right; ++px) img.pixels[size_t(y) * img.width + (originX + px)] = colorIndex;
-        } else {
-            img.pixels[size_t(y) * img.width + (originX + left)] = colorIndex;
-            img.pixels[size_t(y) * img.width + (originX + right)] = colorIndex;
-        }
-    }
+// BattleHud can run without MOUSE01. The shipped masks have mirrored
+// edges and solid caps, so the left edge suffices for that fallback.
+bool fallbackRingPixel(int x, int y, int width, int height) {
+    static constexpr int full[] = {
+        18,17,16,16,15,15,14,13,13,12,12,11,11,10,9,9,8,8,7,6,6,5,5,4,4,3,2,2,1,1,0,
+        0,1,1,2,2,3,4,4,5,5,6,6,7,8,8,9,9,10,11,11,12,12,13,13,14,15,15,16,16,17};
+    static constexpr int half[] = {
+        9,8,7,7,6,6,5,5,4,3,3,2,2,1,1,0,0,1,1,2,2,3,3,4,5,5,6,6,7,7,8};
+    static_assert(std::size(full) == HexGeometry::height(false) + 1);
+    static_assert(std::size(half) == HexGeometry::height(true) + 1);
+    const int inset = height == HexGeometry::kCellH + 1 ? full[y] : half[y];
+    const int edge = std::min(x, width - 1 - x);
+    return y == 0 || y == height - 1 ? edge >= inset : edge == inset;
 }
 
 }  // namespace
@@ -254,46 +210,42 @@ UnitChromeSet UnitChromeSet::forTestOutline(IndexedImage sheet) {
     return c;
 }
 
-UnitChromeSet UnitChromeSet::generate(const std::array<Color, 256>& palette, bool halfZoom) {
-    // Oracle-sampled RGB triples, battlefield.md: blue (0,0,245) — the
-    // friendly at-rest outline, directly sampled off
-    // 12-battle-open-turn-modal.png's Confederate units; white (255,255,255)
-    // — the selected-friendly outline, sampled off
-    // 13-battle-hud-selected-unit.png; red (234,51,35) — the "Camera
-    // centring/pixel cross-check" section's minimap-dot measurement, the
-    // only directly-measured saturated red anywhere in this doc, used here
-    // on the (well-founded, not yet independently reproduced against a
-    // selected-enemy-outline crop specifically) assumption that the game's
-    // palette has one canonical "red" accent shared by both UI elements —
-    // exactly how "blue" is already independently confirmed shared between
-    // the minimap dot and the hex outline in that same section.
-    static constexpr Color kBlue{0, 0, 245};
-    static constexpr Color kWhite{255, 255, 255};
-    static constexpr Color kRed{234, 51, 35};
+UnitChromeSet UnitChromeSet::generate(const std::array<Color, 256>& palette, const IndexedImage* mouse01,
+                                      bool halfZoom) {
+    // 004b4760 recolors each nonzero mask pixel. The first three colors
+    // approximate the WinG system inks in the battle palette (battlefield.md).
+    const std::array<uint8_t, 4> ink{nearestIndex(palette, Color{0, 0, 245}),
+                                      nearestIndex(palette, Color{255, 255, 255}),
+                                      nearestIndex(palette, Color{234, 51, 35}), 0x76};
+    const int width = HexGeometry::width(halfZoom) + 1;
+    const int height = HexGeometry::height(halfZoom) + 1;
+    const int sx = halfZoom ? 370 : 290, sy = halfZoom ? 164 : 137;  // 00454a82..00454adc
+    const bool hasMask = mouse01 && mouse01->width >= sx + width && mouse01->height >= sy + height;
 
     UnitChromeSet c;
-    IndexedImage img;
     c.halfZoom_ = halfZoom;
-    const int width = HexGeometry::width(halfZoom) + 1;
-    img.width = width * 4;
-    img.height = HexGeometry::height(halfZoom) + 1;
-    img.pixels.assign(size_t(img.width) * size_t(img.height), 0);
+    c.outlineSheet_ = std::make_unique<IndexedImage>();
+    auto& img = *c.outlineSheet_;
+    img.width = width * int(ink.size());
+    img.height = height;
     img.palette = palette;
-
-    drawHexRingCell(img, width, 0, nearestIndex(palette, kBlue));
-    drawHexRingCell(img, width, 1, nearestIndex(palette, kWhite));
-    drawHexRingCell(img, width, 2, nearestIndex(palette, kRed));
-
-    drawHexRingCell(img, width, 3, 0x76);  // 004b7a40
-    c.outlineSheet_ = std::make_unique<IndexedImage>(std::move(img));
+    img.pixels.resize(size_t(img.width) * height);
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            const bool marked = hasMask ? mouse01->pixels[(sy + y) * mouse01->width + sx + x] != 0
+                                        : fallbackRingPixel(x, y, width, height);
+            if (!marked) continue;
+            for (size_t slot = 0; slot < ink.size(); ++slot)
+                img.pixels[y * img.width + slot * width + x] = ink[slot];
+        }
+    }
     return c;
 }
 
 std::optional<CellRef> UnitChromeSet::outline(Outline kind) const {
     if (!outlineSheet_) return std::nullopt;
-    const int width = halfZoom_ ? HexGeometry::width(true) + 1 : kOutlineCellW;
-    const int height = halfZoom_ ? HexGeometry::height(true) + 1 : kOutlineCellH;
-    return gridCell(outlineSheet_.get(), int(kind), 0, width, height);
+    return gridCell(outlineSheet_.get(), int(kind), 0,
+                    HexGeometry::width(halfZoom_) + 1, HexGeometry::height(halfZoom_) + 1);
 }
 
 MapRenderer::MapRenderer(const TileSet& tiles, const ModifierCells& mods, const UnitSpriteSet& sprites,
@@ -686,7 +638,7 @@ void MapRenderer::drawOccupant(IndexedFramebuffer& fb, const BattleModel& model,
     }
     if (outlineKind) {
         if (const auto o = chrome_->outline(*outlineKind))
-            blit(fb, *o, pos.x, pos.y - (o->h == kOutlineCellH ? 0 : 1));  // 004b9990
+            blit(fb, *o, pos.x, pos.y - 1);  // 004b9990
     }
 }
 

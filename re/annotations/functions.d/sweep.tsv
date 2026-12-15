@@ -176,7 +176,7 @@ address	name	subsystem	confidence	evidence
 004537c0		render	probable	display.c module assert (__FILE__ string ref in decomp); render cluster tag, not individually characterized
 004537e0		render	tentative	display.c module span (between display.c assert pins 004537c0/00453900); render cluster tag, not individually characterized
 00453900		render	probable	display.c module assert (__FILE__ string ref in decomp); render cluster tag, not individually characterized
-00453a90		render	probable	display.c module assert (__FILE__ string ref in decomp); render cluster tag, not individually characterized
+00453a90		render	probable	DISPLAY.C draws MOUSE01 record 1 at night (TURNTIME flag 1) or 0 by day at y-1. Both are transparent in the shipped sheet (map-overlays.md).
 00453b10		render	probable	display.c module assert (__FILE__ string ref in decomp); render cluster tag, not individually characterized
 00453d30		render	tentative	display.c module span (between display.c assert pins 00453b10/00453da0); render cluster tag, not individually characterized
 00453da0		render	probable	display.c module assert (__FILE__ string ref in decomp); render cluster tag, not individually characterized

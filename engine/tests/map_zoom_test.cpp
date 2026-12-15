@@ -159,6 +159,27 @@ TEST_CASE("A half-size battlefield changes sheets at dusk and returns to the ful
     CHECK(BattleScreenTestApi::periodArtForTest(s).tiles.cellForTileId(1)->w == 70);
 }
 
+TEST_CASE("Both map scales use the HUD's MOUSE01 sheet for grid masks", "[map-zoom][map-overlays]") {
+    test::Harness h;
+    installHalfArt(h);
+    // A nontransparent center distinguishes this custom sheet from the stock masks.
+    test::writeMinimalLbm(h.dir / "PICS" / "MOUSE01.LBM", 640, 480, 7);
+    BattleScreen s(test::makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    s.handleEvent(h.ctx, UiEvent::ctrl('M'));  // remove range shading
+    s.handleEvent(h.ctx, UiEvent::text('G'));
+    IndexedFramebuffer fb;
+    for (bool half : {false, true}) {
+        if (half) s.handleEvent(h.ctx, UiEvent::text('z'));
+        REQUIRE(s.camera());
+        REQUIRE(s.camera()->halfZoom() == half);
+        s.render(h.ctx, fb);
+        const auto pos = hexToScreen(*s.camera(), 4, 4);
+        CHECK(fb.pixel(pos.x + HexGeometry::width(half) / 2, pos.y + HexGeometry::height(half) / 2) == 0x76);
+    }
+}
+
 TEST_CASE("The half map uses the bundled unit and status sheets and the 36 by 31 oracle outline", "[map-zoom]") {
     const auto paths = test::bundledGamePaths();
     const auto sprites = UnitSpriteSet::load(paths, true);
@@ -176,7 +197,8 @@ TEST_CASE("The half map uses the bundled unit and status sheets and the 36 by 31
     CHECK(mods.cellForIndex(9)->srcY == 30);
     std::array<Color, 256> palette{};
     palette[9] = Color{255, 255, 255};
-    const auto chrome = UnitChromeSet::generate(palette, true);
+    const auto mouse = loadLbm(paths.picsDir() / "MOUSE01.LBM");
+    const auto chrome = UnitChromeSet::generate(palette, &mouse, true);
     const auto ring = chrome.outline(UnitChromeSet::Outline::kWhiteSelected);
     REQUIRE(ring);
     CHECK(ring->w == 36);
