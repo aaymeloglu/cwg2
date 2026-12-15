@@ -834,7 +834,7 @@ double calcAttackNumberAtHex(const BattleState& state, int unitIdx, int targetHe
 
 // The three numbers `retreatCheck`'s own attackNumber-vs-threshold band
 // compares (00463f20:1-73's own class/opponent-keyed routMod/retreatMod
-// selection, the supply<1 +0.05 bump, then calcAttackNumber itself) --
+// selection, +0.05 for a non-routed unit out of supply, then calcAttackNumber) --
 // split out of retreatCheck (Stage 8, main.cpp's own --grind-unit dev
 // harness) so a caller that wants to WATCH this band across repeated
 // attacks (the "how hard is this unit being pressed, and against what

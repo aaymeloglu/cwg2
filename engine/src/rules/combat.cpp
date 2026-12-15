@@ -1258,6 +1258,11 @@ ThresholdModifiers classThresholdModifiers(const BattleState& state, int unitIdx
     }
     return {routMod, retreatMod};
 }
+
+// 00463f20 (464107..464135) and 00464330 (46453f..46455f) test the checked unit.
+bool supplyRaisesThresholds(const BattleUnit& unit) {
+    return !isRouted(unit) && unit.supply <= 0;
+}
 }  // namespace
 
 AttackNumberThresholds calcAttackNumberThresholds(const BattleState& state, int unitIdx, int opponentIdx,
@@ -1269,11 +1274,7 @@ AttackNumberThresholds calcAttackNumberThresholds(const BattleState& state, int 
     AttackNumberThresholds out;
     out.routConstant = mods.rout + 0.85;
     out.retreatConstant = mods.retreat + 1.15;
-    // outcome code (+0xac) != 2 check: this port reads it as "not already
-    // marked rout" via a state this port doesn't track per-unit yet
-    // (bounded, same class of gap as routCheck's own high-water-mark note)
-    // -- treated as true (not already rout) unconditionally.
-    if (unit.supply < 1) {
+    if (supplyRaisesThresholds(unit)) {
         out.routConstant += 0.05;
         out.retreatConstant += 0.05;
     }
@@ -1424,7 +1425,7 @@ MoraleOutcome predictDefenderPreFire(const BattleState& state, int unitIdx, int 
         retreatThreshold += 0.05;
         routThreshold += 0.05;
     }
-    if (unit.outcomeCode != kOutcomeRouted && unit.supply <= 0) {  // 46453f..46455f
+    if (supplyRaisesThresholds(unit)) {
         retreatThreshold += 0.05;
         routThreshold += 0.05;
     }
