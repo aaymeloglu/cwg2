@@ -66,6 +66,8 @@ struct MoveAnimation {
     // Freeze the step times with the voice. Options and zoom can change mid-walk.
     std::vector<double> durations;
     double remainingSeconds() const;
+    // The approach M completes before its A is heard or shown (00416c10, #299).
+    std::optional<AttackResult> followingAttack;
 };
 
 // Stage 6 Task 10 Step 0 -- the plan's own extraction trigger (Task 8.5's
@@ -176,10 +178,8 @@ public:
     // deployed indirect battery's empty-hex click validates the move with the
     // feedback flag cleared -- a failed move shows no hint and plays no No_sir.
     // #76: a completed move that passes boardExitOffer (rules/board_exit.h) on a human seat stashes
-    // pendingBoardExit() for BattleScreen's modal 0x76. The walk voice plays as for any move. The original
-    // stops it at the last step before the modal (45c9ed); the port opens the modal at once and the voice
-    // ends with the walk, which finishes under it (QUALITY-LEDGER S38-6). Nothing sounds after either
-    // answer (#262). An AI seat never asks: 00477660 answers 7.
+    // pendingBoardExit() for BattleScreen's modal 0x76. The last step stops the voice before
+    // the modal (45c9ed). An AI seat never asks (00477660 answers 7).
     // A hotseat game (no AI) asks on both sides' moves (§6.2).
     OrderResult issueMoveOrder(int toHexId, bool silentRejection = false);
     struct PendingBoardExit {
@@ -187,6 +187,7 @@ public:
         int value;  // the live list8[side] the prompt shows
     };
     const std::optional<PendingBoardExit>& pendingBoardExit() const { return pendingBoardExit_; }
+    void clearPendingBoardExit() { pendingBoardExit_.reset(); }
     // The answer to modal 0x76. Yes applies 'E' (applyBoardExit, which clears the undo stack) and
     // returns its result; No runs the move's tail and returns nullopt. Clears the pending exit.
     std::optional<BoardExitResult> resolvePendingBoardExit(bool yes);
@@ -204,14 +205,7 @@ public:
     // (`rules::AttackResult`) for BattleScreen's own presentation layer
     // (the result modal's 4 delta rows + Leaders Killed, the retreat-notice
     // modal, the out-of-range rejection modal -- all UI concerns this class
-    // deliberately doesn't own, matching the "gesture layer, not a general
-    // input god-object" framing at the top of this file). Sound/animation
-    // are NOT wired here: combat.md's own Task 3 Step 7c pass didn't
-    // confidently pin the Smacker-clip integration (located, not port-
-    // integrated) and no one-shot SFX player exists yet (the SAME deferral
-    // issueMoveOrder's own "No, sir" citation already documents) -- instant
-    // resolution + the result modal is this port's own documented
-    // substitute, per the plan's own contingency for this exact gap.
+    // deliberately doesn't own). The screen waits for the approach walk before presenting combat.
     // Wave 5 Task M: when `stackChoiceRequired` (rules/combat.h) flags a
     // combat-choice modal for a HUMAN attacker, issueAttackOrder does NOT
     // resolve the attack -- it stashes the pending request here and returns
@@ -550,13 +544,7 @@ public:
     // test contexts, matching every other ctx.sfx call site) or the table has
     // no matching row for this (unitType, formation, action) triple -- e.g.
     // SoundFxAction::kArtyShellImpact on a non-artillery unit type, which the
-    // TABLE ITSELF gates (no row exists) rather than a separate class/
-    // weapon-range check this port would otherwise have to invent (see
-    // finalizeAttack's own citation). Public so battle_screen.cpp's Rest
-    // confirm-handler (a different translation unit -- the Rest order's own
-    // resolution lives on BattleScreen, not here, orders.h's own "same
-    // ladder widget" framing) reuses the SAME lookup rather than a second
-    // copy.
+    // table itself gates (no row exists).
     void playUnitVoice(int unitIdx, SoundFxAction action);
     // 0045c1e0's walk voice (#262): 45c3f3 plays the Movement (0) or, for a fleeing unit, the Rout (2) row
     // with loop count 0 (45c3e8, 004af510 -> AIL_set_sample_loop_count), so it repeats until 004af080 ends
@@ -633,6 +621,7 @@ public:
     // BattleScreen::presentAttackResult, shows the text (attackRefusalModalText). A
     // complete no-op while the acting side is AI-controlled (Q12).
     void presentRefusalCue(AttackRefusal refusal);
+    void presentAttackCue(const AttackResult& result);
     // Test seam: runs between an approach move and its attack (executeAttackPlan), so a test can make
     // that attack refuse after the move has committed. Unset in every shell, AI and grind run.
     void setAfterApproachMoveForTest(std::function<void(BattleState&)> hook) { afterApproachMoveForTest_ = std::move(hook); }

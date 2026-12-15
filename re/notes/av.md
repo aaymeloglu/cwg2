@@ -190,7 +190,10 @@ step, before modal 0x76). Nothing sounds after the modal: `45ca90`'s `4b0850(uni
 stop branch on the dead `0x3e9..` ids, so Stage 38's reading of it as "the movement voice" was wrong.
 Port: `SfxPlayer::playLooped`/`stop` (keyed by filename, not row id) and
 `BattleScreenInput::startWalkVoice`/`stopWalkVoice`. The M order's voice ends with its animation
-(`BattleScreen::endMoveAnimation`). The port snaps retreat moves and flights, so their voice is bounded
+(`BattleScreen::endMoveAnimation`). For an approach, `00416c10` builds M at `416ddf`, then
+an optional F at `416e7c`, then A. The port resolves and logs combat immediately, but presents its
+voices, clips and notices only after the approach stops at `45cb64` (#299). A plain move's exit
+question likewise waits until its stop at `45c9ed`. The port snaps retreat moves and flights, so their voice is bounded
 at stepped hexes x `kMoveStepSeconds` (`RetreatMove::hexes`, `RoutFlight::hexes`): the port's own step
 time standing in for the animated walk, whose per-hex time is 15-16 frames x the move-speed slider
 `[0x5f3df3]` ms (`004c4d00`; the slider is #296). A walk of no stepped hex only stops. Coordinator
@@ -545,7 +548,7 @@ exact contract the port must mirror:
   queue is unreachable with the shipped VIDEO.TXT and WEAPON.TXT. Port (Stage 55, #300):
   `BattleScreen::playCombatClips`, when a clip will play, holds (`AppContext::holdAudio`, the audio pumping,
   nothing drawn) for the longest of the snapped walks' bound, 0.6 s for a Range > 1 attack (no 0x6b in the
-  port, #11) and an approach walk still in flight, then `SfxPlayer::stopAll`, then the clips. Port bounds: the
+  port, #11), then `SfxPlayer::stopAll`, then the clips. Port bounds: the
   impact voice starts with the Attack voice, the shell sprite is not drawn, and a left press or an advance key
   during the hold stays queued and skips the first clip. Pins: `re/export/stage55-evidence/pins-s55-audio.md`.
 

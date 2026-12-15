@@ -184,13 +184,8 @@ public:
     // Sequence drives) rather than a second modal type -- sets
     // `modalQueuePurpose_` to `kAttackResult` so openNextModal's drain tail
     // skips the half-start-only auto-select/recenter step. Public as a test
-    // seam (same rationale as formatAttackResultModal). Sound already played
-    // in finalizeAttack, BEFORE this call (battle_screen_input.cpp's own
-    // citation); Stage 7 Task 9: combat SMK clip playback (playCombatClips)
-    // now runs HERE, first thing, before any modal is queued -- av.md's own
-    // sound-then-clips-then-modal ordering. Takes AppContext now (Task 9:
-    // the clip seam needs it) -- every other call here stayed value-only
-    // before this.
+    // seam (same rationale as formatAttackResultModal). Log the resolved attack immediately.
+    // Its voices, clips and notices wait for the approach walk to finish (#299).
     void presentAttackResult(AppContext& ctx, const AttackResult& result);
     const Camera* camera() const { return camera_ ? &*camera_ : nullptr; }
     const BattleHud& hud() const { return hud_; }
@@ -769,9 +764,7 @@ private:
     void openFlankWarningModal();
     // #76: the board-exit offer, modal 0x76 -- 00483e50(0x76, 3, 4, "", string 406 with the hex's
     // live list8[side]), opened when input_.pendingBoardExit() is set after a move (a map left-click
-    // or devIssueMove). Yes applies 'E' (rules/board_exit.h). The original asks after the last step's
-    // relocation; the port opens it at once, over the move animation, which keeps walking under it
-    // (QUALITY-LEDGER S38-6: open it when the walk ends).
+    // or devIssueMove). The last step ends the voice before the question (45c9ed).
     void openBoardExitModal();
     void onBoardExitModalDismissed(AppContext& ctx);
     // Stage 39 B1: the campaign battle-end save prompt, modal 0x66 -- 00483e50(0x66, 3, 4, "", string
@@ -815,9 +808,10 @@ private:
     // off screen (45c68b / 45c829; #260). Returns the same slider-dependent duration used for the voice.
     double presentFleeWalk(int unitIdx, int from, const std::vector<int>& hexes);
     // Ends the M order's walk (004af080 at 45cb64): stops its voice and drops the animation. The walk's
-    // end, Undo, the board exit and a battle re-entry come through here; a screen destroyed mid-walk relies
+    // end, Undo and a battle re-entry come through here; a screen destroyed mid-walk relies
     // on the voice's finite bound (startWalkVoice).
     void endMoveAnimation();
+    void showAttackResult(AppContext& ctx, const AttackResult& result);
 
     // Stage 7 Task 9: the AttackResult -> CombatPresentationInput bridge
     // (rules/presentation.h's own citation on why this conversion lives in
@@ -838,7 +832,7 @@ private:
     // renderer for the existing headless test suite to stay green.
     // `holdSeconds` is how long the original sounds before the wrapper tail's video_PlayQueuedClips (00404260):
     // the longest snapped walk (presentFleeWalk), 00490430's fire-and-impact delays for a Range > 1 attack
-    // (kRangedFireSeconds), an approach walk still in flight. When a clip will play the port first holds that
+    // (kRangedFireSeconds). When a clip will play the port first holds that
     // long with the audio pumping (ctx.holdAudio), then ends every sound, as video_EnterVideoMode does (403d37,
     // audio_StopSfxAll), before the first clip (#300).
     void playCombatClips(AppContext& ctx, const AttackResult& result, double holdSeconds);

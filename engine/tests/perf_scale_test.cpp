@@ -729,6 +729,8 @@ TEST_CASE("perf: one battle through the shell", "[.perf][perf-gui]") {
             if (!clickHex(sh, b, target, /*right=*/false, &ms)) continue;
             // Answer whatever the order raised: Enter is Yes / OK on each.
             for (int i = 0; i < 40; ++i) {
+                // A confirmed approach presents its results only at the end of the walk (#299).
+                while (b.moveAnimating() && !anyModal(b)) sh.screens.update(ctx, 1.0 / 60.0);
                 if (anyModal(b)) {
                     ++kinds[modalKey(b)];
                     ++enters;
@@ -743,7 +745,6 @@ TEST_CASE("perf: one battle through the shell", "[.perf][perf-gui]") {
             }
             attackMs.add(ms);
             ++attacks;
-            while (b.moveAnimating()) sh.screens.update(ctx, 1.0 / 60.0);
         }
         std::printf("attack order (click plus every modal's dismissal): %s; %d attacks raised %d result modals "
                     "{%s} and %d confirm prompts; %d clips = %.1f s\n",
