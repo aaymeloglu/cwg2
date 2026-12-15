@@ -328,9 +328,11 @@ public:
         previousPlan_ = std::move(plans);
     }
 
+    // Also used by timer 17 when the computer runs out of time before its terminator order.
+    void endHalf(AppContext& ctx);
+
 private:
     void planHalf();
-    void endHalf(AppContext& ctx);
     void dispatchOrder(AppContext& ctx, const AiOrder& order);
     void dispatchDigIn(AppContext& ctx, const AiOrder& order);
     // An action-4 (Dig In) order for the selected `unitIdx`, as the original executes it. 00475b00 case 4:

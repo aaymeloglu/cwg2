@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cmath>
 #include <cstdio>
 #include <stdexcept>
 #include <utility>
@@ -242,6 +243,14 @@ void BattleScreen::settleAutoSelect(AppContext& ctx) {
     // An attacker removed by its own attack is never in the rebuilt queue, so isDone above drops its
     // Skip: as in the original, where 0044a5d0 does nothing with no selection.
     skipUnit(ctx);
+}
+
+std::string BattleScreen::windowTitle(AppContext& ctx) {
+    if (overlay_) return overlay_->windowTitle(ctx);
+    std::optional<int> seconds;
+    if (turnSecondsLeft_) seconds = int(std::ceil(*turnSecondsLeft_));
+    else if (modalQueuePurpose_ == ModalQueuePurpose::kTimeExpired) seconds = -1;
+    return title_.format(ctx.paths, model_, seconds);
 }
 
 void BattleScreen::endTurn(AppContext& ctx) {
@@ -488,6 +497,7 @@ ReportInputs BattleScreen::buildReportInputs(ReportMode mode, int totalTurns) co
 }
 
 void BattleScreen::openEndgameReport(AppContext& ctx, const BattleEndResult& end, int totalTurns) {
+    turnSecondsLeft_.reset();
     gradeBattle(ctx.paths, end, totalTurns);
 
     // No endgame movie: video_PlayEndgameSmk (00458ec0) is called only from campaign_FinishBattle
@@ -1242,6 +1252,14 @@ void BattleScreen::beginHalfModalSequence(AppContext& ctx, const EndHalfResult& 
                         " Commander: Prepare to issue orders.\nTurn " +
                         std::to_string(model_.state.turn) + " out of " + std::to_string(totalTurns);
     queueNotice(0, turnModalMessage_);  // 4bfe98..4bfe9c
+    turnSecondsLeft_.reset();
+    if (ctx.prefs && ctx.prefs->timeLimit != TimeLimit::None && !result.battleEnd.over) {
+        // 4bfea4..4bfec9 arms timer 17 after the handover, before the sweep and arrivals.
+        modalQueue_.emplace_back([this, limit = ctx.prefs->timeLimit](AppContext&) {
+            constexpr int minutes[] = {0, 5, 10, 15, 20, 30};
+            turnSecondsLeft_ = 60 * minutes[static_cast<size_t>(limit)];
+        });
+    }
 
     // The new side's rally sweep (00497f60 at 4bfede) runs after the handover (4bfea1) and before (3)'s
     // arrivals (004c02d0), so its flights' camera and Rout voice (presentRoutFlights, 00497760's 004b7660 and
@@ -1902,6 +1920,10 @@ void BattleScreen::onTurnModalDismissed(AppContext& ctx) {
     // handover re-center on every half after.
     closeModal();
     runQueuedActions(ctx);
+    if (modalQueuePurpose_ == ModalQueuePurpose::kTimeExpired) {
+        endTurn(ctx);
+        return;
+    }
     if (modalQueuePurpose_ == ModalQueuePurpose::kOrderNotice && modalQueue_.empty()) {
         modalQueuePurpose_ = ModalQueuePurpose::kAttackResult;
         dispatchAttackOutcome(ctx, input_.resolvePendingOrderNotice());  // the attack runs now
@@ -2650,6 +2672,10 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
             if (confirmModal_->dismissed()) onCampaignSaveModalDismissed(ctx);
             return;
         case ModalKind::kResupply:
+            // Timer 17 always submits T after the ladder (4d00aa). Escape cannot
+            // return the player to an expired half.
+            if (modalQueuePurpose_ == ModalQueuePurpose::kTimeExpired &&
+                e.type == UiEvent::KeyDown && e.keycode == UiKey::Escape) return;
             // Both ladders disable the main window, including its menu (004bc9f5, 004bdf00).
             resupplyModal_->handleEvent(ctx, e);
             if (resupplyModal_->dismissed()) onResupplyModalDismissed(ctx);
@@ -2921,6 +2947,7 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
 }
 
 void BattleScreen::update(AppContext& ctx, double dtSeconds) {
+    if (turnSecondsLeft_) *turnSecondsLeft_ -= dtSeconds;
     if (commanderHoldMs_ > 0) {
         commanderHoldMs_ -= dtSeconds * 1000;
         if (commanderHoldMs_ <= 0) {
@@ -3002,6 +3029,20 @@ void BattleScreen::update(AppContext& ctx, double dtSeconds) {
             } else if (attack) {
                 presentAfterApproach(ctx, *attack);
             }
+        }
+        return;
+    }
+
+    // 4d0045..4d00e9 compares whole seconds with strict >, stops the timer, then
+    // submits End Turn after the timed notice. Let an in-flight action finish first.
+    if (turnSecondsLeft_ && *turnSecondsLeft_ <= -1 && !model_.placingCommanderOrg) {
+        turnSecondsLeft_.reset();
+        if (aiControlsCurrentSide() && aiDriver_) {
+            aiDriver_->endHalf(ctx);
+        } else {
+            modalQueuePurpose_ = ModalQueuePurpose::kTimeExpired;
+            queueNotice(0, "Time just ran out.", "Question?", std::nullopt, 30);
+            openNextModal(ctx);
         }
         return;
     }
