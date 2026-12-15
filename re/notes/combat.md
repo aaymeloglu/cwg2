@@ -7864,6 +7864,12 @@ The `00465420` argument is **D's hex** (ADJ, item 1): `464785 mov esi,[esp+0x2c]
 nothing writes before `464924 mov ecx,[eax+ebx+0x8c]; push ecx; push esi; call 00465420`. So
 `00465420(A, D.hex, 0, 0, 0)` = the occupants of the defender's hex firing at the attacker.
 
+**Supply gate (#67).** `00463f20` skips both supply adjustments if the
+checked unit has +0xac = 2 (`464107..46410e`) or +0x9c > 0 (`464114..46411b`).
+Otherwise `464121` and `46412f` add 0.05 (`004ea290`) to the rout and
+retreat thresholds. The pre-fire check uses the same predicate
+(`46453f..46455f`) with its own base constants.
+
 **`00464330(U, O, F)`** (the defender pre-fire predictor, `raw-464330.txt`): U `+0x78`/`+0x74`/
 `+0x7c` ≤ 1 → 2 (`464362..46437a`). modR = modT = 0; class(U) = 5 → 0.1/0.1; class(U) ∈ {3, 6} →
 0.2/0.2; class(U) = 7 → 0/−0.1; class(U) ∈ {9, 10} → −0.1/−0.2; class(O) = 3 and class(U) ∉ {2,

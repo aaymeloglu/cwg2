@@ -616,6 +616,23 @@ TEST_CASE("resolveMoraleOutcome: retreatCheck's own threshold distinguishes kRou
     CHECK(retreatCase.kind != routCase.kind);
 }
 
+TEST_CASE("Only a non-routed unit out of supply gets both retreat-check penalties", "[supply67]") {
+    const CombatFixture t;
+    auto st = healthyCombatModel(t, {{1000, 0, 202, 9001, 501, 200}, {2000, 1, 203, 9001, 501, 200}}).state;
+    for (const int outcome : {0, 1, 2}) {
+        for (const int supply : {-1, 0, 1}) {
+            CAPTURE(outcome, supply);
+            st.units[0].outcomeCode = outcome;
+            st.units[0].supply = supply;
+            const auto thresholds = calcAttackNumberThresholds(st, 0, 1, t.unitTypes, t.weapons, t.terrFx,
+                                                               t.transFx, t.tileInfo, t.map);
+            const bool raised = supply <= 0 && outcome != 2;
+            CHECK(thresholds.routConstant == Catch::Approx(raised ? 0.90 : 0.85));
+            CHECK(thresholds.retreatConstant == Catch::Approx(raised ? 1.20 : 1.15));
+        }
+    }
+}
+
 TEST_CASE("calcAttackNumberThresholds [RE]: a resolved TerrFxRow::morale value at the unit's own "
           "hex SUBTRACTS from attackNumber (Wave 3 fix, issue #23 terrain half) -- derived inline "
           "from the pinned combat_DrlCalcAttackNumber formula (combat.md: attackNumber = "
