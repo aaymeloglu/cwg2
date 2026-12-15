@@ -9631,3 +9631,27 @@ store at 477436. Case 8 calls 00435700, then builds a move (477238).
 Case 0x49 appends a deferred end order or advances the turn (477373,
 47737a). Neither skips selection to issue an attack. A refusal that keeps
 the icon lit cannot arm a subsequent AI attack.
+
+## Ending the battle on combat elimination (#177)
+
+The combat tails call `0048f7a0` (the optional report) before deleting
+the trapped units. See the exchanges above at `48c3dd`, `48c462`,
+`48dd9b`, `48de20` and the ranged tail at `48f622`, `48f6b7`.
+The delete at `0046c670` tests for an empty side, sets `[004ed160]`
+and calls `004bf710` at `46c810`. This skips arrivals and accrual
+(`4bf72d`, `4bf7b0`). A reinforcement still in the roster keeps
+a side alive (`004c08b0`).
+
+The first half flips before that check (`4bf7c7..4bf801`). If the
+attacker lost its last unit, the new current side can still be alive
+at `4bf869..4bf88a` and play on until `4c0790`. This is the same
+extra half as a first-player elimination in the rally sweep. The
+post-compaction side read at `46c7e4..46c7fb` can also miss a delete.
+
+Apply the existing elimination rulings (#83 and #91) to the completed
+attack. Keep the attack's presentation, including any retreat, clips
+and report. Then test both sides before a queued exit (E after A in
+`0044bd20`), auto-selection or another order. Use the same result and
+campaign prompt as the board exit. The normal turn limit remains an
+End Turn check. When both sides are empty, keep the neutral early-finish
+grading from #211.

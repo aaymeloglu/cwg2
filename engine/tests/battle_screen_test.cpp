@@ -7958,11 +7958,97 @@ RoutFlight oneHexFlight(const BattleScreen& s, int unit) {
 
 }  // namespace
 
+TEST_CASE("#177: the decisive attack finishes before any queued board exit can score", "[combat177]") {
+    using T = BattleScreenTestApi;
+    Harness h;
+    ScenarioSet set = makeMoveAndAttackSet(5);
+    hexAt(set.map, 506)->list18 = {1, 0};
+    hexAt(set.map, 506)->list8 = {40, 0};
+    hexAt(set.map, 507)->list8 = {70, 0};
+    // Only the attacker's approach is open. The defender breaks with no retreat hex.
+    for (const auto& [col, row] : hexNeighbors(5, 7))
+        if (hexIdOf(col, row) != 506) cwg2::test::setHarnessHexTerrain(*hexAt(set.map, hexIdOf(col, row)), -1);
+    BattleModel m = buildFixtureModel(std::move(set), 0, 8);
+    rules_test::passMeleeLadder(m.state.units[0]);
+    BattleScreen s(std::move(m), 11, 23);
+    s.enter(h.ctx);
+    selectKeepingStat9(s, [&] { pressEnter(s, h.ctx); });
+    selectKeepingStat9(s, [&] { REQUIRE(s.devSelectHex(505)); });
+    const auto attack = s.devIssueAttack(h.ctx, 5, 7);
+    REQUIRE(attack.ok);
+    const auto& state = s.model().state;
+    REQUIRE(state.units[1].men == 0);
+    const auto vp = state.vpAccrued;
+    REQUIRE(s.moveAnimating());
+    s.update(h.ctx, 10);
+    REQUIRE(T::boardExitModalOpen(s));
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // Yes queues E behind A.
+    CHECK_FALSE(s.endGrade());
+    const auto notices = drainAllModals(h, s);
+    REQUIRE_FALSE(notices.empty());
+    CHECK(notices.back() == BattleScreen::formatAttackResultModal(attack));
+    REQUIRE(resultScreenOpen(s));
+    CHECK(state.units[0].men > 0);
+    CHECK(state.vpAccrued == vp);
+    CHECK(state.vpFromHexes == std::array<int, 2>{0, 0});
+    CHECK(state.currentSide == 0);
+}
+
+TEST_CASE("#177: a computer losing its last attacker opens the campaign save prompt once", "[combat177]") {
+    Harness h;
+    Prefs prefs;
+    prefs.combatReport = CombatReport::Never;
+    h.ctx.prefs = &prefs;
+    h.ctx.campaign = CampaignRun{};
+    BattleModel m = makeSaveableTestModel();
+    m.state.aiControlled[0] = true;
+    BattleScreen s(std::move(m));
+    CampaignCallLog log;
+    enterObservedBattle(h, s, log);
+    auto& state = BattleScreenTestApi::modelForTest(s).state;
+    state.evictUnit(0);
+    state.units[0].men = 0;
+    AttackResult attack;
+    attack.ok = true;
+    attack.attackerIdx = 0;
+    attack.defenderIdx = 1;
+    s.presentAttackResult(h.ctx, attack);
+    REQUIRE(BattleScreenTestApi::campaignSaveModal(s));
+    REQUIRE(s.endGrade());
+    s.update(h.ctx, 10);
+    CHECK(state.currentSide == 0);
+    CHECK(log.records.empty());
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));
+    REQUIRE(resultScreenOpen(s));
+    CHECK(log.records.size() == 1);
+}
+
+TEST_CASE("#177: a pending reinforcement keeps the battle live even on the last half", "[combat177]") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    enterPastOpeningModal(s, h);
+    auto& m = BattleScreenTestApi::modelForTest(s);
+    auto& state = m.state;
+    state.turn = battleTurnCount(h.ctx.paths, m.set.info);
+    state.currentSide = 1;
+    state.pendingReinforcements.push_back(BattleUnit{.side = 0, .men = 100, .arrivalTurn = state.turn});
+    state.evictUnit(0);
+    state.units[0].men = 0;
+    AttackResult attack;
+    attack.ok = true;
+    attack.attackerIdx = 1;
+    attack.defenderIdx = 0;
+    s.presentAttackResult(h.ctx, attack);
+    drainAllModals(h, s);
+    CHECK_FALSE(s.endGrade());
+    CHECK_FALSE(s.overlayOpen());
+}
+
 TEST_CASE("#259: in hotseat the result screen is the second-half player's, whoever ended the battle; vs the "
           "computer the picked side's [RE 004bf710 4bf7f0, 4bf80f, 4bf864, 4bf88a; 0042d020; 004306e0 430ba3]",
           "[stage53]") {
-    // The first player (the Confederates) destroys the last Union unit on turn 1 of 10, so the port ends the
-    // battle at the Confederate End Turn, before any flip. The original flips to the Union first (4bf7f0),
+    // The Union starts empty on turn 1 of 10. The Confederate End Turn catches it before any flip.
+    // The original flips to the Union first (4bf7f0),
     // writes the flag (4bf864) and then finds the Union empty (4bf869 -> 4bf88a): the Union's defeat screen.
     // VP 3/1 is the Confederates' tier 2 (the Union's 4); the early finish favours the survivor, the
     // Confederates, so it is their tier 1 (the Union's 5), and their weapon money takes the x1.25.
