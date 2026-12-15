@@ -3969,8 +3969,8 @@ stage45-pins-unit-cycling.md Q3/Q6.
   `0045d650`. Unlike a rout, it neither switches a failed HQ leg to supply
   nor writes the supply target. The supply search shares deviation #225.
 - `4976e2..497747` uses `00498000(..., 0)` with current MP and submits a normal
-  move to the stop. The decision path uses raw costs. Only execution collapses
-  the last MP (`45c665`). For example, on five one-point steps toward supply,
+  move to the stop. The original decision path uses raw costs. Only execution
+  collapses the last MP (`45c665`). See deviation 42 below. For example, on five one-point steps toward supply,
   5 MP pays four steps and the unit remains active. The port validates the
   walked prefix under its ordinary stacking and first-contact rules.
 
@@ -3983,3 +3983,22 @@ Dig In fields to 1 (`414c6d..414c72`). `414cc6..414ccc` passes the hex's
 71 still reaches `00414bc0` at `414dec`. The order gates stay set and
 the modifier can supply the entire movement cost. A nonzero terrain word
 with a missing translation remains unresolved in the port.
+
+### One-point stops on occupied hexes (#407)
+
+The AI lane shares the correction in `ordinaryMovePath` between computer
+orders and voluntary withdrawal. Test both callers, including adjacent
+blocked stops, a compatible stack and backtracking to the origin.
+
+- `00498000` (`49807e..498206`, called at `47750f` and `4976f2`)
+  charges raw costs and checks stacking only at the planned stop.
+  `45c665..45c66a` collapses a remaining point to zero. The zero branch
+  still calls `0045cdd0` at `45c6e6`. The discovery branches rejoin at
+  `45cfc3` and place the unit through `0045d430` at `45cfd4`, without
+  another stop check on the shortened path.
+- Deviation 42. Starting on 505 with 5 MP toward 515 on one-point terrain,
+  the planned stop is 510. If a friendly unit of the same stacking class
+  occupies 509, the shortened route would end in an illegal stack. Apply
+  `mpAfterDebit` to the ordinary stop walk before its existing admission
+  check, so it backs up to 508. Normal execution charges three steps and
+  leaves 2 MP. The decision flood and rout flight still use raw costs.
