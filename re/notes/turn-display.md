@@ -35,3 +35,36 @@ including bulk resupply, then submits it.
 
 The port accumulates frame time and delivers expiry once the current
 action or dialog has finished, without replacing a pending decision.
+
+## Computer turns and the HUD (#283)
+
+The Turn Display is a child window in both layouts (`00440270`, id
+`0x349`, style `0x40000000`). Its parent is the frame `[005f417c]`
+(`0043c8d0`). The class registered by `00419de0` passes both battle
+phases from `004c3c10` to `004c3ca0`.
+
+* At handover, `004bf710` disables the frame for the incoming computer
+  side. Both branches do this (`4bf974` or `4bfa1d`, `4bfae2` or
+  `4bfb83`). A temporary enable for the phase change is undone, and
+  `4bffda` repeats the disable if needed. The child gets no clicks.
+* On a fresh start, `0042c4a0` instead sets autoplay at `42c50c` for
+  types 1, 2, 11 and 12 and calls `0042af70` directly. That path
+  lacks the frame disable. The normal message pump (`434959` in
+  `00434740`) dispatches input between idle ticks. `004d2e70` runs
+  `004c0a20` → `00475740` for one order then `0044bd20` to drain
+  commands. The reentrancy guard protects order processing, not input.
+* A HUD click on End Turn (`0x367`) in local play only checks the editor
+  and reassignment flags before submitting T (`0044c1a0`, `4c3e6c`).
+  `0044d0e0` advances even on a computer half. The menu and shortcut
+  use a separate test (`0x9c96`, `4d0e91..4d0e93`, `00486980(1)`)
+  that checks the human side in a single-player battle.
+* Undo (`0x380`, `4c3f72..4c3fdb`) requires a pending snapshot in local
+  play. Even the computer can leave one. For example, `4770b6..4770e9`
+  submits a formation change with the last argument to `0044c200` set
+  to zero. That sets command byte 3 to zero, so `0044bbd0` stores an
+  undo snapshot. The `0x9cc3` handler in `004d03b0` restores it without
+  an autoplay test.
+
+Deviation 41 keeps both buttons inactive on every computer turn. This
+extends the handover protection to the opening turn. Zoom and the other
+spectator controls are tracked separately in #405.

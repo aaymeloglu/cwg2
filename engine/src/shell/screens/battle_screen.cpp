@@ -766,9 +766,9 @@ void BattleScreen::toggleMenuBar() {
 }
 
 bool BattleScreen::pressHudButton(const UiEvent& e) {
-    // End Turn, Undo and ButtonBar1's three issue orders for the side playing the half, so a computer
-    // half refuses them (Stage 7 Task 15). The Tent (panelClicksRefused) and the menu toggle (#249) are
-    // gated separately below.
+    // DEVIATION (#283): block End Turn and Undo even when the computer opens the battle.
+    // The original disables the frame at handover (004bf710) but leaves it live on
+    // startup (0042c4a0), so a click could end that half or undo a computer order.
     const bool aiTurn = aiControlsCurrentSide();
     // TurnDisplay (004c3ca0) zone 0x367: the feedback, then the turn advance.
     if (hud_.buttonClicked(e, BattleHud::kEndTurnButtonIndex)) {
