@@ -3973,3 +3973,13 @@ stage45-pins-unit-cycling.md Q3/Q6.
   the last MP (`45c665`). For example, on five one-point steps toward supply,
   5 MP pays four steps and the unit remains active. The port validates the
   walked prefix under its ordinary stacking and first-contact rules.
+
+### Empty terrain words (#68)
+
+`00414c40` copies the 25-word template at `004edb10` and sets the Rest and
+Dig In fields to 1 (`414c6d..414c72`). `414cc6..414ccc` passes the hex's
++0xc word to `004147a0`. Zero has no terrain bits, so the count check at
+`414cd8` jumps past the fold to `414d97`. A modifier index from 0 through
+71 still reaches `00414bc0` at `414dec`. The order gates stay set and
+the modifier can supply the entire movement cost. A nonzero terrain word
+with a missing translation remains unresolved in the port.

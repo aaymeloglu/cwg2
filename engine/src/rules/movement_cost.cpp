@@ -18,8 +18,7 @@ TerrainEffectSum terrainEffectSum(const BattleUnit& unit, const SpreadTable& uni
     // kept to avoid a large signature sweep, tracked as a ledger WATCH row (added at T8).
     (void)tileInfo;
     const MapHex* hex = hexAt(map, hexId);
-    // The lifted unit's cell -1: a zero u2 skips the decomposition, the record stays the all-zero template,
-    // and .TMD row 0 is overlaid (terrain-mod index 0; kLiftedHexId).
+    // The lifted unit's cell -1 also has a zero terrain word and uses .TMD row 0.
     static const MapHex kZeroCell{};
     if (hexId == kLiftedHexId) hex = &kZeroCell;
     if (!hex) return {};
@@ -27,11 +26,10 @@ TerrainEffectSum terrainEffectSum(const BattleUnit& unit, const SpreadTable& uni
     // Lane D [RE 00414c40 -> 004147a0(hex+0xc)]: the original decomposes the hex's own
     // MHX field-2 word (MapHex::u2, loaded verbatim by 00413d10 case 2), NOT the
     // tile-derived effectiveTerrFxMask -- which drops the Grass bit on every shipped
-    // tree hex (re/notes/orders.md Stage 14 Lane D pin). An empty/unresolvable word
-    // resolves nothing (the original folds an all-zero seed; Move 0 blocks either way).
-    const bool zeroCell = hexId == kLiftedHexId;
-    const std::vector<int> terrainIds = zeroCell ? std::vector<int>{} : terrFxIdsForMask(uint32_t(hex->u2), transFx);
-    if (terrainIds.empty() && !zeroCell) return {};
+    // tree hex (re/notes/orders.md Stage 14 Lane D pin). With no terrain bits
+    // 414cd8 skips the fold but still reaches the modifier at 414d97 (#68).
+    const auto terrainIds = terrFxIdsForMask(uint32_t(hex->u2), transFx);
+    if (terrainIds.empty() && hex->u2 != 0) return {};
 
     const int unitClass = unitClassOf(unit, unitTypes);
     if (unitClass < 0) return {};
@@ -76,7 +74,8 @@ TerrainEffectSum terrainEffectSum(const BattleUnit& unit, const SpreadTable& uni
         // cheap, and keeps this the ONE walk over `terrainIds`.
         if (row->*field == 0) out.allRowsNonZero = false;
     }
-    if (zeroCell) out.allRowsNonZero = false;  // the all-zero template
+    // 414c6d..414c72 initialize just these two gates to 1 before the fold.
+    if (terrainIds.empty()) out.allRowsNonZero = field == &TerrFxRow::digIn || field == &TerrFxRow::rest;
     out.resolved = true;
 
     // Stage 10 Task 4: the `.TMD` terrain-mod overlay [RE 00414bc0 /

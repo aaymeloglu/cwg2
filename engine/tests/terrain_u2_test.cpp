@@ -69,9 +69,37 @@ TEST_CASE("terrainEffectSum decomposes MapHex::u2, not the tile-derived mask (La
     CHECK(moveCost(u, types, map, tiles, terrain, trans, 202, 203) == 5);
     hexRef(map, 204).u2 = 32768;      // grass TILE but the word says Tree -> Tree only
     CHECK(terrainEffectSum(u, types, map, tiles, terrain, trans, 204, &TerrFxRow::move).total == 3);  // port read 2
-    hexRef(map, 204).u2 = 0;          // no word -> nothing resolves (original: all-zero seed, blocked)
-    CHECK_FALSE(terrainEffectSum(u, types, map, tiles, terrain, trans, 204, &TerrFxRow::move).resolved);
+    hexRef(map, 204).u2 = 0;  // no modifier, so Move stays zero
+    CHECK(terrainEffectSum(u, types, map, tiles, terrain, trans, 204, &TerrFxRow::move).resolved);
     CHECK(moveCost(u, types, map, tiles, terrain, trans, 203, 204) == kBlockedMoveCost);
+}
+
+TEST_CASE("#68: a zero terrain word retains the order gates and the hex's modifier", "[terrain-u2][empty68]") {
+    const SpreadTable types = makeUnitTypes();
+    const auto terrain = grassTreeTerrFx();
+    const auto trans = grassTreeTransFx();
+    const auto tiles = grassTreeTiles();
+    ScenarioMap map = makeUniformMap(5, 5);
+    MapHex& target = hexRef(map, 203);
+    target.u2 = 0;
+    target.terrModIdx = 1;
+    map.terrainMods = {TerrainMod{{0, 0, 0, 0, 0}}, TerrainMod{{-2, 3, 4, 5, 6}}};
+    const BattleUnit u = infantry(202);
+    const auto at = [&](int TerrFxRow::*field, int range = 0) {
+        return terrainEffectSum(u, types, map, tiles, terrain, trans, 203, field, TerrainModContext{range});
+    };
+    CHECK(terrainAllRowsNonZero(at(&TerrFxRow::rest)));
+    CHECK(terrainAllRowsNonZero(at(&TerrFxRow::digIn)));
+    CHECK(at(&TerrFxRow::morale).total == -2);
+    CHECK(at(&TerrFxRow::attack).total == 4);
+    CHECK(at(&TerrFxRow::attack, 1).total == 0);
+    CHECK(at(&TerrFxRow::coverNatural).total == 5);
+    CHECK(at(&TerrFxRow::coverPrepared).total == 6);
+    CHECK(at(&TerrFxRow::flee).total == 3);
+    CHECK(moveCost(u, types, map, tiles, terrain, trans, 202, 203) == 3);
+    target.u2 = 2;  // no translation, so the base record cannot be built
+    CHECK_FALSE(at(&TerrFxRow::move).resolved);
+    CHECK_FALSE(terrainAllRowsNonZero(at(&TerrFxRow::rest)));
 }
 
 TEST_CASE("Retreat admission is unchanged by the u2 decomposition on a tree hex", "[stage14][terrain-u2]") {
