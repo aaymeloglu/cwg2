@@ -199,6 +199,7 @@ TEST_CASE("#76 a map click finishes its walk before asking about the exit", "[st
     s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 6));
     const auto moved = s.model().state;
     s.handleEvent(h.ctx, UiEvent::ctrl('T'));
+    CHECK_FALSE(s.resupplyModalOpen());
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));
     CHECK(s.model().state == moved);
     CHECK_FALSE(BattleScreenTestApi::confirmModalOpen(s));

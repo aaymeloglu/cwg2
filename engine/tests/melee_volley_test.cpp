@@ -1178,6 +1178,12 @@ TEST_CASE("00497760's early delete of a melee defender in exchange 1: the slot s
         CHECK(r.routNotices[0].bodyStringId == kRoutEarlyDeleteId);
         CHECK(r.routNotices[0].titleStringId == kNoticeTitleId);
         CHECK(r.routNotices[0].side == 1);
+        REQUIRE_FALSE(r.defenderBreaks.empty());
+        const auto& broken = r.defenderBreaks.front();
+        REQUIRE(broken.unitIdx == 2);
+        CHECK(broken.retreatMovesEnd == 1);
+        CHECK(broken.routFlightsEnd == 1);
+        CHECK(broken.routNoticesEnd == 1);
         CHECK(r.defenderSlotOutcome[1] == 2);  // the slot stays 2: exchange 2 never re-resolves it
         CHECK_FALSE(r.defenderDestroyed);      // nobody was trapped or shot to 0
     }

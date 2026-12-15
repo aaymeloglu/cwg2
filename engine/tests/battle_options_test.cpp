@@ -104,6 +104,7 @@ TEST_CASE("Combat report choice filters the final table independently of earlier
             r.attackerIdx = 0;
             r.defenderIdx = 1;
             r.defenderRetreated = true;
+            r.defenderBreaks = {{1, CombatOutcomeKind::kRetreat, 1011}};
             s.presentAttackResult(h.ctx, r);
             if (!ai) {  // Only the human attacker sees the retreat (audience 3).
                 REQUIRE(s.turnModalOpen());

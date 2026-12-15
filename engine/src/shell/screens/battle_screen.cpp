@@ -1242,8 +1242,11 @@ void BattleScreen::beginHalfModalSequence(AppContext& ctx, const EndHalfResult& 
     // The new side's rally sweep (00497f60 at 4bfede) runs after the handover (4bfea1) and before (3)'s
     // arrivals (004c02d0), so its flights' camera and Rout voice (presentRoutFlights, 00497760's 004b7660 and
     // 0045c1e0) play once the handover is dismissed (#261), then its 00497760 notices show. Port bound: the
-    // flights all come before the notices, not interleaved per unit (as in presentAttackResult).
-    if (!sweepRoutFlights_.empty()) modalQueue_.emplace_back(std::move(sweepRoutFlights_));
+    // sweep still presents all flights together before the notices.
+    if (!sweepRoutFlights_.empty())
+        modalQueue_.emplace_back([this, flights = std::move(sweepRoutFlights_)](AppContext&) {
+            presentRoutFlights(flights);
+        });
     sweepRoutFlights_.clear();
     queueRoutNotices(sweepRoutNotices_);
     sweepRoutNotices_.clear();
@@ -1252,7 +1255,7 @@ void BattleScreen::beginHalfModalSequence(AppContext& ctx, const EndHalfResult& 
     // 004bf710 ends the battle with no second handover. The state is post-flip, and post-turn++ only when
     // the new side is the first player (the 0x3a0 arm, the recorded deviation: the report then reads the
     // advanced turn). The report opens once the queue is dismissed (onTurnModalDismissed).
-    runQueuedFlights();  // an AI half without a preceding box starts its flights immediately
+    runQueuedActions(ctx);  // an AI half without a preceding box starts its flights immediately
     if (result.battleEnd.over) {
         if (modalQueue_.empty()) {
             openEndgameReport(ctx, result.battleEnd, totalTurns);
@@ -1271,11 +1274,11 @@ void BattleScreen::beginHalfModalSequence(AppContext& ctx, const EndHalfResult& 
     openNextModal();
 }
 
-void BattleScreen::runQueuedFlights() {
-    while (!modalQueue_.empty() && modalQueue_.front().isFlights()) {
-        const std::vector<RoutFlight> flights = std::move(modalQueue_.front().flights);
+void BattleScreen::runQueuedActions(AppContext& ctx) {
+    while (!modalQueue_.empty() && modalQueue_.front().action) {
+        auto action = std::move(modalQueue_.front().action);
         modalQueue_.pop_front();
-        presentRoutFlights(flights);
+        action(ctx);
     }
 }
 
@@ -1297,9 +1300,7 @@ void BattleScreen::openNextModal() {
         }
         return;
     }
-    // runQueuedFlights takes a flights entry before any box opens (its two callers); one here would open
-    // an empty box.
-    assert(!modalQueue_.front().isFlights());
+    assert(!modalQueue_.front().action);
     const QueuedModal next = modalQueue_.front();
     modalQueue_.pop_front();
     // turnModalMessage_ already tracks the handover text on its own (set at
@@ -1359,7 +1360,7 @@ void BattleScreen::queueNotice(int audience, std::string text, std::string title
     modalQueue_.back().timeoutSeconds = timeoutSeconds;
 }
 
-void BattleScreen::queueRoutNotices(const std::vector<RoutNotice>& notices) {
+void BattleScreen::queueRoutNotices(std::span<const RoutNotice> notices) {
     for (const RoutNotice& n : notices) {
         const char* title = routNoticeTitle(n.titleStringId);
         const char* body = routNoticeBody(n.bodyStringId);
@@ -1443,9 +1444,8 @@ CombatPresentationInput BattleScreen::buildCombatPresentationInput(AppContext& c
     return input;
 }
 
-void BattleScreen::playCombatClips(AppContext& ctx, const AttackResult& result, double holdSeconds) {
+void BattleScreen::playCombatClips(AppContext& ctx, const CombatPresentationInput& input, double holdSeconds) {
     if (!ctx.playClip) return;  // headless/tests -- the seam's own null-safe contract (screen.h)
-    const CombatPresentationInput input = buildCombatPresentationInput(ctx, result);
     const std::vector<PresentationStep> steps = buildCombatPresentation(input, videoTable_, variantRng_);
     const auto isClip = [](const PresentationStep& step) { return step.kind == PresentationStepKind::kClip; };
     // 00404260 enters video mode (and so stops every sound) only when clips are on; with them off the queue is
@@ -1487,6 +1487,54 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
     showAttackResult(ctx, result);
 }
 
+void BattleScreen::queueAttackRetreats(const AttackResult& result) {
+    // 48b585..48b598 and siblings: each slot's 00498be0 notice, then its 0044d710
+    // walk, then 00497760. The latter warns of reaching the supply train after the
+    // flight (497d68 before 497e58..497e8f). A removal has a notice but no walk.
+    size_t move = 0, flight = 0, notice = 0;
+    const auto queueThrough = [&](size_t movesEnd, size_t flightsEnd, size_t noticesEnd) {
+        while (move < movesEnd) {
+            const auto& walk = result.retreatMoves.at(move++);
+            const int from = walk.unitIdx == result.attackerIdx ? result.attackerHexIdAtStart
+                                                               : result.defenderHexIdAtStart;
+            modalQueue_.emplace_back([this, walk, from](AppContext&) {
+                attackHoldSeconds_ = std::max(attackHoldSeconds_, presentFleeWalk(walk.unitIdx, from, walk.hexes));
+            });
+        }
+        while (flight < flightsEnd) {
+            modalQueue_.emplace_back([this, f = result.routFlights.at(flight++)](AppContext&) {
+                attackHoldSeconds_ = std::max(attackHoldSeconds_, presentRoutFlights(std::span(&f, 1)));
+            });
+        }
+        while (notice < noticesEnd) {
+            const auto& n = result.routNotices.at(notice++);
+            queueRoutNotices(std::span(&n, 1));
+        }
+    };
+
+    for (const auto& b : result.defenderBreaks) {
+        if (b.retreatHexId >= 0) {
+            queueNotice(3, kDefenderRetreatedText);
+        } else if (b.trapped) {
+            // 498d54..498d9b: only a desertion by the viewer's unit on the other half uses 2.
+            if (hexDistance(result.attackerHexIdAtStart, result.defenderHexIdAtStart) == 1) {
+                queueNotice(3, kTrappedSurrenderedText);
+            } else {
+                const auto& state = model_.state;
+                const int viewer = campaignSideFlag();
+                const bool own = b.unitIdx >= 0 && size_t(b.unitIdx) < state.units.size() &&
+                                 state.units[size_t(b.unitIdx)].side == viewer;
+                queueNotice(own && viewer != state.currentSide ? 2 : 3, kTrappedDesertedText);
+            }
+        }
+        queueThrough(b.retreatMovesEnd, b.routFlightsEnd, b.routNoticesEnd);
+    }
+    // 00498990 follows all defenders. A routed attacker runs 00497760 (498bc6);
+    // a withdrawal instead announces string 29 (498b21..498b53).
+    queueThrough(result.retreatMoves.size(), result.routFlights.size(), result.routNotices.size());
+    if (result.attackerOutcomeKind == CombatOutcomeKind::kRetreat) queueNotice(3, kAttackersWithdrewText);
+}
+
 void BattleScreen::showAttackResult(AppContext& ctx, const AttackResult& result) {
     modalQueue_.clear();
     pendingAttackTable_.reset();  // stale-table hardening: the !ok path never sets it below
@@ -1501,62 +1549,21 @@ void BattleScreen::showAttackResult(AppContext& ctx, const AttackResult& result)
         return;
     }
 
-    // 00498be0's retreat moves and 00497760's flights run inside the wrappers, before 0048e740/the wrapper
-    // tail plays the queued clips. A retreat move is 0045c1e0 with fleeing_unit 1 (44d785): the Rout voice
-    // (45c3e0..45c3f3) when the unit is visible (004b79b0) and its
-    // path has more than one entry (45c37f: a move to another hex). 0044d710 has no centre before the walk.
-    // Port bound: across several defender slots the moves come before the flights, not interleaved per slot.
-    double holdSeconds = 0;
-    for (const RetreatMove& move : result.retreatMoves) {
-        const int from = move.unitIdx == result.attackerIdx ? result.attackerHexIdAtStart
-                                                            : result.defenderHexIdAtStart;
-        holdSeconds = std::max(holdSeconds, presentFleeWalk(move.unitIdx, from, move.hexes));
-    }
-    holdSeconds = std::max(holdSeconds, presentRoutFlights(result.routFlights));
     // 00416c10 sends every attack with weapon Range > 1 (416c48..416c52) through 00490430, whose accepted
     // arm (code 0, 490875) plays the Attack voice (4909b5), waits 00485680(300) (490a24), plays the shell
     // impact (490b84) and waits 300 again (490bc1), before 0048e740's tail reaches 00404260. A Yes to the
     // counter-battery question 0x6b ([0x4f9ee4], 490e4d) adds a second pair (490f9b..4911c7); the port asks no
     // such question (#11), so it holds for the one pair. Port bounds: the impact voice starts with the Attack
     // voice (presentAttackCue), not 300 ms after it, and the shell sprite is not drawn.
-    if (result.dispatch == CombatDispatch::kRangedMutual) holdSeconds = std::max(holdSeconds, kRangedFireSeconds);
-    playCombatClips(ctx, result, holdSeconds);
-    // P-4: zero defenders (an indirect shot's empty final hex) -- 0048e740:95's
-    // Attacker-fires clip only; 00462190/0048f7a0 (Morale/VPs, after-combat
-    // report) both need a defender, so nothing is queued.
+    attackHoldSeconds_ = result.dispatch == CombatDispatch::kRangedMutual ? kRangedFireSeconds : 0;
+    queueAttackRetreats(result);
+    if (ctx.playClip)
+        modalQueue_.emplace_back([this, input = buildCombatPresentationInput(ctx, result)](AppContext& c) {
+            playCombatClips(c, input, attackHoldSeconds_);
+        });
+    runQueuedActions(ctx);
+    // An indirect shot at an empty final hex has only the Attacker-fires clip (0048e740).
     if (zeroDefenderShot(result)) return;
-
-    // Retreat notices BEFORE the result modal (gameplay.md §2), in the original's
-    // order: the defenders' (00498be0: string 28, or the trapped 31/33) and their
-    // 00497760 notices, then 00498990's for the attacker: the withdrawal (498b21..
-    // 498b53, string 29, only when its slot outcome is still 1 = kind kRetreat),
-    // or for outcome 2 its 00497760 notice instead (AttackResult::routNotices).
-    if (result.defenderRetreated) queueNotice(3, kDefenderRetreatedText);
-
-    // 00498be0: casualties alone never take the trapped branch. Surrender
-    // always uses 3. Desertion uses 2 for the viewer's unit on the other
-    // side's half (498d54..498d9b), including in a standalone battle.
-    for (const auto& b : result.defenderBreaks) {
-        if (!b.trapped) continue;
-        if (hexDistance(result.attackerHexIdAtStart, result.defenderHexIdAtStart) == 1) {
-            queueNotice(3, kTrappedSurrenderedText);
-        } else {
-            const auto& state = model_.state;
-            const int viewer = campaignSideFlag();
-            const bool ownDefender = b.unitIdx >= 0 && size_t(b.unitIdx) < state.units.size() &&
-                                     state.units[size_t(b.unitIdx)].side == viewer;
-            queueNotice(ownDefender && viewer != state.currentSide ? 2 : 3, kTrappedDesertedText);
-        }
-    }
-
-    // 00497760's notices (Stage 44), in call order: the wrappers run it per routed defender slot, after that
-    // slot's 00498be0 (BODY §7), and every wrapper runs 00498990 after its whole defender loop (48b6cb,
-    // 48c2cf, 48d063, 48dc76, 48e54c, 48f4bd), where a routed attacker's (498bc6) comes last. The
-    // withdrawal (29, attacker outcome 1) never shares an attack with the attacker's 00497760 (outcome 2),
-    // so it follows them all. Port bound: the screen groups 00498be0's notices, so across several
-    // defender slots they all come first rather than interleaved per slot.
-    queueRoutNotices(result.routNotices);
-    if (result.attackerOutcomeKind == CombatOutcomeKind::kRetreat) queueNotice(3, kAttackersWithdrewText);
 
     // 00462cf0 uses audience 1 for both mortal wounds.
     if (result.defenderLeaderReplaced)
@@ -1749,7 +1756,7 @@ void BattleScreen::recenterCameraIfHexOutsideViewport(int hexId) {
     if (col < vis.colLo || col > vis.colHi || row < vis.rowLo || row > vis.rowHi) centerCameraOnHex(hexId);
 }
 
-double BattleScreen::presentRoutFlights(const std::vector<RoutFlight>& flights) {
+double BattleScreen::presentRoutFlights(std::span<const RoutFlight> flights) {
     double longest = 0;
     for (const RoutFlight& f : flights) {
         // The early delete and the no-path removal have no camera or voice of their own (pins-rout-body.md
@@ -1877,7 +1884,7 @@ void BattleScreen::onTurnModalDismissed(AppContext& ctx) {
     // between enter()'s own centering call and this dismiss) and a real
     // handover re-center on every half after.
     closeModal();
-    runQueuedFlights();  // the handover's dismissal plays the sweep's flights (#261)
+    runQueuedActions(ctx);
     if (modalQueuePurpose_ == ModalQueuePurpose::kOrderNotice) {
         modalQueuePurpose_ = ModalQueuePurpose::kAttackResult;
         dispatchAttackOutcome(ctx, input_.resolvePendingOrderNotice());  // the attack runs now
