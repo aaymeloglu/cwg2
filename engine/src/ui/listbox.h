@@ -43,6 +43,9 @@ public:
     void setSelected(int i);                     // clamps; scrolls into view; silent
     void clearSelection();                       // back to none; silent; keeps top_
     int topIndex() const { return top_; }
+    // Captured lists move the view separately, one row per timer tick.
+    void scrollBy(int rows);
+    bool selectPointerRow(int row);
 
     // Install a skin (borrowed; must outlive the ListBox). A skinned ListBox
     // draws its chrome, font, geometry, and thumb through the skin instead of
@@ -68,7 +71,6 @@ private:
     void syncScrollbar();          // range + value from items_/visibleRows/top_
     void scrollIntoView();         // pull top_ so selected_ is visible
     void moveSelection(int to, bool notify);  // clamp, scroll, optional onSelect
-    void scrollBy(int rows);       // wheel/programmatic view scroll, clamped
 
     const ListSkin* skin_ = nullptr;
     std::vector<std::string> items_;

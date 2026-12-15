@@ -43,6 +43,7 @@ class ScenarioSelectScreen : public Screen {
 public:
     GamePhase phase() const override { return GamePhase::ScenarioSelect; }
     void enter(AppContext&) override;
+    void update(AppContext&, double dtSeconds) override;
     void handleEvent(AppContext&, const UiEvent&) override;
     void render(AppContext&, IndexedFramebuffer&) override;
     bool wantsPaletteCycle() const override { return false; }
@@ -50,7 +51,7 @@ public:
     // --- Geometry (single source of truth for build, render, and tests) ---
     // Full gold well rect (historical = left, alternate = right).
     static Rect wellRect(bool historical);
-    // Screen rect of a flag picker (hit rect == blit slot).
+    // Flag slots, with hit masks in STARTJ.
     static Rect flagRectConfederate();
     static Rect flagRectUnion();
     // Bottom plate rect for a PlateButtonId; empty for ids outside 1..3.
@@ -61,7 +62,7 @@ public:
     int alternateCount() const { return static_cast<int>(alternate_.size()); }
     int selectedRow() const { return activeList().selected(); }  // -1 = nothing selected
     bool selectionIsHistorical() const { return selectedHistorical_; }
-    ArmySide side() const { return side_; }
+    ArmySide side() const { return controls_.side(); }
     const std::string& statusText() const { return status_; }
     // First visible row of a well (its scroll offset); lets tests assert that a
     // selection scrolled into view without reaching into rendering.
@@ -85,8 +86,7 @@ public:
 
 private:
     void updateStatus();
-    // Route a click at (x,y): a well row, a flag, or a button.
-    void onClick(AppContext&, int x, int y);
+    void start(AppContext&);
     // Best-effort load of the selected entry's .OVW map thumbnail (S2: shown
     // in the center column between the two wells only while something is
     // selected). Failure just leaves ovwPreviewLoaded_ false — a missing
@@ -127,7 +127,7 @@ private:
     ListBox altList_{Rect{}};
     std::optional<ParchmentListSkin> listSkin_;
     bool selectedHistorical_ = true;  // which list the selection lives in
-    ArmySide side_ = ArmySide::None;
+    SelectControls controls_;
     std::string status_;
     // Stage 7 Task 15: latched from ctx.vsAiEntry at enter() (screen.h's own
     // citation) -- read once here rather than re-reading ctx on every click,

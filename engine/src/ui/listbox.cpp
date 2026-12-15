@@ -71,6 +71,13 @@ void ListBox::scrollBy(int rows) {
     scrollbar_.setValue(top_);  // silent; keeps the embedded bar in sync too
 }
 
+bool ListBox::selectPointerRow(int row) {
+    if (row < 0 || row >= static_cast<int>(items_.size()) || selected_ == row) return false;
+    selected_ = row;
+    if (onSelect) onSelect(row);
+    return true;
+}
+
 void ListBox::moveSelection(int to, bool notify) {
     if (items_.empty()) {
         selected_ = -1;

@@ -2,11 +2,13 @@
 
 #include <array>
 #include <cstdint>
+#include <span>
 #include <string>
 
 #include "assets/indexed_image.h"
 #include "platform/framebuffer.h"
 #include "render/palette.h"  // Color
+#include "shell/ui_widget_list.h"
 #include "ui/widget.h"  // Rect
 
 namespace cwg2 {
@@ -27,13 +29,29 @@ enum PlateButtonId {
     kBtnStart,
 };
 
-// Text + palette helpers shared by the parchment select screens and the wood
-// load/save screen. The gold-well LIST geometry that used to live here (frame
-// inset, gutter, row pitch, hit-testing, scroll math, thumb rect) moved into the
-// skinned ListBox and its WellListSkin (Task 22): those screens now host a
-// ListBox instead of hand-rolling a list model, so only the non-list helpers —
-// the fit-to-width text clip, centred draw, instruction-panel layout, and the
-// gold thumb colours — remain shared here.
+// Shared STARTJ controls. The mid-campaign choice has a fixed side and only Start.
+class SelectControls {
+public:
+    explicit SelectControls(ArmySide fixedSide = ArmySide::None);
+    static Rect buttonRect(int id);
+    ArmySide side() const { return side_; }
+    void addList(ListBox& list, const ListSkin& skin, int command) { widgets_.addList(list, skin, command); }
+    int update(double dt) { return widgets_.update(dt); }
+    void drawPressedArrow(IndexedFramebuffer&, const IndexedImage&, const ListBox&, const ListSkin&) const;
+    // Returns a plate id, list command, kSidePicked for a flag, or UiWidgetList::kNone.
+    static constexpr int kSidePicked = 5;
+    int handleEvent(const UiEvent&, const IndexedImage& atlas);
+    void render(IndexedFramebuffer&, const IndexedImage& atlas) const;
+    void drawLabels(IndexedFramebuffer&, const FontAtlas&, uint8_t ink) const;
+
+private:
+    UiWidgetList widgets_;
+    ArmySide side_;
+    bool fixed_;
+    std::array<int, 2> frames_{};
+    int beforePress_ = 0;
+};
+
 namespace parchment {
 
 // Longest prefix of `s` whose drawn width fits `maxW`, so a long string can't
@@ -55,21 +73,15 @@ struct InstructionLayout {
     int pitch;
 };
 InstructionLayout instructionLayout(int panelH, int fontHeight, int lineCount);
+inline constexpr Rect kInstrPanel{104, 267, 432, 79};
+void drawInstructions(IndexedFramebuffer&, const FontAtlas&, std::span<const char* const> lines, uint8_t ink);
 
 // The selected battle or campaign description, top left in the gold panel.
 void drawDescription(IndexedFramebuffer& fb, const FontAtlas& font, const std::string& text);
 
-// The two flag pickers, shared by battle select (0x3e1), campaign select (0x3e3) and the
-// battle-choice screen (bytes; pins-screens §2.1). The screen slots are 0043d060's hover rects,
-// Confederate (0x46,0x16) and Union (0x1d9,0x14), which the Pc_choice paint uses too. Captures 04,
-// 05 and 10 put the Confederate flag's left edge at x=70, scaled on the well frames at x=10 and 401.
-// STARTJ holds three cuts per flag (faded, half, full, table 0x4f3b98); a chosen side is drawn
-// full and an unchosen one faded, so nothing chosen shows both faded (capture 05).
+// 004ff7c8 and 004ff7e8, also used to paint the choice screen.
 inline constexpr Rect kFlagSlotConfederate{70, 22, 82, 64};
 inline constexpr Rect kFlagSlotUnion{473, 20, 84, 72};
-
-// Blit both flags from the STARTJ atlas into their slots, `chosen` full and the other faded.
-void drawFlags(IndexedFramebuffer& fb, const IndexedImage& startj, ArmySide chosen);
 
 // The three gold tones for a raised scrollbar thumb, resolved against the live
 // palette (same targets as load_save's gold chrome). The parchment ListBox skin

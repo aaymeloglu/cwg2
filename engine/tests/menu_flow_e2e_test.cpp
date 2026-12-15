@@ -118,13 +118,6 @@ void finishArmory(ScreenManager& s, AppContext& ctx) {
     s.applyPending(ctx);
 }
 
-// scenario_select_test.cpp's own clickAt: ScenarioSelectScreen fires its
-// buttons/flags/rows on MouseDown, not MouseUp (its own documented
-// deviation) -- a MouseUp here would be a second, harmless no-op click.
-void pressAt(ScreenManager& s, AppContext& ctx, const Rect& r) {
-    s.handleEvent(ctx, UiEvent::mouseDown(r.x + r.w / 2, r.y + r.h / 2));
-}
-
 // scenario_select_test.cpp's own clickFirstRow, reproduced verbatim (that
 // file's own helper lives in an anonymous namespace, unreachable from here):
 // the row content starts below the recessed frame top / up-arrow box
@@ -149,9 +142,9 @@ BattleScreen* walkToRealBattle(ScreenManager& screens, AppContext& ctx) {
     REQUIRE(dynamic_cast<ScenarioSelectScreen*>(screens.current()) != nullptr);
     CHECK(ctx.vsAiEntry);  // main_menu_screen.cpp: BATTLES stamps this true
 
-    pressAt(screens, ctx, ScenarioSelectScreen::flagRectConfederate());
+    clickCenter(screens, ctx, ScenarioSelectScreen::flagRectConfederate());
     clickFirstHistoricalRow(screens, ctx);
-    pressAt(screens, ctx, ScenarioSelectScreen::buttonRect(kBtnStart));
+    clickCenter(screens, ctx, ScenarioSelectScreen::buttonRect(kBtnStart));
     screens.applyPending(ctx);
     REQUIRE(dynamic_cast<BriefingScreen*>(screens.current()) != nullptr);
 
@@ -446,8 +439,8 @@ TEST_CASE("Stage 39: a campaign walks from the main menu through one battle to t
     const auto it = std::find(names.begin(), names.end(), "Bull Run Campaign");
     REQUIRE(it != names.end());
     for (long i = 0; i <= it - names.begin(); ++i) screens.handleEvent(ctx, UiEvent::key(UiKey::Down));
-    pressAt(screens, ctx, CampaignSelectScreen::flagRectUnion());
-    pressAt(screens, ctx, CampaignSelectScreen::buttonRect(kBtnStart));
+    clickCenter(screens, ctx, CampaignSelectScreen::flagRectUnion());
+    clickCenter(screens, ctx, CampaignSelectScreen::buttonRect(kBtnStart));
     REQUIRE_FALSE(screens.noticeOpen());
     screens.applyPending(ctx);
     auto* briefing = dynamic_cast<BriefingScreen*>(screens.current());
@@ -540,6 +533,7 @@ std::string slurp(const fs::path& p) {
 
 void clickRect(ScreenManager& s, AppContext& ctx, const Rect& r) {
     s.handleEvent(ctx, UiEvent::mouseDown(r.x + r.w / 2, r.y + r.h / 2));
+    s.handleEvent(ctx, UiEvent::mouseUp(r.x + r.w / 2, r.y + r.h / 2));
 }
 
 void clickResultTwice(ScreenManager& s, AppContext& ctx) {
@@ -634,8 +628,8 @@ void saveLoadResume(ForcedEnd end) {
         auto* load = dynamic_cast<LoadSaveShellScreen*>(screens.current());
         REQUIRE(load != nullptr);
         const Rect well = LoadSaveShellScreen::wellRect();
-        screens.handleEvent(ctx, UiEvent::mouseDown(well.x + WellListSkin::kFrameInset + 4,
-                                                    well.y + WellListSkin::kFrameInset + 4));
+        screens.handleEvent(ctx, UiEvent::mouseDown(well.x + WoodListSkin::kContentLeft + 4,
+                                                    well.y + WoodListSkin::kContentTop + 4));
         REQUIRE(load->nameText() == "RESUME");
         clickRect(screens, ctx, button);
         REQUIRE_FALSE(screens.noticeOpen());
@@ -735,8 +729,8 @@ void loadOnlySave(ScreenManager& screens, AppContext& ctx, const std::string& na
     auto* load = dynamic_cast<LoadSaveShellScreen*>(screens.current());
     REQUIRE(load != nullptr);
     const Rect well = LoadSaveShellScreen::wellRect();
-    screens.handleEvent(ctx, UiEvent::mouseDown(well.x + WellListSkin::kFrameInset + 4,
-                                                well.y + WellListSkin::kFrameInset + 4));
+    screens.handleEvent(ctx, UiEvent::mouseDown(well.x + WoodListSkin::kContentLeft + 4,
+                                                well.y + WoodListSkin::kContentTop + 4));
     REQUIRE(load->nameText() == name);
     clickRect(screens, ctx, LoadSaveShellScreen::buttonRect(kLoadButton));
     REQUIRE_FALSE(screens.noticeOpen());

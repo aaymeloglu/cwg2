@@ -33,21 +33,11 @@ constexpr int kScreenW = 640;
 constexpr Rect kWellLeft{10, 101, 229, 152};    // HISTORICAL
 constexpr Rect kWellRight{401, 101, 229, 152};  // ALTERNATE
 
-// Flag pickers: the shared slots (select_common.h, pins-screens §2.1 / D1).
-constexpr Rect kFlagConf = parchment::kFlagSlotConfederate;
-constexpr Rect kFlagUnion = parchment::kFlagSlotUnion;
-
-// Gold instruction panel (static welcome text).
-constexpr Rect kInstrPanel{104, 267, 432, 79};
+using parchment::kInstrPanel;
 
 // Margin (px) the .OVW preview keeps off the gold well frames on every side --
 // see the render() citation on the contained preview (playtest bug 4).
 constexpr int kPreviewInset = 4;
-
-// Embossed bottom plates (atlas rect == screen rect; the label is drawn on top).
-constexpr Rect kBtnOptionsRect{10, 371, 86, 27};
-constexpr Rect kBtnBackRect{10, 403, 86, 27};
-constexpr Rect kBtnStartRect{544, 403, 86, 27};
 
 // Status strip along the very bottom. BACKDRP5's own bottom 20px are the green
 // colour-key (index 0); the port paints its own dark strip over them so the
@@ -92,17 +82,10 @@ const char* kInstructions[] = {
 Rect ScenarioSelectScreen::wellRect(bool historical) {
     return historical ? kWellLeft : kWellRight;
 }
-Rect ScenarioSelectScreen::flagRectConfederate() { return kFlagConf; }
-Rect ScenarioSelectScreen::flagRectUnion() { return kFlagUnion; }
+Rect ScenarioSelectScreen::flagRectConfederate() { return parchment::kFlagSlotConfederate; }
+Rect ScenarioSelectScreen::flagRectUnion() { return parchment::kFlagSlotUnion; }
 
-Rect ScenarioSelectScreen::buttonRect(int id) {
-    switch (id) {
-        case kBtnOptions: return kBtnOptionsRect;
-        case kBtnBack: return kBtnBackRect;
-        case kBtnStart: return kBtnStartRect;
-        default: return {};
-    }
-}
+Rect ScenarioSelectScreen::buttonRect(int id) { return SelectControls::buttonRect(id); }
 
 void ScenarioSelectScreen::enter(AppContext& ctx) {
     artLoaded_ = false;
@@ -120,7 +103,8 @@ void ScenarioSelectScreen::enter(AppContext& ctx) {
     histList_ = ListBox(kWellLeft);
     altList_ = ListBox(kWellRight);
     selectedHistorical_ = true;
-    side_ = ArmySide::None;
+    controls_ = SelectControls{};
+    atlas_ = {};
     // Stage 7 Task 15: latch which lane sent us here (screen.h's own
     // AppContext::vsAiEntry citation) -- read once at enter(), not re-read
     // on every click, so this visit's seat decision can't drift if the
@@ -185,6 +169,8 @@ void ScenarioSelectScreen::enter(AppContext& ctx) {
                       tc.face, tc.lite, tc.dark);
     histList_.setSkin(&*listSkin_);
     altList_.setSkin(&*listSkin_);
+    controls_.addList(histList_, *listSkin_, 10);
+    controls_.addList(altList_, *listSkin_, 11);
     histList_.onSelect = [this](int) {
         altList_.clearSelection();
         selectedHistorical_ = true;
@@ -224,86 +210,55 @@ void ScenarioSelectScreen::updateOvwPreview() {
 void ScenarioSelectScreen::updateStatus() {
     if (activeList().selected() < 0) {
         status_ = "Select A Historical Battle";
-    } else if (side_ == ArmySide::None) {
+    } else if (controls_.side() == ArmySide::None) {
         status_ = "Choose Which Army You Will Command";
     } else {
         status_ = "Press Start To Begin";
     }
 }
 
-void ScenarioSelectScreen::onClick(AppContext& ctx, int x, int y) {
-    // Buttons first (they sit over the parchment, no overlap with the wells).
-    if (kBtnOptionsRect.contains(x, y)) {
-        ctx.screens->requestPhase(GamePhase::Options);
-        return;
-    }
-    if (kBtnBackRect.contains(x, y)) {
-        ctx.screens->requestPhase(GamePhase::MainMenu);
-        return;
-    }
-    if (kBtnStartRect.contains(x, y)) {
-        if (activeList().selected() >= 0 && side_ != ArmySide::None) {
-            const int sel = activeList().selected();
-            const std::filesystem::path& manifestPath =
-                (selectedHistorical_ ? histPath_ : altPath_)[static_cast<size_t>(sel)];
-            try {
-                ScenarioSet set = loadScenarioSet(ctx.paths, manifestPath);
-                // scf.md "first_player side assignment": 0 = Confederate,
-                // 1 = Union — the same mapping ArmySide's two non-None values
-                // follow (select_common.h).
-                const int playerSide = side_ == ArmySide::Confederate ? 0 : 1;
-                auto model = std::make_unique<BattleModel>(std::move(set));
-                model->playerSide = playerSide;
-                // Stage 7 Task 15: the vs-AI lane seats the computer on the
-                // UNCHOSEN side -- the flag pick already doubles as the human's
-                // side choice in BOTH lanes (below); vsAi_ is the only extra
-                // bit the AI seat needs (ai.md "Seat encoding": the original's
-                // 0x9cac/0x9cad menu commands write g_GameType from exactly
-                // this same "which side did the human pick" choice). Hotseat
-                // (vsAi_ false) leaves aiControlled at BattleState's own
-                // {false,false} default -- both sides human, unchanged.
-                if (vsAi_) {
-                    model->state.aiControlled[static_cast<size_t>(1 - playerSide)] = true;
-                }
-                ctx.pendingBattle = std::move(model);
-                // Task 10.5: START opens the pre-battle briefing, not the
-                // battlefield directly (battlefield.md "Flow" -- discovered
-                // after Task 10 wired this straight to Battle). BriefingScreen
-                // hands pendingBattle on to GamePhase::Battle itself once its
-                // own start is clicked/Entered.
-                ctx.screens->requestPhase(GamePhase::Briefing);
-            } catch (const std::exception& e) {
-                ctx.screens->showNotice(ctx, e.what());
+void ScenarioSelectScreen::start(AppContext& ctx) {
+    if (activeList().selected() >= 0 && controls_.side() != ArmySide::None) {
+        const int sel = activeList().selected();
+        const std::filesystem::path& manifestPath =
+            (selectedHistorical_ ? histPath_ : altPath_)[static_cast<size_t>(sel)];
+        try {
+            ScenarioSet set = loadScenarioSet(ctx.paths, manifestPath);
+            // scf.md "first_player side assignment": 0 = Confederate,
+            // 1 = Union — the same mapping ArmySide's two non-None values
+            // follow (select_common.h).
+            const int playerSide = controls_.side() == ArmySide::Confederate ? 0 : 1;
+            auto model = std::make_unique<BattleModel>(std::move(set));
+            model->playerSide = playerSide;
+            // Stage 7 Task 15: the vs-AI lane seats the computer on the
+            // UNCHOSEN side -- the flag pick already doubles as the human's
+            // side choice in BOTH lanes (below); vsAi_ is the only extra
+            // bit the AI seat needs (ai.md "Seat encoding": the original's
+            // 0x9cac/0x9cad menu commands write g_GameType from exactly
+            // this same "which side did the human pick" choice). Hotseat
+            // (vsAi_ false) leaves aiControlled at BattleState's own
+            // {false,false} default -- both sides human, unchanged.
+            if (vsAi_) {
+                model->state.aiControlled[static_cast<size_t>(1 - playerSide)] = true;
             }
-        } else {
-            // Not ready: no phase change. The original pops a modal naming the
-            // requirement (both a Flag and a Scenario) rather than silently
-            // ignoring the click; reuse the shared NoticeBox for it. The status
-            // line still names the specific missing step underneath.
-            ctx.screens->showNotice(ctx, kStartValidationMsg);
-            updateStatus();
+            ctx.pendingBattle = std::move(model);
+            // Task 10.5: START opens the pre-battle briefing, not the
+            // battlefield directly (battlefield.md "Flow" -- discovered
+            // after Task 10 wired this straight to Battle). BriefingScreen
+            // hands pendingBattle on to GamePhase::Battle itself once its
+            // own start is clicked/Entered.
+            ctx.screens->requestPhase(GamePhase::Briefing);
+        } catch (const std::exception& e) {
+            ctx.screens->showNotice(ctx, e.what());
         }
-        return;
-    }
-
-    // Army pickers.
-    if (kFlagConf.contains(x, y)) {
-        side_ = ArmySide::Confederate;
+    } else {
+        // Not ready: no phase change. The original pops a modal naming the
+        // requirement (both a Flag and a Scenario) rather than silently
+        // ignoring the click; reuse the shared NoticeBox for it. The status
+        // line still names the specific missing step underneath.
+        ctx.screens->showNotice(ctx, kStartValidationMsg);
         updateStatus();
-        return;
     }
-    if (kFlagUnion.contains(x, y)) {
-        side_ = ArmySide::Union;
-        updateStatus();
-        return;
-    }
-
-    // List wells: hand the click to the well it lands in. The skinned ListBox
-    // rejects the gold frame + the dead zone, selects the row (its onSelect
-    // clears the other well and refreshes the status), and does a proportional
-    // jump for a gutter click.
-    if (histList_.bounds.contains(x, y)) histList_.handleEvent(UiEvent::mouseDown(x, y));
-    else if (altList_.bounds.contains(x, y)) altList_.handleEvent(UiEvent::mouseDown(x, y));
 }
 
 void ScenarioSelectScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
@@ -324,14 +279,17 @@ void ScenarioSelectScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
         else if (altList_.bounds.contains(e.x, e.y)) altList_.handleEvent(e);
         return;
     }
-    // Buttons/rows/flags act on press (MouseDown), not release. This diverges
-    // from the toolkit Button (which fires on MouseUp) and from the original,
-    // whose OPTIONS/BACK/START plates visibly depress before acting. Deliberate
-    // for Stage 4: list-row selection wants press semantics anyway, and the
-    // screen draws no pressed-plate state yet. TODO(fidelity, Task 22): give the
-    // three plates a pressed frame and fire them on release.
-    // 004d6cb0's plates, flags and lists are ui.c widgets (00447d60), left button only (#290).
-    if (e.type == UiEvent::MouseDown && !e.rightButton) onClick(ctx, e.x, e.y);
+    switch (controls_.handleEvent(e, atlas_)) {
+        case kBtnOptions: ctx.screens->requestPhase(GamePhase::Options); return;
+        case kBtnBack: ctx.screens->requestPhase(GamePhase::MainMenu); return;
+        case kBtnStart: start(ctx); return;
+        case SelectControls::kSidePicked: updateStatus(); return;
+        default: break;
+    }
+}
+
+void ScenarioSelectScreen::update(AppContext&, double dtSeconds) {
+    controls_.update(dtSeconds);
 }
 
 void ScenarioSelectScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
@@ -344,12 +302,7 @@ void ScenarioSelectScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
                       kWellRight.h, kWellRight.x, kWellRight.y, true);
         blitImageRect(fb, atlas_, kInstrPanel.x, kInstrPanel.y, kInstrPanel.w,
                       kInstrPanel.h, kInstrPanel.x, kInstrPanel.y, true);
-        // Flags: faded until that side is chosen, full-colour once it is.
-        // Polarity confirmed (battlefield.md S1, Task 10.5; pins-screens §2.1).
-        parchment::drawFlags(fb, atlas_, side_);
-        // Bottom plates.
-        for (const Rect& b : {kBtnOptionsRect, kBtnBackRect, kBtnStartRect})
-            blitImageRect(fb, atlas_, b.x, b.y, b.w, b.h, b.x, b.y, true);
+        controls_.render(fb, atlas_);
     } else {
         fb.clear(0);
     }
@@ -404,12 +357,7 @@ void ScenarioSelectScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
                                 kWellLeft.y - 14, "HISTORICAL BATTLES", kInkDark);
         parchment::drawCentered(fb, f, kWellRight.x + kWellRight.w / 2,
                                 kWellRight.y - 14, "ALTERNATE BATTLES", kInkDark);
-        parchment::drawCentered(fb, f, kBtnOptionsRect.x + kBtnOptionsRect.w / 2,
-                                kBtnOptionsRect.y + 10, "OPTIONS", kInkDark);
-        parchment::drawCentered(fb, f, kBtnBackRect.x + kBtnBackRect.w / 2,
-                                kBtnBackRect.y + 10, "BACK", kInkDark);
-        parchment::drawCentered(fb, f, kBtnStartRect.x + kBtnStartRect.w / 2,
-                                kBtnStartRect.y + 10, "START", kInkDark);
+        controls_.drawLabels(fb, f, kInkDark);
         parchment::drawCentered(fb, f, kScreenW / 2, kStatusBar.y + 6, status_,
                                 kInkLight);
         const int sel = activeList().selected();
@@ -418,14 +366,7 @@ void ScenarioSelectScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
         if (sel >= 0 && sel < static_cast<int>(descs.size())) {
             parchment::drawDescription(fb, ctx.nameplateFont ? *ctx.nameplateFont : f, descs[sel]);
         } else {
-            const int lines = static_cast<int>(std::size(kInstructions));
-            const parchment::InstructionLayout lay =
-                parchment::instructionLayout(kInstrPanel.h, f.height(), lines);
-            int iy = kInstrPanel.y + lay.topInset;
-            for (const char* line : kInstructions) {
-                f.drawText(fb, kInstrPanel.x + 12, iy, line, kInkDark);
-                iy += lay.pitch;
-            }
+            parchment::drawInstructions(fb, f, kInstructions, kInkDark);
         }
     }
 
@@ -435,6 +376,10 @@ void ScenarioSelectScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
     if (ctx.menuFont) {
         histList_.render(fb, ctx.style, *ctx.menuFont);
         altList_.render(fb, ctx.style, *ctx.menuFont);
+    }
+    if (artLoaded_ && listSkin_) {
+        controls_.drawPressedArrow(fb, atlas_, histList_, *listSkin_);
+        controls_.drawPressedArrow(fb, atlas_, altList_, *listSkin_);
     }
 }
 

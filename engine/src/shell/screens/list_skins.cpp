@@ -6,30 +6,21 @@
 
 namespace cwg2 {
 
-Rect WellListSkin::contentRect(Rect b) const {
-    // Inside the gold frame, left of the gutter — the old parchment::wellInterior.
-    return {b.x + kFrameInset, b.y + kFrameInset,
-            b.w - kFrameInset - kGutter, b.h - 2 * kFrameInset};
+Rect WoodListSkin::contentRect(Rect b) const {
+    // 004ff2e8: 130,179 on the wood panel.
+    return {b.x + kContentLeft, b.y + kContentTop, kRowsWidth, kRowsHeight};
 }
 
 Rect WellListSkin::gutterRect(Rect b) const {
-    // The scroll strip: the well's full-height right column (as the old inGutter
-    // triggered on x alone for any y in the well). The proportional jump still
-    // maps off the CONTENT top/height — the ListBox clamps a click in the frame
-    // margins to the ends — so the mapping matches the old gutterTop.
-    const Rect in = contentRect(b);
-    return {in.x + in.w, b.y, b.x + b.w - (in.x + in.w), b.h};
+    const Rect rows = contentRect(b);
+    return {rows.x + 195, rows.y, kThumbW, rows.h};
 }
 
-Rect WellListSkin::thumbRect(Rect b, int itemCount, int topIndex,
-                             int visibleRows) const {
-    if (itemCount <= visibleRows) return {0, 0, 0, 0};  // fits: no thumb
-    const int trackY = b.y + kFrameInset;
-    const int trackH = b.h - 2 * kFrameInset;
-    const int thumbH = std::max(kThumbMinH, trackH * visibleRows / itemCount);
-    const int maxTop = itemCount - visibleRows;
-    const int thumbY = trackY + (trackH - thumbH) * topIndex / std::max(1, maxTop);
-    return {b.x + b.w - kGutter + kThumbInset, thumbY, kThumbW, thumbH};
+Rect WellListSkin::thumbRect(Rect b, int itemCount, int topIndex, int visibleRows) const {
+    if (itemCount <= visibleRows) return {};
+    const Rect bar = gutterRect(b);
+    // 00448c80: the thumb starts below the up arrow and travels h - 33 pixels.
+    return {bar.x, bar.y + bar.w + topIndex * (bar.h - 33) / (itemCount - visibleRows), bar.w, bar.w};
 }
 
 void WellListSkin::drawSelectionBar(IndexedFramebuffer& fb, Rect row) const {
@@ -39,25 +30,8 @@ void WellListSkin::drawSelectionBar(IndexedFramebuffer& fb, Rect row) const {
 }
 
 Rect ParchmentListSkin::contentRect(Rect b) const {
-    // The recessed parchment area: below the baked header band + inner-frame top,
-    // left of the baked scroll channel. gutterRect()/thumbRect() key off this, so
-    // narrowing the right edge here also keeps the row hit region out of the
-    // channel while the gutter still owns those clicks.
-    return {b.x + kContentLeft, b.y + kContentTop,
-            b.w - kContentLeft - kContentRightInset,
-            b.h - kContentTop - kContentBot};
-}
-
-Rect ParchmentListSkin::thumbRect(Rect b, int itemCount, int topIndex,
-                                  int visibleRows) const {
-    if (itemCount <= visibleRows) return {0, 0, 0, 0};  // fits: no thumb
-    const int trackY = b.y + kTrackTopInset;
-    const int trackH = b.h - kTrackTopInset - kTrackBotInset;
-    const int thumbH = std::max(kThumbMinH, trackH * visibleRows / itemCount);
-    const int maxTop = itemCount - visibleRows;
-    const int thumbY = trackY + (trackH - thumbH) * topIndex / std::max(1, maxTop);
-    const int thumbX = b.x + b.w - kChannelRightInset - kThumbW;
-    return {thumbX, thumbY, kThumbW, thumbH};
+    // 004ff808/004ff828 and 004f3df8: x=21 or 412, y=129.
+    return {b.x + 11, b.y + kContentTop, kRowsWidth, kRowsHeight};
 }
 
 void ParchmentListSkin::drawScrollThumb(IndexedFramebuffer& fb, Rect t) const {

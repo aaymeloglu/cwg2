@@ -254,11 +254,15 @@ ctrl 1 commits the working copy + calls 00485550, Cancel ctrl 2 discards. Stage
 **Load/Save window — `ui_LoadSaveWndProc` (004d4580), LoadSaveClass** (paired
 with `ui_LoadSaveCreate` 004d51d0, a 640×440 `CreateWindowExA`, not a
 DLGTEMPLATE). In-engine, not GDI: WM_PAINT composites `g_WinGCompositeDib` via
-`render_WinGBitBlt` into the file-list rect (100,120)–(537,359). The file list is
-driven by private message **0x508** (case 0 = delete-with-confirm via
-`loader_DeleteScenarioFiles`; cases 1/2/0xc = select/load, building the path with
-`loader_BuildDataPath`, "File not Found" on miss). Keyboard (WM_KEYDOWN/WM_CHAR)
-edits the description field; menu-command `0x9c45` (Save Game) vs load gates
+`render_WinGBitBlt` into the file-list rect (100,120)–(537,359).
+`004d4e90` builds three non-sticky kind-0 plates through `004d8830` from
+`004ff270`, `004ff298` and `004ff2c0`. Each takes a left press and sends
+`0x508` only on release inside the same inclusive rectangle (`00447d00`,
+`00448400`). The port keeps its procedural plate layout and shows the held
+state with a sunken bevel. The command switch (`4d4753..4d4764`) handles
+0 for delete with confirmation, 1 for Back, 2 for Save or Load and
+`0xc` for list selection. Enter dispatches 2 (`4d463c..4d4648`).
+The keyboard edits the description field. Menu command `0x9c45` (Save Game) determines
 which path runs. The related **generic file dialogs** are separate DLGTEMPLATEs
 opened by the scenario/campaign flows: File List **0x99**, Description **0x98**,
 Select Item **0x9a** (see resources.md; procs LAB_0046ee40 / LAB_00471930 /
@@ -344,10 +348,9 @@ Full pin: `re/export/stage50-evidence/pins-s50-widgets.md`.
   last repeat, wherever the pointer is. The press does not stamp the timer, so a click moves two steps.
 - Draw `00448210`: the first sprite + the pressed flag; disabled copies the backbuffer (`00448380`).
 
-Port: `UiWidgetList` (shell/ui_widget_list.h) for the campaign end and hospital report (#199);
-`ArmoryStepper` for the Armory's kind 3. Not on it yet: the briefing (`00449030`, kind 5 + 0),
-campaign select (`00459b30`), load/save (`004d4580`), scenario select (`004d6cb0`), Command Tent
-(`004caeb0`, kind 4); their buttons have not been checked against the button-up and inclusive rect.
+The campaign end and hospital report (#199) and the three Load/Save plates
+(#269) use `UiWidgetList` (shell/ui_widget_list.h). The Armory uses
+`ArmoryStepper` for its kind 3. Issue #269 tracks the remaining widget work.
 
 ## Render-lane DIB handoff — RESOLVED
 

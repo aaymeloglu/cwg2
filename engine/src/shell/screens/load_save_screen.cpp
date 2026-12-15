@@ -37,9 +37,8 @@ constexpr Rect kPanel{100, 120, 437, 239};
 constexpr Rect kNameField{114, 154, 231, 20};
 constexpr int kMaxNameLen = 8;
 
-// Gold list well below the name field. Same gold-well helpers (frame inset 12,
-// gutter 20, row pitch 13) the parchment select screens use — the load well is
-// the same kind of well, just at a different rect.
+// WoodListSkin places the 004ff2e8 list and bar inside this panel.
+constexpr int kSaveListCommand = 12;
 constexpr Rect kWell{112, 178, 231, 126};
 
 // The three embossed plates along the bottom of the panel.
@@ -100,6 +99,11 @@ void LoadSaveShellScreen::enter(AppContext& ctx) {
     // main-menu re-entry (Back out, come back in) safe, which IS load-bearing.
     artLoaded_ = false;
     saves_.clear();
+    // 004d4e90 builds three kind-0 buttons from 004ff270. The port draws
+    // its own plates at buttonRect(id), so the sprite base is unused.
+    widgets_ = UiWidgetList{};
+    for (int id : {kDeleteButton, kBackButton, kLoadButton})
+        widgets_.add(UiWidgetList::Kind::kButton, buttonRect(id), id, 0);
     list_ = ListBox(kWell);
     nameField_ = EditBox{kNameField};
     nameField_.setMaxLength(kMaxNameLen);
@@ -143,6 +147,7 @@ void LoadSaveShellScreen::enter(AppContext& ctx) {
     // never captured — adopted here and noted for the fidelity check).
     listSkin_.emplace(ctx.menuFont.get(), cInk_, cCream_, cSel_, cGoldDark_);
     list_.setSkin(&*listSkin_);
+    widgets_.addList(list_, *listSkin_, kSaveListCommand);
     list_.onSelect = [this](int row) { nameField_.setText(saves_[row]); };
     list_.setItems(saves_);
 
@@ -309,27 +314,6 @@ void LoadSaveShellScreen::doDelete(AppContext& ctx, const std::string& name) {
                               // row can't stay "selected" pointing at nothing.
 }
 
-void LoadSaveShellScreen::onClick(AppContext& ctx, int x, int y) {
-    // Buttons first (they sit over the wood, clear of the well).
-    if (kDeleteButtonRect.contains(x, y)) {
-        openDeleteConfirm(ctx);
-        return;
-    }
-    if (kBackButtonRect.contains(x, y)) {
-        dismiss(ctx);
-        return;
-    }
-    if (kLoadButtonRect.contains(x, y)) {
-        primaryAction(ctx);
-        return;
-    }
-
-    // The list well: hand the click to the skinned ListBox. It rejects the gold
-    // frame + dead zone, selects the row (its onSelect fills the name field), and
-    // does a proportional jump for a gutter click.
-    if (kWell.contains(x, y)) list_.handleEvent(UiEvent::mouseDown(x, y));
-}
-
 void LoadSaveShellScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
     // The delete confirm swallows every event while open (NoticeBox/
     // ConfirmModal's own established "modal owns input" contract, same
@@ -382,11 +366,21 @@ void LoadSaveShellScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
         if (kWell.contains(e.x, e.y)) list_.handleEvent(e);  // scroll only
         return;
     }
-    // Press-fire (MouseDown), matching the select screens: list selection wants
-    // press semantics and the plates draw no pressed state yet. TODO(fidelity,
-    // Task 22): depress the plates and fire on release.
-    // ui_LoadSaveWndProc 004d4580 acts only through ui.c widgets (00447d60), left button only (#290).
-    if (e.type == UiEvent::MouseDown && !e.rightButton) onClick(ctx, e.x, e.y);
+    // 004d4580 dispatches the widgets' 0x508 commands. A plate only
+    // posts on release inside the widget that took the press (00448400).
+    switch (widgets_.handleEvent(e)) {
+        case kSaveListCommand:
+            // 004d4580 case 0xc also restores the name on a same-row release.
+            if (e.type == UiEvent::MouseUp && list_.selected() >= 0) list_.onSelect(list_.selected());
+            return;
+        case kDeleteButton: openDeleteConfirm(ctx); return;
+        case kBackButton: dismiss(ctx); return;
+        case kLoadButton: primaryAction(ctx); return;
+    }
+}
+
+void LoadSaveShellScreen::update(AppContext&, double dtSeconds) {
+    if (!deleteConfirm_) widgets_.update(dtSeconds);
 }
 
 void LoadSaveShellScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
@@ -407,17 +401,37 @@ void LoadSaveShellScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
     fillRect(fb, kWell.x, kWell.y, kWell.w, kWell.h, cGold_);
     drawSunkenBevel(fb, kWell, cGoldLite_, cWoodDark_);
 
-    // --- Buttons: raised gold plates; dimmed to wood when disabled ---
-    struct Plate { Rect r; const char* label; bool enabled; };
+    // The wood panel uses its own palette. Draw the two 004489c0 arrow
+    // states with the same raised and inset bevels as its plates.
+    if (listSkin_) {
+        const Rect bar = listSkin_->gutterRect(kWell);
+        for (int dir : {-1, 1}) {
+            const Rect box{bar.x, dir < 0 ? bar.y : bar.y + bar.h - 11, 11, 11};
+            const bool pressed = widgets_.pressedArrow(list_) == dir;
+            if (pressed) drawSunkenBevel(fb, box, cGoldLite_, cWoodDark_);
+            else drawRaisedBevel(fb, box, cGoldLite_, cWoodDark_);
+            for (int i = 0; i < 3; ++i)
+                hLine(fb, box.x + 5 - i, box.y + 5 + dir * (1 - i) + pressed, 2 * i + 1, cInk_);
+        }
+    }
+
+    // Only enabled plates show the inset bevel while held.
+    struct Plate { Rect r; const char* label; bool enabled; bool pressed; };
+    const auto plate = [&](int id, const char* label, bool enabled) {
+        return Plate{buttonRect(id), label, enabled, enabled && widgets_.pressed(id - 1)};
+    };
     const bool saveMode = mode_ == LoadSaveShellMode::kSave;
     const Plate plates[] = {
-        {kDeleteButtonRect, "Delete", deleteEnabled()},
-        {kBackButtonRect, "Back", true},
-        {kLoadButtonRect, saveMode ? "Save" : "Load", saveMode ? saveEnabled() : loadEnabled()},
+        plate(kDeleteButton, "Delete", deleteEnabled()),
+        plate(kBackButton, "Back", true),
+        plate(kLoadButton, saveMode ? "Save" : "Load", saveMode ? saveEnabled() : loadEnabled()),
     };
     for (const Plate& p : plates) {
         fillRect(fb, p.r.x, p.r.y, p.r.w, p.r.h, p.enabled ? cGold_ : cWoodMid_);
-        drawRaisedBevel(fb, p.r, p.enabled ? cGoldLite_ : cWoodLite_, cWoodDark_);
+        if (p.pressed)
+            drawSunkenBevel(fb, p.r, cGoldLite_, cWoodDark_);
+        else
+            drawRaisedBevel(fb, p.r, p.enabled ? cGoldLite_ : cWoodLite_, cWoodDark_);
     }
 
     // All text is guarded on the fonts (present in the real app, absent in some
@@ -435,9 +449,11 @@ void LoadSaveShellScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
     if (ctx.menuFont) {
         const FontAtlas& f = *ctx.menuFont;
         f.drawText(fb, kPanel.x + 22, kPanel.y + 12, saveMode ? "Save a Game" : "Load a Game", cGoldLite_);
-        for (const Plate& p : plates)
-            parchment::drawCentered(fb, f, p.r.x + p.r.w / 2, p.r.y + 8, p.label,
+        for (const Plate& p : plates) {
+            const int offset = p.pressed ? 1 : 0;
+            parchment::drawCentered(fb, f, p.r.x + p.r.w / 2 + offset, p.r.y + 8 + offset, p.label,
                                     p.enabled ? cInk_ : cWoodDark_);
+        }
     }
 
     if (nameFieldFont) {

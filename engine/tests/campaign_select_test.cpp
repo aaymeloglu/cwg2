@@ -32,9 +32,10 @@ bool haveCorpus() {
            fs::exists(corpusRoot() / "CAMPAIGN");
 }
 
-// A MouseDown at a rect's centre — the seam the screen selects/routes on.
+// A complete left click at the centre of a control.
 void clickAt(CampaignSelectScreen& s, AppContext& ctx, const Rect& r) {
     s.handleEvent(ctx, UiEvent::mouseDown(r.x + r.w / 2, r.y + r.h / 2));
+    s.handleEvent(ctx, UiEvent::mouseUp(r.x + r.w / 2, r.y + r.h / 2));
 }
 
 // The well geometry the migrated ListBox hit-tests against, taken from the skin
@@ -43,7 +44,6 @@ void clickAt(CampaignSelectScreen& s, AppContext& ctx, const Rect& r) {
 // rows follow from that height over the row pitch — not from the gold frame
 // inset (Task 22 FIX: row top-inset + gutter-excluded hit region).
 constexpr int kRowH = WellListSkin::kRowHeight;
-constexpr int kGutter = WellListSkin::kGutter;
 constexpr int kCTop = ParchmentListSkin::kContentTop;
 constexpr int kCBot = ParchmentListSkin::kContentBot;
 const int kVisible =
@@ -342,12 +342,12 @@ TEST_CASE("campaign: a click in the scroll gutter selects no row", "[corpus]") {
     // (nothing selected) the gutter click only scrolls, leaving the selection
     // empty; before the fix the full-well-width content rect selected row 0 here.
     const Rect w = CampaignSelectScreen::wellRect();
-    const int gutterX = w.x + w.w - kGutter / 2;  // in the channel/gutter column
+    const int gutterX = w.x + 211;  // in the channel/gutter column
     s.handleEvent(ctx, UiEvent::mouseDown(gutterX, w.y + kCTop + 3));
     CHECK(s.selectedRow() == -1);
 }
 
-TEST_CASE("campaign: gutter clicks jump the scroll view proportionally",
+TEST_CASE("campaign: held scroll arrows step one row and stop on release",
           "[corpus]") {
     if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
 
@@ -360,15 +360,20 @@ TEST_CASE("campaign: gutter clicks jump the scroll view proportionally",
 
     REQUIRE(s.campaignCount() > kVisible);  // 17 campaigns > 9 visible rows
     const Rect w = CampaignSelectScreen::wellRect();
-    const int gutterX = w.x + w.w - kGutter / 2;
+    const int gutterX = w.x + 211;
     const int inY = w.y + kCTop;
     const int inH = w.h - kCTop - kCBot;
-    const int maxTop = s.campaignCount() - kVisible;
-
-    s.handleEvent(ctx, UiEvent::mouseDown(gutterX, inY + inH));  // bottom → last
-    CHECK(s.topRow() == maxTop);
-    s.handleEvent(ctx, UiEvent::mouseDown(gutterX, inY));        // top → row 0
-    CHECK(s.topRow() == 0);
+    s.handleEvent(ctx, UiEvent::mouseDown(gutterX, inY + inH));
+    s.update(ctx, 0.01);
+    CHECK(s.topRow() == 1);
+    s.update(ctx, 0.032);
+    CHECK(s.topRow() == 2);
+    s.handleEvent(ctx, UiEvent::mouseUp(gutterX, inY + inH));
+    s.update(ctx, 0.1);
+    CHECK(s.topRow() == 2);
+    s.handleEvent(ctx, UiEvent::mouseDown(gutterX, inY));
+    s.handleEvent(ctx, UiEvent::mouseUp(gutterX, inY));
+    CHECK(s.topRow() == 1);
     CHECK(s.selectedRow() == -1);  // a gutter click only scrolls
 }
 
@@ -414,6 +419,63 @@ bool showsBackdrop(const IndexedFramebuffer& fb, const IndexedImage& backdrop, c
 }
 
 }  // namespace
+
+TEST_CASE("Campaign selection uses the STARTJ mask, hover and captured flag cuts", "[select-controls]") {
+    AppContext ctx{};
+    ctx.paths = cwg2::test::bundledGamePaths();
+    RecordingScreenManager rec;
+    ctx.screens = &rec;
+    CampaignSelectScreen s;
+    s.enter(ctx);
+    const auto atlas = loadLbm(ctx.paths.picsDir() / "STARTJ.LBM");
+    IndexedFramebuffer fb;
+    // The rectangle's corner misses the mask. Its centre hits the mask.
+    s.handleEvent(ctx, UiEvent::mouseDown(70, 22));
+    s.handleEvent(ctx, UiEvent::mouseUp(70, 22));
+    CHECK(s.side() == ArmySide::None);
+    s.handleEvent(ctx, UiEvent::mouseMove(111, 54));
+    s.render(ctx, fb);
+    CHECK(cutDrawnAt(fb, atlas, {114, 23, 82, 64}, 70, 22));
+    s.handleEvent(ctx, UiEvent::mouseDown(111, 54));
+    CHECK(s.side() == ArmySide::None);
+    s.render(ctx, fb);
+    CHECK(cutDrawnAt(fb, atlas, {201, 23, 82, 64}, 70, 22));
+    s.handleEvent(ctx, UiEvent::mouseMove(515, 56));
+    s.render(ctx, fb);
+    CHECK(cutDrawnAt(fb, atlas, {114, 23, 82, 64}, 70, 22));
+    CHECK(cutDrawnAt(fb, atlas, {291, 20, 84, 72}, 473, 20));
+    s.handleEvent(ctx, UiEvent::mouseUp(515, 56));
+    CHECK(s.side() == ArmySide::None);
+    s.render(ctx, fb);
+    CHECK(cutDrawnAt(fb, atlas, {28, 23, 82, 64}, 70, 22));
+    clickAt(s, ctx, CampaignSelectScreen::flagRectUnion());
+    CHECK(s.side() == ArmySide::Union);
+    s.render(ctx, fb);
+    CHECK(cutDrawnAt(fb, atlas, {473, 20, 84, 72}, 473, 20));
+}
+
+TEST_CASE("Campaign Start draws the pressed plate and posts only on release inside", "[select-controls]") {
+    AppContext ctx{};
+    ctx.paths = cwg2::test::bundledGamePaths();
+    RecordingScreenManager rec;
+    ctx.screens = &rec;
+    CampaignSelectScreen s;
+    s.enter(ctx);
+    const auto atlas = loadLbm(ctx.paths.picsDir() / "STARTJ.LBM");
+    IndexedFramebuffer fb;
+    s.handleEvent(ctx, UiEvent::mouseDown(630, 430));
+    CHECK_FALSE(rec.noticeShown);
+    s.render(ctx, fb);
+    CHECK(cutDrawnAt(fb, atlas, {544, 338, 86, 27}, 544, 403));
+    s.handleEvent(ctx, UiEvent::mouseMove(631, 430));
+    s.render(ctx, fb);
+    CHECK(cutDrawnAt(fb, atlas, {544, 403, 86, 27}, 544, 403));
+    s.handleEvent(ctx, UiEvent::mouseUp(631, 430));
+    CHECK_FALSE(rec.noticeShown);
+    s.handleEvent(ctx, UiEvent::mouseDown(544, 403));
+    s.handleEvent(ctx, UiEvent::mouseUp(630, 430));
+    CHECK(rec.noticeText == kRefusal683);
+}
 
 TEST_CASE("campaign: the flags sit in the 0043d060 slots and the .MRT cut at (241,98) (D1, D2)",
           "[corpus][stage39-c]") {
@@ -532,7 +594,9 @@ TEST_CASE("campaign choice: START with nothing highlighted raises 669 and keeps 
     CampaignSelectScreen s;
     s.enter(ctx);
 
-    clickAt(s, ctx, CampaignSelectScreen::buttonRect(kBtnStart));
+    s.handleEvent(ctx, UiEvent::mouseDown(630, 430));
+    CHECK_FALSE(rec.noticeShown);
+    s.handleEvent(ctx, UiEvent::mouseUp(630, 430));
     CHECK(rec.noticeText == kRefusal669);
     CHECK_FALSE(rec.lastRequested.has_value());
     REQUIRE(ctx.campaign.has_value());
