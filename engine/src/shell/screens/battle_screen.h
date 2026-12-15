@@ -619,8 +619,6 @@ private:
     // lastQueuedModalMessage_ (the test seam) whenever the popped message is
     // not the cached handover text.
     void openNextModal(AppContext& ctx);
-    // Run the presentation steps up to the next visible notice. Filtered notices never block.
-    void runQueuedActions(AppContext& ctx);
 
     // The Rest or Dig In button's order after its feedback (004bad20, #281): the "Enter amount to
     // resupply" ladder (004bc7c0 with -1) when rules::resupplyLadderAsked, else the order at tier No
@@ -785,15 +783,10 @@ private:
     void recenterCameraIfHexOutsideViewport(int hexId);
     // FUN_004b7660's scroll for `hexId` (the formula centerCameraOnFirstPlayerUnit uses).
     void centerCameraOnHex(int hexId);
-    // 00497760's flights (Stage 44): per RoutExit::kFled entry, the camera on the unit (004b7660) and, when
-    // the executor ran, its walk (presentFleeWalk). Removals present nothing. Returns the longest walk's
-    // time (presentFleeWalk's), 0 when none walked.
-    double presentRoutFlights(std::span<const RoutFlight> flights);
-    // A walk 0045c1e0 runs with fleeing_unit 1 (a retreat move or a flight), which the port snaps: the Rout
-    // walk voice for the stepped hexes (45c3f3; #262) and the per-step re-centre on each stepped hex that is
-    // off screen (45c68b / 45c829; #260). Returns the same slider-dependent duration used for the voice.
-    double presentFleeWalk(int unitIdx, int from, const std::vector<int>& hexes);
-    // Ends the M order's walk (004af080 at 45cb64): stops its voice and drops the animation. The walk's
+    // The 00497760 flight starts with a camera centre (497d3d), then its 0045c1e0 walk.
+    void queueRoutFlight(const RoutFlight& flight);
+    void presentRoutFlight(const RoutFlight& flight);
+    // Ends a walk (004af080 at 45cb64): stops its voice and drops the animation. The walk's
     // end, Undo and a battle re-entry come through here; a screen destroyed mid-walk relies
     // on the voice's finite bound (startWalkVoice).
     void endMoveAnimation();
@@ -817,7 +810,7 @@ private:
     // citation) -- every call site must still be reachable without a
     // renderer for the existing headless test suite to stay green.
     // `holdSeconds` is how long the original sounds before the wrapper tail's video_PlayQueuedClips (00404260):
-    // the longest snapped walk (presentFleeWalk), 00490430's fire-and-impact delays for a Range > 1 attack
+    // 00490430's fire-and-impact delays for a Range > 1 attack
     // (kRangedFireSeconds). When a clip will play the port first holds that
     // long with the audio pumping (ctx.holdAudio), then ends every sound, as video_EnterVideoMode does (403d37,
     // audio_StopSfxAll), before the first clip (#300).
@@ -1004,7 +997,6 @@ private:
         explicit QueuedModal(std::function<void(AppContext&)> a) : action(std::move(a)) {}
     };
     std::deque<QueuedModal> modalQueue_;
-    double attackHoldSeconds_ = 0;  // longest snapped walk or ranged fire before the clips (#300)
     double noticeSecondsLeft_ = 0;
     // Stage 6 Task 10 Commit D: which drain tail openNextModal() runs once
     // modalQueue_ empties -- kHalfTransition (the original, default

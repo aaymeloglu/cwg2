@@ -588,7 +588,10 @@ TEST_CASE("#142 [RE 0048aba0:407,760 / 00490290]: an executed attack resets the 
         CHECK_FALSE(BattleScreenTestApi::devChargeRowSetForTest(s, 0));
         REQUIRE(s.turnModalOpen());
         CHECK(s.hud().chargeArmed(0));  // the HUD holds the icon beyond the logical reset (#276)
-        while (s.turnModalOpen()) cwg2::test::pressEnter(s, h.ctx);
+        while (s.turnModalOpen()) {
+            cwg2::test::pressEnter(s, h.ctx);
+            cwg2::test::finishWalks(s, h.ctx);
+        }
         CHECK_FALSE(s.hud().chargeArmed(0));
     }
     SECTION("refused (code 7, kLosingHeart)") {
@@ -1508,6 +1511,7 @@ TEST_CASE("A human Charge stays lit through the result and clears at the melee t
     for (int i = 0; i < 16 && s.turnModalOpen(); ++i) {
         CHECK(s.hud().chargeArmed(0));
         cwg2::test::pressEnter(s, h.ctx);
+        cwg2::test::finishWalks(s, h.ctx);
     }
     REQUIRE_FALSE(s.turnModalOpen());
     CHECK_FALSE(s.hud().chargeArmed(0));
@@ -1545,6 +1549,7 @@ TEST_CASE("#254 [RE 00476e60:477436, 0049af00, 0048aba0:43]: an executed compute
     CHECK(sampleConfedModeIcon(during) == kFillConfedOn);
 
     SECTION("the melee tail resets the icon without another order") {
+        cwg2::test::finishWalks(s, h.ctx);
         REQUIRE(s.turnModalOpen());
         for (int i = 0; i < 16 && s.turnModalOpen(); ++i) {
             CHECK(s.hud().chargeArmed(0));

@@ -212,9 +212,11 @@ struct BattleScreenTestApi {
     static std::string orderNoticeText(const BattleScreen& s) {
         return orderNoticeOpen(s) ? s.turnModal_->message() : std::string();
     }
-    // Stage 44: the half-start sweep's flight presentation, as finishEndTurn runs it.
-    static void presentRoutFlightsForTest(BattleScreen& s, const std::vector<RoutFlight>& flights) {
-        s.presentRoutFlights(flights);
+    // Present just the flights, with no handover or half-start camera change after them.
+    static void presentRoutFlightsForTest(BattleScreen& s, AppContext& ctx, const std::vector<RoutFlight>& flights) {
+        s.modalQueuePurpose_ = BattleScreen::ModalQueuePurpose::kAttackResult;
+        for (const auto& flight : flights) s.queueRoutFlight(flight);
+        s.openNextModal(ctx);
     }
     // The AttackResult -> clip-builder bridge playCombatClips feeds.
     static CombatPresentationInput combatPresentationInputForTest(const BattleScreen& s, AppContext& ctx,

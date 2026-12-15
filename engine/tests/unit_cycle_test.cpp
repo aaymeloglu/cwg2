@@ -751,7 +751,10 @@ TEST_CASE("#165 the Rest and Attack tails skip once their modals are gone", "[st
     CHECK(selected(s) == kA);
     s.update(h.ctx, 0.01);
     CHECK(selected(s) == kA);  // not under the modal
-    for (int i = 0; i < 8 && s.turnModalOpen(); ++i) cwg2::test::pressEnter(s, h.ctx);
+    for (int i = 0; i < 8 && s.turnModalOpen(); ++i) {
+        cwg2::test::pressEnter(s, h.ctx);
+        cwg2::test::finishWalks(s, h.ctx);
+    }
     REQUIRE_FALSE(s.turnModalOpen());
     CHECK(selected(s) == kD);
 

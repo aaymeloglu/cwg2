@@ -256,33 +256,35 @@ bool BattleScreenInput::visibleOnWalk(int unitIdx, int hexId) const {
     return !state.fogOfWar || side == state.viewerSide() || spottedAt(state, side, hexId, ruleTables());
 }
 
+void BattleScreenInput::startWalk(int unitIdx, int originHex, const std::vector<int>& path, SoundFxAction action) {
+    // 0045c1e0 uses the same walk for orders, retreats and flights. Only the voice
+    // changes (45c3e0..45c3f3). 45cb64 still stops it on a zero-step flight.
+    const bool fleeing = action == SoundFxAction::kRout;
+    if (path.empty()) {
+        if (fleeing) startWalkVoice(unitIdx, action, 0);
+        return;
+    }
+    if (moveAnim_) stopWalkVoice(moveAnim_->voice);
+    auto& walk = moveAnim_.emplace();
+    walk.path = path;
+    walk.unitIdx = unitIdx;
+    walk.originHex = originHex;
+    walk.fleeing = fleeing;
+    walk.durations.reserve(path.size());
+    int from = originHex;
+    for (int to : path) {
+        walk.durations.push_back(stepSeconds(from, to));
+        from = to;
+    }
+    if (visibleOnWalk(unitIdx, originHex)) walk.voice = startWalkVoice(unitIdx, action, walk.remainingSeconds());
+}
+
 void BattleScreenInput::finishMove(int unitIdx, const std::vector<int>& path, int originHex,
                                    int outcomeCodeBefore) {
     const BattleUnit& sel = model_.state.units[size_t(unitIdx)];
     hud_.setUndoEnabled(!undo_.empty());
     recomputeMoveRange();  // Stage 6 Task 8: MP just spent -> shading shrinks
-    // state_ExecuteMoveOrder (0045c1e0, av.md's caller census): action 0 Movement, or 2 Rout when the
-    // call's `fleeing_unit` argument is set (45c3e0..45c3f3), only when the path has a step (45c37f).
-    // Three callers reach it (orders.md): the M order (44d55f) passes 0; 00498be0's retreat move
-    // (0044d710, 44d78b) and 00497760's flight (497d68) pass 1, and their voices belong to the attack's
-    // presentation (BattleScreen::presentAttackResult). This is an order, so always Movement. It ends with
-    // the animation (BattleScreen::endMoveAnimation), before the board-exit question (45c9ed)
-    // or any presentation of an attack that follows this order (45cb64).
-    if (moveAnim_) stopWalkVoice(moveAnim_->voice);
-    if (!path.empty()) {
-        const bool audible = visibleOnWalk(unitIdx, originHex);
-        auto& walk = moveAnim_.emplace();
-        walk.path = path;
-        walk.unitIdx = unitIdx;
-        walk.originHex = originHex;
-        walk.durations.reserve(path.size());
-        int from = originHex;
-        for (int to : path) {
-            walk.durations.push_back(stepSeconds(from, to));
-            from = to;
-        }
-        if (audible) walk.voice = startWalkVoice(unitIdx, SoundFxAction::kMovement, walk.remainingSeconds());
-    }
+    startWalk(unitIdx, originHex, path, SoundFxAction::kMovement);
     // Stage 8 W1-C: logged AFTER the move fully resolves (sel.hexId/mp/
     // outcomeCode above already read the post-move values, sel being a live
     // reference into model_.state.units) -- only executed orders reach here,

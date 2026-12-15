@@ -52,6 +52,7 @@ using cwg2::test::RecordingScreenManager;
 using cwg2::test::TempDir;
 using cwg2::test::selectKeepingStat9;
 using cwg2::test::pressEnter;
+using cwg2::test::finishWalks;
 using cwg2::test::writeMinimalLbm;
 using cwg2::test::writeTextFile;
 // Stage 11 T5a DRY fold: the base PICS/SPREAD fixture text, Harness,
@@ -1471,12 +1472,13 @@ TEST_CASE("Stage 7 Task 9: a real attack click plays the bridge-matched combat c
     REQUIRE(BattleScreenTestApi::turnModalText(s) == kDefenderRetreatedText);
     CHECK(played.empty());
     pressEnter(s, h.ctx);
+    finishWalks(s, h.ctx);
     REQUIRE(played.size() == 1);
     CHECK(played[0] == "Test.smk");
     CHECK(s.turnModalOpen());  // the clip callback returned BEFORE this modal opened (presentAttackResult's own order)
 }
 
-TEST_CASE("#300: the clip queue first holds for the longest of the snapped walks, a Range > 1 attack's fire and "
+TEST_CASE("#300: the clip queue waits for the walks and a Range > 1 attack's fire and "
           "impact, then ends every sound [RE 45c3f3..45cb64 and 4909b5..490bc1 before "
           "00404260; 00403aa0 403d37 -> 004af7b0]",
           "[stage55]") {
@@ -1496,6 +1498,7 @@ TEST_CASE("#300: the clip queue first holds for the longest of the snapped walks
     };
     BattleScreen s(makeAdjacentAttackModel(), 42, 43);
     s.enter(h.ctx);
+    pressEnter(s, h.ctx);
     AttackResult r;
     r.ok = true;
     r.attackerIdx = 0;
@@ -1504,24 +1507,22 @@ TEST_CASE("#300: the clip queue first holds for the longest of the snapped walks
     r.attackerHexIdAtStart = 505;
     r.defenderHexIdAtStart = 506;
 
-    // A two-hex retreat move and a three-hex flight: the hold is the longer walk, since the port starts both
-    // voices in one frame.
+    // The walks consume their own time. The clip handler must not wait for them again.
     r.retreatMoves = {RetreatMove{1, {507, 508}}};
     r.routFlights = {RoutFlight{1, RoutExit::kFled, 508, 511, 511, {509, 510, 511}}};
-    sfx.startForTest("Atk.wav", {1, 2, 3}, /*loop=*/false);  // the Attack voice presentAttackCue started
-    s.presentAttackResult(h.ctx, r);
-    REQUIRE(events.size() >= 2);
-    CHECK(events[0] == "hold");
-    REQUIRE(holds.size() == 1);
-    CHECK(holds[0] == 3 * kMoveStepSeconds);
-    CHECK(events[1].rfind("clip ", 0) == 0);
-    // The retreat move the longer walk.
-    holds.clear();
-    r.retreatMoves = {RetreatMove{1, {507, 508, 509, 510}}};
     sfx.startForTest("Atk.wav", {1, 2, 3}, /*loop=*/false);
     s.presentAttackResult(h.ctx, r);
-    REQUIRE(holds.size() == 1);
-    CHECK(holds[0] == 4 * kMoveStepSeconds);
+    REQUIRE(s.moveAnimating());
+    CHECK(events.empty());
+    s.update(h.ctx, 2 * kMoveStepSeconds + .001);
+    REQUIRE(s.moveAnimating());
+    CHECK(events.empty());
+    s.update(h.ctx, 3 * kMoveStepSeconds + .001);
+    REQUIRE_FALSE(s.moveAnimating());
+    REQUIRE_FALSE(events.empty());
+    CHECK(events.front().rfind("clip ", 0) == 0);
+    CHECK(holds.empty());
+    pressEnter(s, h.ctx);
 
     // No walk: no hold, and the clip queue still ends the Attack voice.
     events.clear();
@@ -1533,6 +1534,7 @@ TEST_CASE("#300: the clip queue first holds for the longest of the snapped walks
     REQUIRE_FALSE(events.empty());
     CHECK(events[0].rfind("clip ", 0) == 0);
     CHECK(holds.empty());
+    pressEnter(s, h.ctx);
 
     // A Range > 1 attack: 00490430's Attack voice, 300 ms, impact, 300 ms (4909b5..490bc1) come before
     // 0048e740's clips.
@@ -1542,6 +1544,7 @@ TEST_CASE("#300: the clip queue first holds for the longest of the snapped walks
     REQUIRE(holds.size() == 1);
     CHECK(holds[0] == kRangedFireSeconds);
     CHECK(kRangedFireSeconds == 0.6);
+    pressEnter(s, h.ctx);
     r.dispatch = CombatDispatch::kMelee;
 
     // Clips off: 00404260 enters no video mode, so nothing waits and nothing is stopped.
@@ -1552,6 +1555,7 @@ TEST_CASE("#300: the clip queue first holds for the longest of the snapped walks
     r.retreatMoves = {RetreatMove{1, {507, 508}}};
     sfx.startForTest("Atk.wav", {1, 2, 3}, /*loop=*/false);
     s.presentAttackResult(h.ctx, r);
+    finishWalks(s, h.ctx);
     CHECK(events.empty());
     CHECK(sfx.activeForTest("Atk.wav"));
 }
@@ -1576,6 +1580,7 @@ TEST_CASE("Stage 7 Task 9: Prefs::videoClips==false suppresses every clip -- sou
     CHECK(s.model().state.units[1].men < s.model().state.units[1].origMen);  // the attack still resolved
     REQUIRE(BattleScreenTestApi::turnModalText(s) == kDefenderRetreatedText);
     pressEnter(s, h.ctx);
+    finishWalks(s, h.ctx);
     CHECK(played.empty());              // no clip -- buildCombatPresentation(enabled=false) queues none
     CHECK(s.turnModalOpen());           // the modal still opens (toggle only gates clips, not the modal)
 }
@@ -1624,6 +1629,7 @@ TEST_CASE("Stage 7 Task 9 FIX ROUND: the terrain bridge selects the WOODS clip, 
     REQUIRE(BattleScreenTestApi::turnModalText(s) == kDefenderRetreatedText);
     CHECK(played.empty());
     pressEnter(s, h.ctx);
+    finishWalks(s, h.ctx);
     REQUIRE(played.size() == 1);
     // The mutation tooth: if battle_screen.cpp's terrainAt() always read
     // Grass (e.g. a dropped hexAt()/u2 lookup, or a hardcoded kGrass), this
@@ -1899,10 +1905,12 @@ namespace {
 // sequence never queues more than a handful of modals.
 std::vector<std::string> drainAllModals(Harness& h, BattleScreen& s) {
     std::vector<std::string> seen;
+    finishWalks(s, h.ctx);
     int guard = 0;
     while (s.turnModalOpen() && guard++ < 8) {
         seen.push_back(s.lastQueuedModalMessage());
         cwg2::test::pressEnter(s, h.ctx);
+        finishWalks(s, h.ctx);
     }
     return seen;
 }
@@ -2183,10 +2191,12 @@ RoutNotice routNotice(int body, int title, int audience, int side) { return {bod
 // Every modal the queue shows, with its title, dismissing each.
 std::vector<std::pair<std::string, std::string>> drainTitledModals(Harness& h, BattleScreen& s) {
     std::vector<std::pair<std::string, std::string>> seen;
+    finishWalks(s, h.ctx);
     int guard = 0;
     while (s.turnModalOpen() && guard++ < 12) {
         seen.emplace_back(BattleScreenTestApi::turnModalTitle(s), BattleScreenTestApi::turnModalText(s));
         cwg2::test::pressEnter(s, h.ctx);
+        finishWalks(s, h.ctx);
     }
     return seen;
 }
@@ -2223,6 +2233,19 @@ TEST_CASE("#304: each retreat waits for its notice and all flight and surrender 
     CHECK(walks() == 0);
     CHECK(clips == 0);
     pressEnter(s, h.ctx);
+    REQUIRE(s.moveAnimating());
+    CHECK(walks() == 1);
+    CHECK_FALSE(s.turnModalOpen());
+    s.handleEvent(h.ctx, UiEvent::ctrl('T'));
+    CHECK_FALSE(s.resupplyModalOpen());
+    s.update(h.ctx, kMoveStepSeconds);
+    REQUIRE(s.moveAnimating());
+    CHECK(T::devWalkVoiceStopCount(s) == 1);
+    CHECK(walks() == 2);
+    CHECK_FALSE(s.turnModalOpen());
+    s.update(h.ctx, kMoveStepSeconds);
+    REQUIRE_FALSE(s.moveAnimating());
+    CHECK(T::devWalkVoiceStopCount(s) == 2);
     REQUIRE(T::turnModalText(s) == kRoutFledText);
     CHECK(walks() == 2);
     CHECK(clips == 0);
@@ -2446,13 +2469,15 @@ TEST_CASE("Stage 44: End Turn's rally sweep presents a failed rally's flight (ca
     CHECK(BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kRout) == 0);
     CHECK(scroll() == before);
     pressEnter(s, h.ctx);  // dismiss the handover
+    REQUIRE(s.moveAnimating());
+    finishWalks(s, h.ctx);
 
     // Presented: the executor ran, so the Rout voice played once, and the camera sits centred on the
     // from-hex (2524 is in view of it), which presenting a centre on 2525 leaves unchanged.
     CHECK(BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kRout) == 1);
     const auto after = scroll();
     CHECK(after != before);
-    BattleScreenTestApi::presentRoutFlightsForTest(s, {RoutFlight{u, RoutExit::kFled, 2525, kNoFleeTarget, 2525}});
+    BattleScreenTestApi::presentRoutFlightsForTest(s, h.ctx, {RoutFlight{u, RoutExit::kFled, 2525, kNoFleeTarget, 2525}});
     CHECK(scroll() == after);
 
     // Then the flight's 257.
@@ -2681,31 +2706,34 @@ TEST_CASE("Stage 44: a flight centres the camera on the unit, and plays the rout
     const int far = 2828, start = 505;
 
     // The reference scrolls: centring on `start`, and on `far`.
-    BattleScreenTestApi::presentRoutFlightsForTest(s, {RoutFlight{0, RoutExit::kFled, far, kNoFleeTarget, far}});
+    BattleScreenTestApi::presentRoutFlightsForTest(s, h.ctx, {RoutFlight{0, RoutExit::kFled, far, kNoFleeTarget, far}});
     const auto onFar = scroll();
-    BattleScreenTestApi::presentRoutFlightsForTest(s, {RoutFlight{0, RoutExit::kFled, start, kNoFleeTarget, start}});
+    BattleScreenTestApi::presentRoutFlightsForTest(s, h.ctx, {RoutFlight{0, RoutExit::kFled, start, kNoFleeTarget, start}});
     const auto onStart = scroll();
     REQUIRE(onStart != onFar);
     CHECK(voices() == 0);  // no stop hex: 0045c1e0 never ran
 
     // Removals: no camera, no voice.
     BattleScreenTestApi::presentRoutFlightsForTest(
-        s, {RoutFlight{0, RoutExit::kEarlyDelete, far}, RoutFlight{0, RoutExit::kNoPathRemoval, far}});
+        s, h.ctx, {RoutFlight{0, RoutExit::kEarlyDelete, far}, RoutFlight{0, RoutExit::kNoPathRemoval, far}});
     CHECK(scroll() == onStart);
     CHECK(voices() == 0);
 
     // A stop hex equal to the unit's own: the camera moves, the executor does not run.
-    BattleScreenTestApi::presentRoutFlightsForTest(s, {RoutFlight{0, RoutExit::kFled, far, far, far}});
+    BattleScreenTestApi::presentRoutFlightsForTest(s, h.ctx, {RoutFlight{0, RoutExit::kFled, far, far, far}});
     CHECK(scroll() == onFar);
     CHECK(voices() == 0);
 
     // The executor ran: the voice once, and the camera follows a walk that leaves the view.
-    BattleScreenTestApi::presentRoutFlightsForTest(s, {RoutFlight{0, RoutExit::kFled, start, far, far, {far}}});
+    BattleScreenTestApi::presentRoutFlightsForTest(s, h.ctx, {RoutFlight{0, RoutExit::kFled, start, far, far, {far}}});
     CHECK(voices() == 1);
+    REQUIRE(s.moveAnimating());
+    finishWalks(s, h.ctx);
     CHECK(scroll() == onFar);
     // ... and stays put for a walk that ends inside it.
-    BattleScreenTestApi::presentRoutFlightsForTest(s, {RoutFlight{0, RoutExit::kFled, start, 506, 506, {506}}});
+    BattleScreenTestApi::presentRoutFlightsForTest(s, h.ctx, {RoutFlight{0, RoutExit::kFled, start, 506, 506, {506}}});
     CHECK(voices() == 2);
+    finishWalks(s, h.ctx);
     CHECK(scroll() == onStart);
 
     // The attack path presents its flights too.
@@ -2715,6 +2743,7 @@ TEST_CASE("Stage 44: a flight centres the camera on the unit, and plays the rout
     r.routFlights = {RoutFlight{1, RoutExit::kFled, start, 506, 507, {507}}};
     s.presentAttackResult(h.ctx, r);
     CHECK(voices() == 3);
+    drainAllModals(h, s);
 
     // #235: 00498be0's retreat move is 0045c1e0 with fleeing_unit 1 (44d785): the Rout voice (45c3e0..45c3f3)
     // for each defender it moved, a routed one again for its flight.
@@ -2724,8 +2753,11 @@ TEST_CASE("Stage 44: a flight centres the camera on the unit, and plays the rout
     moved.retreatMoves = {RetreatMove{1, {506}}};
     s.presentAttackResult(h.ctx, moved);
     CHECK(voices() == 4);
+    drainAllModals(h, s);
     moved.routFlights = {RoutFlight{1, RoutExit::kFled, start, 506, 507, {507}}};
     s.presentAttackResult(h.ctx, moved);
+    CHECK(voices() == 5);
+    finishWalks(s, h.ctx);
     CHECK(voices() == 6);
 }
 
@@ -2789,16 +2821,18 @@ TEST_CASE("#262: a retreat move's and a flight's Rout voice is bounded at their 
     REQUIRE(voice);
     CHECK(voice->first == "Inf_Rt.wav");
     CHECK(voice->second == 3 * kMoveStepSeconds);
+    drainAllModals(h, s);
 
-    BattleScreenTestApi::presentRoutFlightsForTest(s, {RoutFlight{0, RoutExit::kFled, 505, 507, 507, {506, 507}}});
+    BattleScreenTestApi::presentRoutFlightsForTest(s, h.ctx, {RoutFlight{0, RoutExit::kFled, 505, 507, 507, {506, 507}}});
     voice = BattleScreenTestApi::devLastWalkVoice(s);
     REQUIRE(voice);
     CHECK(voice->second == 2 * kMoveStepSeconds);
+    finishWalks(s, h.ctx);
 
     // A flight that ran the executor but stepped into no hex: 45cb64's stop only, no voice.
     const int plays = BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kRout);
     const int stops = BattleScreenTestApi::devWalkVoiceStopCount(s);
-    BattleScreenTestApi::presentRoutFlightsForTest(s, {RoutFlight{0, RoutExit::kFled, 505, 507, 505}});
+    BattleScreenTestApi::presentRoutFlightsForTest(s, h.ctx, {RoutFlight{0, RoutExit::kFled, 505, 507, 505}});
     CHECK(BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kRout) == plays);
     CHECK(BattleScreenTestApi::devWalkVoiceStopCount(s) == stops + 1);
 }
@@ -2813,7 +2847,7 @@ TEST_CASE("#260: a retreat move re-centres on each stepped hex that leaves the v
     const auto scroll = [&] { return std::pair{s.camera()->scrollCol(), s.camera()->scrollRow()}; };
     const int far = 1818, nearFar = 1717, start = 505;
     const auto centreOn = [&](int hex) {  // a flight with no stop hex only centres (497d3d)
-        BattleScreenTestApi::presentRoutFlightsForTest(s, {RoutFlight{0, RoutExit::kFled, hex, kNoFleeTarget, hex}});
+        BattleScreenTestApi::presentRoutFlightsForTest(s, h.ctx, {RoutFlight{0, RoutExit::kFled, hex, kNoFleeTarget, hex}});
         return scroll();
     };
     const auto onFar = centreOn(far);
@@ -2828,6 +2862,7 @@ TEST_CASE("#260: a retreat move re-centres on each stepped hex that leaves the v
         r.defenderCasualties = 1;
         r.retreatMoves = {RetreatMove{1, std::move(hexes)}};
         s.presentAttackResult(h.ctx, r);
+        drainAllModals(h, s);
         return scroll();
     };
     // A walk that stays inside the view: no centre (0044d710 has none of its own before the walk).
@@ -2839,7 +2874,8 @@ TEST_CASE("#260: a retreat move re-centres on each stepped hex that leaves the v
     // A flight follows its stepped hexes the same way (the step arms have no fleeing gate).
     centreOn(start);
     BattleScreenTestApi::presentRoutFlightsForTest(
-        s, {RoutFlight{0, RoutExit::kFled, start, nearFar, nearFar, {506, far, nearFar}}});
+        s, h.ctx, {RoutFlight{0, RoutExit::kFled, start, nearFar, nearFar, {506, far, nearFar}}});
+    finishWalks(s, h.ctx);
     CHECK(scroll() == onFar);
 }
 
@@ -7724,10 +7760,43 @@ TEST_CASE("#261: the half-start sweep's flight voice and camera wait behind the 
         CHECK(rouVoices(s) == 0);
         s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // the handover
         CHECK(rouVoices(s) == 1);
+        REQUIRE(s.moveAnimating());
+        CHECK_FALSE(s.turnModalOpen());
+        finishWalks(s, h.ctx);
         CHECK(BattleScreenTestApi::turnModalTitle(s) == "WARNING");
         s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
         CHECK_FALSE(s.turnModalOpen());
         CHECK(rouVoices(s) == 1);
+    }
+    SECTION("#296 the first flight's notice precedes the second walk at the selected speed") {
+        Harness h;
+        Prefs prefs;
+        prefs.moveSpeed = 20;
+        h.ctx.prefs = &prefs;
+        BattleScreen s(makeTestModel());
+        s.enter(h.ctx);
+        pressEnter(s, h.ctx);
+        auto first = oneHexFlight(s, 0);
+        first.sweepNoticeCount = 1;
+        auto second = oneHexFlight(s, 1);
+        BattleScreenTestApi::beginHalfAfterSweepForTest(s, h.ctx, {routNotice(kRoutFledId, kWarningTitleId, 2, 0)},
+                                                        {}, std::nullopt, {first, second});
+        pressEnter(s, h.ctx);
+        REQUIRE(s.moveAnimating());
+        CHECK(rouVoices(s) == 1);
+        s.update(h.ctx, .25);
+        REQUIRE(s.moveAnimating());
+        CHECK_FALSE(s.turnModalOpen());
+        s.update(h.ctx, .2);
+        REQUIRE_FALSE(s.moveAnimating());
+        CHECK(rouVoices(s) == 1);
+        REQUIRE(BattleScreenTestApi::turnModalText(s) == kRoutFledText);
+        pressEnter(s, h.ctx);
+        REQUIRE(s.moveAnimating());
+        CHECK(rouVoices(s) == 2);
+        s.update(h.ctx, .45);
+        CHECK_FALSE(s.moveAnimating());
+        CHECK(BattleScreenTestApi::devWalkVoiceStopCount(s) == 2);
     }
     SECTION("an AI half without a handover plays the flight immediately") {
         Harness h;
@@ -7753,6 +7822,9 @@ TEST_CASE("#261: the half-start sweep's flight voice and camera wait behind the 
         CHECK(rouVoices(s) == 0);
         s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
         CHECK(rouVoices(s) == 1);
+        REQUIRE(s.moveAnimating());
+        CHECK_FALSE(s.overlayOpen());
+        finishWalks(s, h.ctx);
         CHECK(s.overlayOpen());
     }
     SECTION("a sweep end on an AI half, no handover: the flight plays at once, then the report") {
@@ -7764,6 +7836,9 @@ TEST_CASE("#261: the half-start sweep's flight voice and camera wait behind the 
         BattleScreenTestApi::beginHalfAfterSweepForTest(s, h.ctx, {}, {}, end, {oneHexFlight(s, 0)});
         CHECK_FALSE(s.turnModalOpen());
         CHECK(rouVoices(s) == 1);
+        REQUIRE(s.moveAnimating());
+        CHECK_FALSE(s.overlayOpen());
+        finishWalks(s, h.ctx);
         CHECK(s.overlayOpen());
     }
     SECTION("ending-side arrivals before a sweep end on an AI half: the flight follows their box") {
@@ -7779,6 +7854,9 @@ TEST_CASE("#261: the half-start sweep's flight voice and camera wait behind the 
         CHECK(rouVoices(s) == 0);
         s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
         CHECK(rouVoices(s) == 1);
+        REQUIRE(s.moveAnimating());
+        CHECK_FALSE(s.overlayOpen());
+        finishWalks(s, h.ctx);
         CHECK(s.overlayOpen());
     }
     SECTION("no flight: the handover alone, nothing presented") {
