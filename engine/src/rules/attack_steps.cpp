@@ -140,16 +140,19 @@ bool recordDefenderOutcome(AttackStepInputs& in, AttackResult& result, int unitI
         result.defenderBreaks.begin(), result.defenderBreaks.end(), [unitIdx](const DefenderBreak& b) {
             return b.unitIdx == unitIdx && b.kind == CombatOutcomeKind::kSurrenderDestroy;
         });
+    bool earlyDelete = false;
+    if (morale) {
+        const auto& retreat = morale->retreat;
+        result.supplyCaptured[0] += morale->supplyCaptured;  // counter 0: 6026cc
+        recordDefenderRetreat(result, unitIdx, retreat);
+        if (trapped) in.menBeforeRemoval.emplace_back(unitIdx, retreat.menBeforeRemoval);
+        earlyDelete = recordRoutFlight(in, result, unitIdx, morale->flight);
+    }
     if (kind != CombatOutcomeKind::kNone && !alreadyDestroyed) {
         const bool fled = morale && morale->flight && morale->flight->record.exit == RoutExit::kFled;
-        result.defenderBreaks.push_back({unitIdx, kind, hex, trapped, fled});
+        result.defenderBreaks.push_back({unitIdx, kind, hex, trapped, fled, result.retreatMoves.size(),
+                                         result.routFlights.size(), result.routNotices.size()});
     }
-    if (!morale) return false;
-    const auto& retreat = morale->retreat;
-    result.supplyCaptured[0] += morale->supplyCaptured;  // counter 0: 6026cc
-    recordDefenderRetreat(result, unitIdx, retreat);
-    if (trapped) in.menBeforeRemoval.emplace_back(unitIdx, retreat.menBeforeRemoval);
-    const bool earlyDelete = recordRoutFlight(in, result, unitIdx, morale->flight);
     return trapped || earlyDelete;
 }
 

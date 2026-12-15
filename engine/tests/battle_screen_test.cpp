@@ -1263,6 +1263,7 @@ TEST_CASE("Stage 6 pass 5 item 2: attack-clicking a DISTANT reachable enemy move
     // #299: the walk (including its voice) finishes before the volley and the report.
     const auto resolved = s.model().state;
     s.handleEvent(h.ctx, UiEvent::ctrl('T'));
+    CHECK_FALSE(s.resupplyModalOpen());
     s.update(h.ctx, 0.001);
     CHECK(s.model().state == resolved);
     CHECK_FALSE(s.turnModalOpen());
@@ -1489,7 +1490,7 @@ TEST_CASE("Stage 7 Task 9: a real attack click plays the bridge-matched combat c
     std::vector<std::string> played;
     h.ctx.playClip = [&](const std::string& name) { played.push_back(name); };
 
-    BattleScreen s(makeAdjacentAttackModel());
+    BattleScreen s(makeAdjacentAttackModel(), 42, 43);
     s.enter(h.ctx);
     selectKeepingStat9(s, [&] { s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter)); });
     REQUIRE(*s.model().selectedUnit == 0);
@@ -1502,6 +1503,9 @@ TEST_CASE("Stage 7 Task 9: a real attack click plays the bridge-matched combat c
     // row -- kVideoText only has a SIDE=0/Confederate row) -> Attacker-fires
     // (attackerSide=Confederate, matches) -> HandToHand (no row) -> Charge (no
     // row, kVideoText's only row is ACTION=0) -- exactly ONE clip queued.
+    REQUIRE(BattleScreenTestApi::turnModalText(s) == kDefenderRetreatedText);
+    CHECK(played.empty());
+    pressEnter(s, h.ctx);
     REQUIRE(played.size() == 1);
     CHECK(played[0] == "Test.smk");
     CHECK(s.turnModalOpen());  // the clip callback returned BEFORE this modal opened (presentAttackResult's own order)
@@ -1525,7 +1529,7 @@ TEST_CASE("#300: the clip queue first holds for the longest of the snapped walks
         events.push_back("clip " + name);
         CHECK_FALSE(sfx.activeForTest("Atk.wav"));  // video-mode entry ended it
     };
-    BattleScreen s(makeAdjacentAttackModel());
+    BattleScreen s(makeAdjacentAttackModel(), 42, 43);
     s.enter(h.ctx);
     AttackResult r;
     r.ok = true;
@@ -1596,7 +1600,7 @@ TEST_CASE("Stage 7 Task 9: Prefs::videoClips==false suppresses every clip -- sou
     std::vector<std::string> played;
     h.ctx.playClip = [&](const std::string& name) { played.push_back(name); };
 
-    BattleScreen s(makeAdjacentAttackModel());
+    BattleScreen s(makeAdjacentAttackModel(), 42, 43);
     s.enter(h.ctx);
     selectKeepingStat9(s, [&] { s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter)); });
     REQUIRE(*s.model().selectedUnit == 0);
@@ -1605,6 +1609,8 @@ TEST_CASE("Stage 7 Task 9: Prefs::videoClips==false suppresses every clip -- sou
     s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));
 
     CHECK(s.model().state.units[1].men < s.model().state.units[1].origMen);  // the attack still resolved
+    REQUIRE(BattleScreenTestApi::turnModalText(s) == kDefenderRetreatedText);
+    pressEnter(s, h.ctx);
     CHECK(played.empty());              // no clip -- buildCombatPresentation(enabled=false) queues none
     CHECK(s.turnModalOpen());           // the modal still opens (toggle only gates clips, not the modal)
 }
@@ -1612,7 +1618,7 @@ TEST_CASE("Stage 7 Task 9: Prefs::videoClips==false suppresses every clip -- sou
 TEST_CASE("Stage 7 Task 9: with ctx.playClip unset (headless, every OTHER test in this file), a "
           "real attack click still resolves and opens the modal -- the seam's own null-safe contract") {
     Harness h;  // h.ctx.playClip left default-constructed (empty std::function)
-    BattleScreen s(makeAdjacentAttackModel());
+    BattleScreen s(makeAdjacentAttackModel(), 42, 43);
     s.enter(h.ctx);
     selectKeepingStat9(s, [&] { s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter)); });
     REQUIRE(*s.model().selectedUnit == 0);
@@ -1641,7 +1647,7 @@ TEST_CASE("Stage 7 Task 9 FIX ROUND: the terrain bridge selects the WOODS clip, 
     // not the attacker's own start hex, decides which clip queues.
     m.set.map.hexes[size_t(5) * size_t(m.set.map.info.ysize) + size_t(6)].u2 = 0x8000;
 
-    BattleScreen s(std::move(m));
+    BattleScreen s(std::move(m), 42, 43);
     s.enter(h.ctx);
     selectKeepingStat9(s, [&] { s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter)); });
     REQUIRE(*s.model().selectedUnit == 0);
@@ -1650,6 +1656,9 @@ TEST_CASE("Stage 7 Task 9 FIX ROUND: the terrain bridge selects the WOODS clip, 
     s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));  // left click, the adjacent enemy hex
 
     CHECK(s.model().state.units[1].men < s.model().state.units[1].origMen);  // the attack really resolved
+    REQUIRE(BattleScreenTestApi::turnModalText(s) == kDefenderRetreatedText);
+    CHECK(played.empty());
+    pressEnter(s, h.ctx);
     REQUIRE(played.size() == 1);
     // The mutation tooth: if battle_screen.cpp's terrainAt() always read
     // Grass (e.g. a dropped hexAt()/u2 lookup, or a hardcoded kGrass), this
@@ -2081,6 +2090,7 @@ TEST_CASE("Stage 8 [INV]: the trapped-destroy notice does NOT fire on an ordinar
     retreat.ok = true;
     retreat.defenderCasualties = 5;
     retreat.defenderRetreated = true;
+    retreat.defenderBreaks = {{1, CombatOutcomeKind::kRetreat, 1012}};
     retreat.defenderOutcomeKind = CombatOutcomeKind::kRetreat;
     retreat.attackerHexIdAtStart = 1010;
     retreat.defenderHexIdAtStart = 1011;  // adjacent -- would pick kSurrenderText if the gate leaked
@@ -2144,6 +2154,48 @@ std::vector<std::pair<std::string, std::string>> drainTitledModals(Harness& h, B
 }
 }  // namespace
 
+TEST_CASE("#304: each retreat waits for its notice and all flight and surrender notices precede clips",
+          "[battle_screen]") {
+    Harness h;
+    BattleScreen s(makeAdjacentAttackModel());
+    s.enter(h.ctx);
+    pressEnter(s, h.ctx);
+    using T = BattleScreenTestApi;
+    const auto walks = [&] { return T::devUnitVoiceCount(s, SoundFxAction::kRout); };
+    int clips = 0;
+    h.ctx.playClip = [&](const std::string&) {
+        CHECK_FALSE(s.turnModalOpen());
+        CHECK(walks() == 2);
+        ++clips;
+    };
+    AttackResult r;
+    r.ok = true;
+    r.attackerIdx = 0;
+    r.defenderIdx = 1;
+    r.attackerHexIdAtStart = 505;
+    r.defenderHexIdAtStart = 506;
+    r.defenderRetreated = true;
+    r.retreatMoves = {{1, {507}}};
+    r.routFlights = {{1, RoutExit::kFled, 507, 508, 508, {508}}};
+    r.routNotices = {routNotice(kRoutFledId, kWarningTitleId, 2, 1)};
+    r.defenderBreaks = {{1, CombatOutcomeKind::kRout, 507, false, true, 1, 1, 1},
+                        {2, CombatOutcomeKind::kSurrenderDestroy, -1, true, false, 1, 1, 1}};
+    s.presentAttackResult(h.ctx, r);
+    REQUIRE(T::turnModalText(s) == kDefenderRetreatedText);
+    CHECK(walks() == 0);
+    CHECK(clips == 0);
+    pressEnter(s, h.ctx);
+    REQUIRE(T::turnModalText(s) == kRoutFledText);
+    CHECK(walks() == 2);
+    CHECK(clips == 0);
+    pressEnter(s, h.ctx);
+    REQUIRE(T::turnModalText(s) == kTrappedSurrenderedText);
+    CHECK(clips == 0);
+    pressEnter(s, h.ctx);
+    CHECK(clips > 0);
+    CHECK(T::turnModalText(s) == BattleScreen::formatAttackResultModal(r));
+}
+
 TEST_CASE("Combat notices respect the acting half and keep the report last", "[notice228]") {
     for (int ai : {0, 1}) {
         CAPTURE(ai);
@@ -2156,6 +2208,7 @@ TEST_CASE("Combat notices respect the acting half and keep the report last", "[n
         AttackResult r;
         r.ok = true;
         r.defenderRetreated = true;
+        r.defenderBreaks = {{1, CombatOutcomeKind::kRetreat, 1012}};
         r.attackerOutcomeKind = CombatOutcomeKind::kRetreat;
         r.defenderLeaderReplaced = true;
         r.routNotices = {routNotice(kRoutFledId, kWarningTitleId, 2, 1),

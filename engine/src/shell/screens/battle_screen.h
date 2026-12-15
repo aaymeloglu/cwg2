@@ -6,6 +6,7 @@
 #include <memory>
 #include <optional>
 #include <random>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -168,24 +169,8 @@ public:
     // DIFFERENT surface: `phaseMusic()` (screen_manager.cpp) ignores `music`
     // entirely for the menu/select-screen tracks, regardless of pref value.
     static std::vector<std::string> battleMusicList(bool night, int side, MusicMode music);
-    // Stage 6 Task 10 Commit D: turns one resolved attack (issued via
-    // input_.handleMapLeftClick's own attack-gesture branch) into the modal
-    // sequence gameplay.md §2 pins: a rejection modal (out-of-range/illegal,
-    // ONE message) OR, for a resolved attack, up to four messages in order --
-    // the retreat-notice modal FIRST ("Sir, the defender's men have given up
-    // their ground.") when `result.defenderRetreated`; THEN the leader mortal-
-    // wound + replacement modal (Pass-4 item 4) when `result.defenderLeader
-    // Replaced` / `attackerLeaderReplaced` -- string_1 entries 14/15, the
-    // "during the animation phase" step; THEN the result modal itself, an
-    // aligned two-column table (buildAttackResultModal / NoticeBox::setTable,
-    // item 3) with a per-side "Leaders Killed A/D" footnote when
-    // `result.leadersReplaced>0` (Wave 3 fix).
-    // Reuses turnModal_/modalQueue_ (the SAME wood-styled widget beginHalfModal
-    // Sequence drives) rather than a second modal type -- sets
-    // `modalQueuePurpose_` to `kAttackResult` so openNextModal's drain tail
-    // skips the half-start-only auto-select/recenter step. Public as a test
-    // seam (same rationale as formatAttackResultModal). Log the resolved attack immediately.
-    // Its voices, clips and notices wait for the approach walk to finish (#299).
+    // Log the outcome immediately. After any approach (#299), show each defender's notices and
+    // walks before the clip queue (#304), then leader reports and the aligned combat table.
     void presentAttackResult(AppContext& ctx, const AttackResult& result);
     const Camera* camera() const { return camera_ ? &*camera_ : nullptr; }
     const BattleHud& hud() const { return hud_; }
@@ -617,7 +602,8 @@ private:
     void queueNotice(int audience, std::string text, std::string title = {},
                      std::optional<int> actingSide = std::nullopt, double timeoutSeconds = 0);
     // Queues 00497760's notices, in order, with their titles (rules/presentation.h routNoticeTitle/Body).
-    void queueRoutNotices(const std::vector<RoutNotice>& notices);
+    void queueRoutNotices(std::span<const RoutNotice> notices);
+    void queueAttackRetreats(const AttackResult& result);
     // gameplay.md §6b: "<name> (<org>), <type> has arrived." per formation,
     // joined one-per-line into ONE combined modal (orders.md §5c's own
     // note: Ghidra-ambiguous whether the original shows one modal per
@@ -636,9 +622,8 @@ private:
     // lastQueuedModalMessage_ (the test seam) whenever the popped message is
     // not the cached handover text.
     void openNextModal();
-    // Presents and pops the flight entries at modalQueue_'s front (#261), so the queue's front is a box
-    // or the queue is empty. Runs at half start and after each dismissal.
-    void runQueuedFlights();
+    // Run the presentation steps up to the next visible notice. Filtered notices never block.
+    void runQueuedActions(AppContext& ctx);
 
     // The Rest or Dig In button's order after its feedback (004bad20, #281): the "Enter amount to
     // resupply" ladder (004bc7c0 with -1) when rules::resupplyLadderAsked, else the order at tier No
@@ -802,7 +787,7 @@ private:
     // 00497760's flights (Stage 44): per RoutExit::kFled entry, the camera on the unit (004b7660) and, when
     // the executor ran, its walk (presentFleeWalk). Removals present nothing. Returns the longest walk's
     // time (presentFleeWalk's), 0 when none walked.
-    double presentRoutFlights(const std::vector<RoutFlight>& flights);
+    double presentRoutFlights(std::span<const RoutFlight> flights);
     // A walk 0045c1e0 runs with fleeing_unit 1 (a retreat move or a flight), which the port snaps: the Rout
     // walk voice for the stepped hexes (45c3f3; #262) and the per-step re-centre on each stepped hex that is
     // off screen (45c68b / 45c829; #260). Returns the same slider-dependent duration used for the voice.
@@ -835,7 +820,7 @@ private:
     // (kRangedFireSeconds). When a clip will play the port first holds that
     // long with the audio pumping (ctx.holdAudio), then ends every sound, as video_EnterVideoMode does (403d37,
     // audio_StopSfxAll), before the first clip (#300).
-    void playCombatClips(AppContext& ctx, const AttackResult& result, double holdSeconds);
+    void playCombatClips(AppContext& ctx, const CombatPresentationInput& input, double holdSeconds);
 
     BattleTitle title_;
     BattleModel model_;
@@ -1002,19 +987,18 @@ private:
     // the tail `modalQueuePurpose_` selects instead of opening a modal.
     // An entry may carry a title (00483e50's title argument, e.g. 00497760's 382 "NOTICE" and 383
     // "WARNING"); an empty title keeps the untitled layout.
-    // An entry with `flights` and no text is not a box: the half-start sweep's flights (#261), presented
-    // when the box before it is dismissed, or at once at a sweep end with no box before it (runQueuedFlights).
+    // A walk or clip action waits in the same queue as the blocking notices (#261, #304).
     struct QueuedModal {
         std::string text;
         std::string title;
-        std::vector<RoutFlight> flights;
+        std::function<void(AppContext&)> action;
         double timeoutSeconds = 0;
         QueuedModal(std::string t, std::string ti = {}) : text(std::move(t)), title(std::move(ti)) {}
         QueuedModal(const char* t) : text(t) {}
-        explicit QueuedModal(std::vector<RoutFlight> f) : flights(std::move(f)) {}
-        bool isFlights() const { return !flights.empty(); }
+        explicit QueuedModal(std::function<void(AppContext&)> a) : action(std::move(a)) {}
     };
     std::deque<QueuedModal> modalQueue_;
+    double attackHoldSeconds_ = 0;  // longest snapped walk or ranged fire before the clips (#300)
     double noticeSecondsLeft_ = 0;
     // Stage 6 Task 10 Commit D: which drain tail openNextModal() runs once
     // modalQueue_ empties -- kHalfTransition (the original, default

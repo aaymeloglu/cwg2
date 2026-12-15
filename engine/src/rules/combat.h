@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <vector>
@@ -961,6 +962,11 @@ struct DefenderBreak {
     int retreatHexId = -1;
     bool trapped = false;
     bool fled = false;  // 497cdc in this resolution, independent of any other exchange
+    // Exclusive ends in AttackResult's three ordered lists. A slot can have a retreat notice
+    // without a walk, a flight without a notice, or break twice in different exchanges (#304).
+    std::size_t retreatMovesEnd = 0;
+    std::size_t routFlightsEnd = 0;
+    std::size_t routNoticesEnd = 0;
 };
 
 // Top-level: resolves ONE full attack order against every occupant of

@@ -552,6 +552,16 @@ exact contract the port must mirror:
   impact voice starts with the Attack voice, the shell sprite is not drawn, and a left press or an advance key
   during the hold stays queued and skips the first clip. Pins: `re/export/stage55-evidence/pins-s55-audio.md`.
 
+**Retreat and flight sequence (#304).** Each defender's `00498be0` asks `00483e50`
+before `0044d710`. Its trapped arm asks before queuing the surrender or desertion clip.
+A routed defender then runs `00497760` before the next defender (`48b585..48b598`,
+`48c194..48c1a6`, `48cf1c..48cf2f`, `48db35..48db47`, `48e51f..48e531`, `48f3f0..48f402`).
+The supply-train warning follows that flight's walk (`497d68` then `497e58..497e8f`).
+The attacker's `00498990` follows the defenders, with its withdrawal notice or its own
+`00497760` (`498b21..498bc6`). All precede the wrapper's `00404260` and the report.
+The screen queues each snapped walk and the clips between the corresponding notices.
+See `re/export/stage55-evidence/pins-s55-audio.md` V1 and V4.
+
 **`video_PlaySmkFile` (`00403d50`) — render position and click-skip**: the
 clip plays at its **native resolution, centered, unscaled** —
 `x = g_PresentWidth/2 - clipWidth/2`, `y = g_PresentHeight/2 - clipHeight/2`
