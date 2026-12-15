@@ -600,7 +600,9 @@ OrderResult applyDigIn(BattleState& state, int unitIdx, const SpreadTable& unitT
     if (!legal.ok) return legal;
     BattleUnit& unit = state.units[size_t(unitIdx)];
 
-    if (unitClassOf(unit, unitTypes) == 2) {
+    // 004bad20 submits works for a human engineer. The computer's
+    // action 4 passes the same probe but sends an ordinary D (476f22).
+    if (unitClassOf(unit, unitTypes) == 2 && !state.aiControlled[size_t(unit.side)]) {
         if (!engineerWorkAt(state, map, tileInfo, transFx, unit.hexId)) return {false, "Cannot change terrain"};
         unit.mp = 0;
         if (undo) undo->clear();

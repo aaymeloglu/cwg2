@@ -23,6 +23,18 @@
   00412950 rebuilds the terrain word from resolved overlays, so capture
   replaces 0x10 with 0x20000.
 
+## Computer orders (#87)
+
+The computer selects its unit and calls `004bb9d0` at `476f16`. For a
+class-2 unit this delegates to `004bbf30`, so the terrain must admit
+works. When that succeeds `476f22..476f44` sends tier `0x411` and works
+flag zero. The other works probe (`476f82`) follows a failed check.
+The AI order dispatcher has already diverted routed and dug-in units.
+`0044cda0` repeats the check before applying `004bc690` for flag zero
+or `004bc390` for flag one. The human button uses flag one (`4baed2..4bafd9`).
+Use the existing works probe for both seats and the ordinary supply
+and recovery path for computer engineers.
+
 ## Plan
 
 One terrain lane. Share mhxCodeDigits and the existing abatis helpers.

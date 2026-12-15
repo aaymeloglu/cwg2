@@ -228,7 +228,9 @@ SupplyTier unitResupplyDefault(const std::array<SupplyTierOption, 5>& ladder, in
 
 // input_ApplyDigInCommand ('D', 0044cda0) -> ui_ApplyDigInEffects (004bc690,
 // orders.md §3c): gated by checkDigIn (below; 0044cda0 asks 004bb9d0 before
-// applying, and a refusal changes nothing). On success: the SHARED rest/dig-in stat buff
+// applying). A human Engineer performs terrain work instead (004bc390).
+// A computer Engineer must pass the same probe, then digs in normally.
+// Ordinary success gives the shared rest/dig-in stat buff
 // (applyRestDigInStatBuff, discriminant dig-in=1: the fixed f(N, p) recovery
 // on stat7/stat8 from the O-digin/H-digin TERRFX columns, then a stat9
 // fire-estimate recompute -- Stage 6 Task 15, orders.md §9's own
