@@ -429,7 +429,7 @@ TEST_CASE("Defend(1) forces every active group's units to Rest or Dig-In, "
     Fixture f = makeFixture(
         {makeAiUnit(1000, 0, 101, 9001, 501, 1), makeAiUnit(2000, 1, 4040, 9001, 501, 2)},
         {makeOrg(1, 1), makeOrg(2, 2)});
-    // computeStrategyCandidate's fallback also forces Attack on vp_hex_ratio <= 1.0. Side 1 owns no VP
+    // calculateGlobalStrategy's fallback also forces Attack on vp_hex_ratio <= 1.0. Side 1 owns no VP
     // hex here, so the ratio is 1000.0 (0043b2f0) and attackThreshold alone drives this test.
     AiPrefs prefs = neutralPrefs();
     prefs.attackThreshold = 1e9f;  // forces the baseline ratio test to Defend(1)
@@ -492,6 +492,67 @@ TEST_CASE("menRatio counts pending reinforcements; removed and 0-men units add 0
     CHECK(menRatio(s, 0, 1) == 1.1);  // (40 + 60 + 10) / (50 + 50)
     s.pendingReinforcements.clear();
     CHECK(menRatio(s, 0, 1) == 1.0);  // (40 + 10) / 50
+}
+
+TEST_CASE("opening VP and live VP choose and revise AI strategy (0043af20)", "[strategy171]") {
+    // Pending men count toward the ratio without creating groups that would draw more rolls.
+    Fixture f = makeFixture({}, {});
+    BattleState& state = f.state;
+    state.pendingReinforcements.resize(2);
+    state.pendingReinforcements[1].side = 1;
+    state.pendingReinforcements[1].men = 100;
+    state.origVp = {20, 10};
+    state.vpHexValue = {10, 10};
+    AiPrefs prefs = neutralPrefs();
+    prefs.changeChance = 100;
+    AiPlan prior;
+    constexpr int attack = 0, defend = 1;
+    auto check = [&](int men, const AiPlan* previous, int expected, int draws) {
+        CAPTURE(men, state.turn, expected, draws);
+        state.pendingReinforcements[0].men = men;
+        CrtRng rng(17);
+        const auto plan = planAiTurn(state, f.set.roster, makeUnitTypes(), makeWeapons(), prefs, 48, rng, previous);
+        CHECK(plan.globalStrategy == expected);
+        CHECK(rng.draws() == draws);
+    };
+
+    SECTION("the first turn replaces even a prior strategy, regardless of live totals") {
+        state.vpHexValue = {0, 40};
+        check(180, &prior, defend, 0);
+        state.origVp = {0, 20};
+        check(80, nullptr, attack, 0);
+        state.currentSide = 1;
+        check(80, nullptr, defend, 0);
+        state.currentSide = 0;
+        state.origVp = {-1, 20};
+        check(80, &prior, defend, 0); // negative leaves no hint
+    }
+    state.turn = 2;
+    SECTION("Defend hint changes only above 1.2 times threshold or below even VP") {
+        prior.globalStrategy = defend;
+        check(120, &prior, defend, 0);
+        check(121, &prior, attack, 1);
+        check(120, nullptr, attack, 0); // no standing value, fall through to the men test
+        state.vpHexValue = {9, 10};
+        check(80, nullptr, attack, 0);
+        check(80, &prior, attack, 1);
+        prefs.changeChance = 0;
+        check(80, &prior, defend, 1);
+    }
+    SECTION("Attack hint needs both fewer men and a VP lead") {
+        state.origVp = {0, 20};
+        check(80, &prior, attack, 0);
+        state.vpHexValue = {11, 10};
+        check(100, &prior, attack, 0);
+        check(99, &prior, defend, 1);
+        state.vpHexValue = {0, 0}; // 1000.0
+        check(99, &prior, defend, 1);
+        prior.globalStrategy = defend;
+        check(99, &prior, defend, 0);
+        check(150, &prior, defend, 0); // keep the standing value even if it differs from the hint
+        state.origVp = {0, 0};
+        check(150, &prior, attack, 1);
+    }
 }
 
 TEST_CASE("the strategy test reads the exact men ratio, where the old +1 smoothing chose the other "

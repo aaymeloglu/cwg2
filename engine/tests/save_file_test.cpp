@@ -148,6 +148,7 @@ SaveGame makeFixtureSave() {
     sg.state.firstPlayer = 1;
     sg.state.vpOwner[505] = 0;
     sg.state.vpOwner[1010] = 1;
+    sg.state.origVp = {10, 0};
     sg.state.vpAccrued = {40, 25};
     sg.state.vpHexValue = {40, 25};
     sg.state.supplyPool = {9000, 3800};
@@ -237,6 +238,27 @@ TEST_CASE("a selectedUnit of nullopt round-trips as unset, not 0 [INV]") {
     const std::optional<SaveGame> parsed = parseSaveText(text, &err);
     REQUIRE(parsed.has_value());
     CHECK_FALSE(parsed->selectedUnit.has_value());
+}
+
+TEST_CASE("restore the opening VP independently of live totals", "[strategy171]") {
+    ScenarioSet scenario = makeFixtureScenarioSet();
+    scenario.info.vp = {0, 200};
+    SaveGame save = makeFixtureSave();
+    for (bool older : {false, true}) {
+        CAPTURE(older);
+        std::string text = writeSaveText(save);
+        const std::string key = "orig_VP=10,0\n";
+        const auto start = text.find(key);
+        REQUIRE(start != std::string::npos);
+        if (older) text.erase(start, key.size());
+        std::string err;
+        const auto parsed = parseSaveText(text, &err);
+        INFO(err);
+        REQUIRE(parsed);
+        const auto restored = restoreBattle(*parsed, scenario, kFixtureTileInfo);
+        CHECK(restored.model.state.vpHexValue == save.state.vpHexValue);
+        CHECK(restored.model.state.origVp == (older ? std::array{0, 200} : save.state.origVp));
+    }
 }
 
 TEST_CASE("the AI seats live in BattleState and survive save then restore under the same key and bytes") {

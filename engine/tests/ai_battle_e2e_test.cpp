@@ -531,10 +531,14 @@ TEST_CASE("Stage 7 Task 15: corpus -- BULL1 alternates human-noop and AI "
 
 // #121. A single --ai-ticks pass stops making progress when the human regains control.
 // Alternate the same two half-turn drivers as the BULL1 grind, using the bundled aiprefs.
-TEST_CASE("HARDEE2 revises a persisted AI strategy and only some group orders", "[ai-grind]") {
+TEST_CASE("HARDEE2 keeps its opening defense and revises an unhinted strategy", "[ai-grind][strategy171]") {
     AppContext ctx;
     ctx.paths = test::bundledGamePaths();
     BattleModel m(loadScenarioSet(ctx.paths, findScenarioManifestByStem(ctx.paths, "HARDEE2")));
+    REQUIRE(m.state.origVp == std::array{0, 200});
+    SECTION("shipped opening points") {}
+    SECTION("without the opening hint") { m.state.origVp = {}; }
+    const bool hinted = m.state.origVp[1] > 0;
     m.playerSide = 0;
     m.state.aiControlled = {false, true};
     BattleScreen s(std::move(m), /*rngSeed=*/11, /*aiRngSeed=*/23);
@@ -555,9 +559,10 @@ TEST_CASE("HARDEE2 revises a persisted AI strategy and only some group orders", 
             if (group.order == AiGroupOrder::kDefend) ++defend;
         }
         // A fresh plan on turn five would give every group the new order.
-        CHECK(plan.globalStrategy == (turn < 5 ? 0 : 1));
-        CHECK(attack == (turn < 5 ? 24 : 12));
-        CHECK(defend == (turn < 5 ? 0 : 12));
+        CHECK(plan.globalStrategy == (hinted || turn == 5 ? 1 : 0));
+        const int attackingGroups = hinted ? 0 : (turn < 5 ? 24 : 12);
+        CHECK(attack == attackingGroups);
+        CHECK(defend == 24 - attackingGroups);
     }
 }
 

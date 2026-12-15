@@ -64,6 +64,7 @@ struct SaveGame {
     // name=): every version-7 file, and a version-6 file written since the seam. restoreBattle keeps
     // them; without them it defaults them (pins-writeback §9 (a)).
     bool leaderFieldsSaved = true;
+    bool origVpSaved = true; // Older saves lack [vp] orig_VP=. Restore from the .SCF in that case.
     bool operator==(const SaveGame&) const = default;
 };
 

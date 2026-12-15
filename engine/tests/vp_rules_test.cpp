@@ -89,6 +89,7 @@ TEST_CASE("buildBattleState seeds vpAccrued and vpHexValue from .SCF VP= [RE 004
     BattleState st = buildBattleState(set);
     CHECK(st.vpAccrued == std::array<int, 2>{197, 271});
     CHECK(st.vpHexValue == std::array<int, 2>{197, 271});
+    CHECK(st.origVp == std::array<int, 2>{197, 271});
     CHECK(st.vpFromHexes == std::array<int, 2>{0, 0});
     CHECK(st.vpRules.attackBrigade == 6);
 

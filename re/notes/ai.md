@@ -513,58 +513,33 @@ bytes higher, holds "AI Strategy will be Defend"; `strategy==0` selects
 `vp_ratio`, `vp_hex_ratio` (ai_CalcVpHexRatio 0043b2f0), `men_ratio`
 (ai_CalcMenRatio 0043b250) compared against `g_AiGlobalAttackThreshold`; a
 `_rand()%100 < g_AiGlobalChangeChance` gate (rng_RandCrt `004df000` — see
-[rng.md](rng.md)) randomly flips the standing strategy per turn
-(`g_AiStrategyThisTurn` 005df2a8 holds the pre-gate recompute).
+[rng.md](rng.md)) gates changes to the standing strategy.
 `ai_AssignGroupOrders` (0043b420) then propagates the global strategy down
-to each group's order through the HQ/group change-chance gates;
-`ai_AssignDefensiveGroupOrder` (0043bbb0) is the defend-and-fall-back vs
-defend-in-place arm.
+to each group's order through the HQ/group change-chance gates.
 
-### `ai_CalculateGlobalStrategy`'s own persistence shape (Stage 7 Task 13 fix
-round — full body read, `re/export/decomp/0043af20_ai_CalculateGlobalStrategy.c`)
+### Opening strategy and revisions (#171, 0043af20)
 
-The paragraph above (and a relayed summary of it that fed an earlier port
-pass) undersold two load-bearing details a direct read of the function's
-own body settles:
+`orig_VP` (007d24f0) copies the scenario's `VP=` at 405739/40573e and 405bcd.
+The save writes it at 40a0c5 and reads it at 40ac1f. Older port saves recover
+the pair from the scenario. The hint (005df2a8) starts unset (99999) each
+call. Own positive starting VP gives Defend (1), own zero with positive
+opposing VP gives Attack (0), and all other pairs leave it unset
+(43af75..43afaa). Its consumers are local to this function.
 
-- **The fresh (first-ever, `g_AiGlobalStrategy[side]==99999`) computation
-  never calls `rng_RandCrt`/rolls `g_AiGlobalChangeChance` at all** — that
-  whole branch (the `if (iVar3 == 99999) { ... }` block) is purely
-  deterministic given the ratio inputs. The `rand()%100<changeChance` gate
-  lives EXCLUSIVELY in the OTHER branch, reached only when
-  `g_AiGlobalStrategy[side]` already holds a real 0/1 value AND
-  `g_CurrentTurn>=2` — and even there it only fires when a freshly
-  recomputed candidate DISAGREES with the standing value
-  (`if ((iVar7 != iVar3) && (rand()%100 < g_AiGlobalChangeChance))`) — an
-  agreeing candidate is a silent no-op, no roll consumed.
-- **A THIRD mechanism precedes both branches**: an untraced per-side signal
-  array, `DAT_007d24f0` (no writer located this pass — open item), seeds
-  `g_AiStrategyThisTurn[side]` BEFORE either the fresh or persisted
-  computation runs (`>=1` → seed Defend(1); `==0` AND the OTHER side's
-  `DAT_007d24f0` is `>0` → seed Attack(0); otherwise → leave the 99999
-  reset value). When this seed lands on a concrete 0/1, BOTH the fresh
-  and persisted cascades take a DIFFERENT branch than their own baseline
-  fallback — one that compares against a THIRD ratio, `vp_ratio`
-  (`(&DAT_004ec1a4)[side]/[other]` — `DAT_004ec1a4` is
-  `g_VpHexValueBySide`, i.e. `BattleState::vpHexValue`, the mid-battle
-  "Value of Controlled Victory Hexes" accumulator — NOT `g_BattleVpBySide`/
-  `vpAccrued`, a distinct global this note's own citation elsewhere already
-  separates) instead of the fallback's `men_ratio`/`vp_hex_ratio` pair.
-  `DAT_007d24f0`'s own semantics (an attrition counter? a "turns since last
-  engagement" clock?) are unresolved — genuinely open, not chased this
-  pass.
-- **When the `DAT_007d24f0` seed does NOT land on a concrete value** (the
-  common case absent a traced writer), BOTH cascades collapse onto the
-  SAME fallback test, verbatim from the decompiled body (both the fresh
-  branch's own tail and the persisted branch's own `else if` chain reduce
-  to this identical shape): **Attack(0) if
-  `g_AiGlobalAttackThreshold <= men_ratio` OR `vp_hex_ratio <= 1.0`; else
-  Defend(1).** `men_ratio`/`vp_hex_ratio` are `ai_CalcMenRatio`/
-  `ai_CalcVpHexRatio` (0043b250/0043b2f0) — still unopened interiors [both since ported: 0043b2f0 in
-  Stage 29 (#77), 0043b250 in Stage 30 (#118)], but
-  now confirmed as the TWO inputs the actual comparison reads (not an
-  averaged blend of all three ratios, an earlier imprecise paraphrase of
-  this section).
+- Through turn 1 the hint replaces the standing strategy (005df2b8,
+  43b06d..43b083). A concrete value is final (43b16c..43b16f).
+- Later the Defend hint proposes Attack if men ratio exceeds 1.2 times
+  the attack threshold or the live VP ratio is below 1. The Attack hint
+  proposes Defend if men ratio is below threshold and live VP ratio exceeds 1.
+  The VP ratio divides the live 004ec1a4 totals, own over opponent, or
+  1000.0 for zero denominator (43afc3..43afe0). Ratios are doubles, the
+  threshold a float and the multiplier a double at 004ea178.
+- With no standing strategy (43b095..43b134), use a successful proposal
+  directly. Otherwise fall back to Attack when men ratio meets threshold
+  or the owned-hex ratio (0043b2f0) is at most 1, else Defend.
+- With a standing strategy (43b175..43b203), an unsuccessful hinted test
+  keeps that strategy. Only an unset hint uses the fallback. A different
+  candidate alone draws `rand()%100` and applies below the change chance.
 
 ### aiprefs.txt parameters
 
@@ -1753,7 +1728,8 @@ Pins: `re/export/stage30-evidence/pins-stage30.md`. Grinds: `grinds_s30.sh` / `.
 Run `./build/cwg2_tests '[ai-grind]'` with the bundled data and preferences.
 The HARDEE2 case uses battle seed 11 and AI seed 23. It ends each human half
 without orders and runs the Union computer through five complete halves.
-The first four plans put all 24 groups on Attack. The fifth switches the
+With the scenario's `VP=0,200` all 24 groups defend throughout (#171).
+Clearing only the hint puts all 24 groups on Attack for four turns. The fifth switches the
 global strategy to Defend, with 12 groups switching and 12 keeping Attack.
 This exercises the disagreement roll in `0043af20` (`43b1ea..43b203`) and
 the carried group orders in `0043b420`. Rebuilding from scratch would switch

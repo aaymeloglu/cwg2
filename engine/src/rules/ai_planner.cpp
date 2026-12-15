@@ -174,50 +174,6 @@ void assignPosture(const BattleState& state, AiGroup& g, const SpreadTable& unit
 
 // ---- Strategy: ai_CalculateGlobalStrategy (0043af20) ----------------------
 
-// ai_CalculateGlobalStrategy (0043af20) -- RE-DERIVED DIRECTLY from the
-// decompiled body this pass (re/export/decomp/
-// 0043af20_ai_CalculateGlobalStrategy.c -- fix round, going past ai.md's own
-// paraphrase to the primary source since a relayed summary of this
-// function's shape proved materially imprecise on two points, both
-// corrected below):
-//
-//  1. The candidate/baseline test does NOT average two ratios against one
-//     threshold. The function's own fallback branch (the one path BOTH the
-//     fresh-derivation cascade and the persisted-candidate cascade reduce
-//     to once the DAT_007d24f0-fed `g_AiStrategyThisTurn` hint -- see below
-//     -- is absent) is: Attack(0) if `attackThreshold <= menRatio` OR
-//     `vpHexRatio <= 1.0`; else Defend(1). Two SEPARATE named ratios
-//     (`ai_CalcMenRatio`, ported in #118; `ai_CalcVpHexRatio`, ported in #77),
-//     not one averaged blend.
-//  2. The FRESH (no persisted value, `g_AiGlobalStrategy[side]==99999`)
-//     path calls `rng_RandCrt`/rolls `changeChance` NOWHERE in its own
-//     body -- it is fully deterministic. The `rand()%100<changeChance`
-//     roll exists ONLY in the persisted-value branch (`g_AiGlobalStrategy
-//     [side]!=99999 && g_CurrentTurn>=2`), gated on the candidate
-//     disagreeing with the standing value -- exactly
-//     `calculateGlobalStrategyPersisted` below, unchanged by this
-//     correction. Task 13's original implementation (pre-fix-round)
-//     incorrectly rolled unconditionally even on a side's very first
-//     computation; this fix round corrects it rather than preserving the
-//     bug under the "regression guard" framing -- the guard's own INTENT
-//     (byte-faithful behavior) is better served by matching the primary
-//     source than by preserving a bug this deeper read caught.
-//
-// APPROXIMATION (owner-ruled, ai.md "ai_CalculateGlobalStrategy's own
-// persistence shape"): the function ALSO pre-seeds a hint
-// (`g_AiStrategyThisTurn[side]`) from an untraced per-side signal
-// (`DAT_007d24f0`) BEFORE either cascade runs -- when that hint is a
-// concrete 0/1 (not 99999), it short-circuits BOTH cascades onto a
-// DIFFERENT branch that reads a THIRD ratio (`g_VpHexValueBySide`/
-// `004ec1a4` -- `BattleState::vpHexValue`, NOT `vpAccrued`) instead of the
-// fallback's menRatio/vpHexRatio pair. `DAT_007d24f0`'s own writer was not
-// traced this pass (a genuine, still-open ai.md gap -- see ai.md's own
-// update) -- this port assumes the hint NEVER fires (equivalent to
-// `DAT_007d24f0[side] < 0` for both sides), which is precisely the
-// function's OWN "no hint" case, collapsing both cascades onto the single
-// fallback formula below -- not an arbitrary guess, the real function's own
-// designed no-hint path.
-//
 // ai_CalcVpHexRatio (0043b2f0(a, b); the caller passes (side, other): 43b01f push ebx (other),
 // 43b020 push edi (side)). Over every cell, column-major: owner == a adds the live list8[a] (43b355..43b35a),
 // else owner == b adds list8[b] (43b35e..43b367); unowned hexes add nothing. sumA / sumB, or 1000.0
@@ -257,40 +213,37 @@ double menRatio(const BattleState& state, int a, int b) {
 
 namespace {
 
-// The fallback's consumption (bytes, 43b10a..43b134): `[0x5de3c4]`
-// (attackThreshold, float) `<=` men ratio (`[esp+0x1c]`, the 43b048 result of 0043b250(side, other))
-// -> 0, else `1.0 >= vp_hex_ratio` (`[esp+0xc]`, the 43b021 result) -> 0, else 1.
-int computeStrategyCandidate(const BattleState& state, int side, const AiPrefs& prefs,
-                             const ScenarioMap* map) {
+// 0043af20. The starting VP pair sets the hint (43af75..43afaa). Through
+// turn 1 it replaces any standing strategy outright (43b06d..43b083, 43b16c).
+int calculateGlobalStrategy(const BattleState& state, int side, const AiPrefs& prefs,
+                            const AiPlan* previous, Rng& chanceRng, const ScenarioMap* map) {
+    constexpr int attack = 0, defend = 1, unset = 99999;
     const int other = 1 - side;
+    int hint = unset;
+    if (state.origVp[side] > 0) hint = defend;
+    else if (state.origVp[side] == 0 && state.origVp[other] > 0) hint = attack;
+    if (state.turn < 2) {
+        if (hint != unset) return hint;
+        previous = nullptr;
+    }
+
+    // The hinted branches use live VP totals (43afc3..43afe0). The
+    // fallback alone compares owned hexes (43b10a..43b134, 43b1d1).
+    const double vp = state.vpHexValue[other] == 0 ? 1000.0
+                      : double(state.vpHexValue[side]) / state.vpHexValue[other];
     const double men = menRatio(state, side, other);
-    const double hexRatio = vpHexRatio(state, side, other, map);
-    // [RE ai.md, CORRECTED polarity; RE-DERIVED this fix round]: strategy
-    // 0=Attack, 1=Defend -- the function's own fallback branch, verbatim.
-    return (static_cast<double>(prefs.attackThreshold) <= men || hexRatio <= 1.0) ? 0 : 1;
-}
+    int candidate = unset;
+    if (hint == defend && (men > 1.2 * prefs.attackThreshold || vp < 1.0))
+        candidate = attack;
+    else if (hint == attack && men < prefs.attackThreshold && vp > 1.0)
+        candidate = defend;
+    else if (!previous || hint == unset)
+        candidate = men >= prefs.attackThreshold || vpHexRatio(state, side, other, map) <= 1.0 ? attack : defend;
+    else
+        return previous->globalStrategy; // 43b175..43b1ea: a failed hinted test keeps the standing value.
 
-// Turn-1/no-persisted-plan path (`previous == nullptr`): fully
-// DETERMINISTIC -- [RE-DERIVED this fix round, primary source above] the
-// real function's own fresh/99999 branch never calls `rng_RandCrt` at all.
-int calculateGlobalStrategyFresh(const BattleState& state, int side, const AiPrefs& prefs,
-                                 const ScenarioMap* map) {
-    return computeStrategyCandidate(state, side, prefs, map);
-}
-
-// Persisted path (`previous != nullptr`): `persisted` is the STANDING
-// strategy (last call's own globalStrategy). Computes a fresh candidate via
-// the SAME baseline test, but [RE ai.md, confirmed against the primary
-// source] "rolls changeChance ONLY when the candidate disagrees" with the
-// standing value -- an agreeing candidate is a silent no-op (no roll
-// consumed), exactly the decompiled body's own `if ((iVar7 != iVar3) &&
-// (rand()%100 < changeChance))` gate.
-int calculateGlobalStrategyPersisted(const BattleState& state, int side, const AiPrefs& prefs,
-                                     int persisted, Rng& chanceRng, const ScenarioMap* map) {
-    const int candidate = computeStrategyCandidate(state, side, prefs, map);
-    if (candidate == persisted) return persisted;
-    if (chanceRng.roll(0, 99) < prefs.changeChance) return candidate;
-    return persisted;
+    if (!previous || candidate == previous->globalStrategy) return candidate;
+    return chanceRng.roll(0, 99) < prefs.changeChance ? candidate : previous->globalStrategy;
 }
 
 // ---- Order assignment: ai_AssignGroupOrders (0043b420), no-HQ scope only -
@@ -1152,9 +1105,7 @@ AiPlan planAiTurn(const BattleState& state, const Roster& roster, const SpreadTa
     for (auto& g : newGroups) assignPosture(state, g, unitTypes, weapons);  // posture set ONCE, at formation only
     for (auto& g : newGroups) plan.groups.push_back(std::move(g));
 
-    plan.globalStrategy = previous ? calculateGlobalStrategyPersisted(state, side, prefs,
-                                                                      previous->globalStrategy, chanceRng, mapCtx.map)
-                                   : calculateGlobalStrategyFresh(state, side, prefs, mapCtx.map);
+    plan.globalStrategy = calculateGlobalStrategy(state, side, prefs, previous, chanceRng, mapCtx.map);
 
     assignGroupOrders(plan.groups, plan.globalStrategy, prefs, chanceRng);
     for (auto& g : plan.groups) assignDefensiveGroupOrder(g);
