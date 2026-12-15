@@ -41,6 +41,28 @@ double coverFirepower(const BattleState& state, const TerrFxTable& terrain, Fire
 }
 }  // namespace
 
+TEST_CASE("Both firepower formulas use the shooter's height and weapon range", "[elevation68]") {
+    for (const int weapon : {501, 502, 505}) {
+        const auto state = coverState(9001, weapon);
+        auto map = makeUniformMap(3, 3);
+        for (const auto formula : {FirePowerFormula::kForward, FirePowerFormula::kHandToHand}) {
+            CAPTURE(weapon, formula);
+            FirePowerContext context;
+            context.formula = formula;
+            const auto power = [&](int shooter, int target) {
+                hexAt(map, state.units[0].hexId)->elevGrid = shooter;
+                hexAt(map, state.units[1].hexId)->elevGrid = target;
+                return firePowerDeterministic(state, 0, 1, makeUnitTypes(), makeWeapons(), makeUniformTerrFx(),
+                                              makeUniformTransFx(), makeUniformTileInfo(), map, context, 0);
+            };
+            const double level = power(5, 5);
+            REQUIRE(level > 0);
+            CHECK(power(7, 5) == Catch::Approx(level * (weapon == 505 ? 1.2 : 1.4)));
+            CHECK(power(5, 7) == Catch::Approx(level * (weapon == 505 ? 0.8 : 0.6)));
+        }
+    }
+}
+
 TEST_CASE("firepower cover modes select prepared or natural for dug-in shooter") {
     const SpreadTable types = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
