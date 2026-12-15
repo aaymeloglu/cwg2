@@ -694,7 +694,7 @@ std::optional<fs::path> writeFromPanel(Proc& p, const std::string& name) {
         if (auto* panel = dynamic_cast<LoadSaveShellScreen*>(BattleScreenTestApi::overlayForTest(*b)); panel && panel->nameText() != name)
             SAY("NOTE: the save panel's name field reads '" << panel->nameText() << "' after typing '" << name << "'");
     const Clock::time_point t = Clock::now();
-    p.down(LoadSaveShellScreen::buttonRect(kLoadButton));
+    p.click(LoadSaveShellScreen::buttonRect(kLoadButton));
     const double dt = since(t);
     if (p.screens->noticeOpen()) {
         DEFECT("the save '" << name << "' raised a notice: " << oneLine(p.lastNotice()));
@@ -823,7 +823,7 @@ bool selectAndLoad(Proc& p, LoadSaveShellScreen& loadRef, const fs::path& file) 
         return false;
     }
     const Clock::time_point t = Clock::now();
-    p.down(LoadSaveShellScreen::buttonRect(kLoadButton));
+    p.click(LoadSaveShellScreen::buttonRect(kLoadButton));
     if (p.screens->noticeOpen()) {
         DEFECT("loading " << file.string() << " was refused: " << oneLine(p.lastNotice()));
         p.key(UiKey::Enter);

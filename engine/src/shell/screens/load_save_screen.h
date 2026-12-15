@@ -11,6 +11,7 @@
 #include "shell/confirm_modal.h"
 #include "shell/save_file.h"  // SaveGame -- Save mode's pending write (Stage 9 T4)
 #include "shell/screen.h"
+#include "shell/ui_widget_list.h"
 #include "shell/screens/list_skins.h"  // WoodListSkin
 #include "ui/editbox.h"
 #include "ui/listbox.h"
@@ -135,7 +136,6 @@ public:
 private:
     void listSaves(AppContext&);        // scan ctx.userSaveDir for *.SAV stems
     void resolveColors(AppContext&);    // nearest-index the wood/gold/ink set
-    void onClick(AppContext&, int x, int y);
     void dismiss(AppContext&);          // Back/Escape/post-save "return to caller"
     void primaryAction(AppContext&);    // the third button / Enter: Load or Save
     void doLoad(AppContext&, const std::string& name);
@@ -147,6 +147,7 @@ private:
     bool artLoaded_ = false;
 
     std::vector<std::string> saves_;  // save-file stems, sorted, de-duplicated
+    UiWidgetList buttons_;  // in LoadSaveButtonId order (one-based)
     ListBox list_{Rect{}};            // the save-list well (wood-skinned)
     std::optional<WoodListSkin> listSkin_;  // built in enter() (needs palette)
     EditBox nameField_{Rect{}};       // name field model + input; owns the caret

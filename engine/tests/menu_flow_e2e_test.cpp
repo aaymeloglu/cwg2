@@ -540,6 +540,7 @@ std::string slurp(const fs::path& p) {
 
 void clickRect(ScreenManager& s, AppContext& ctx, const Rect& r) {
     s.handleEvent(ctx, UiEvent::mouseDown(r.x + r.w / 2, r.y + r.h / 2));
+    s.handleEvent(ctx, UiEvent::mouseUp(r.x + r.w / 2, r.y + r.h / 2));
 }
 
 void clickResultTwice(ScreenManager& s, AppContext& ctx) {

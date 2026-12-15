@@ -60,6 +60,12 @@ struct Harness {
     }
 };
 
+void installGrayPalette(Harness& h) {
+    std::array<Color, 256> gray{};
+    for (int i = 0; i < 256; ++i) gray[i] = {uint8_t(i), uint8_t(i), uint8_t(i)};
+    h.ctx.palette.setMaster(gray);
+}
+
 // Framebuffer point at the center of the k-th visible list row. The well
 // interior is inside the gold frame (kFrameInset) and each row is kRowHeight.
 UiEvent rowClick(int k) {
@@ -69,9 +75,15 @@ UiEvent rowClick(int k) {
     return UiEvent::mouseDown(inX + 4, inY + k * WellListSkin::kRowHeight + 4);
 }
 // Center of a button.
-UiEvent btnClick(int id) {
+UiEvent buttonDown(int id) {
     const Rect r = LoadSaveShellScreen::buttonRect(id);
     return UiEvent::mouseDown(r.x + r.w / 2, r.y + r.h / 2);
+}
+
+void clickButton(LoadSaveShellScreen& screen, AppContext& ctx, int id) {
+    const UiEvent down = buttonDown(id);
+    screen.handleEvent(ctx, down);
+    screen.handleEvent(ctx, UiEvent::mouseUp(down.x, down.y));
 }
 
 // A temp save dir seeded with two dummy .SAV files (+ a non-save sibling that
@@ -112,6 +124,55 @@ TEST_CASE("panel matches the decomp blit rect and holds its widgets") {
         CHECK(r.x + r.w <= p.x + p.w);
         CHECK(r.y + r.h <= p.y + p.h);
     }
+}
+
+TEST_CASE("Load/Save plates capture a left press and act only on release inside", "[loadsave-buttons]") {
+    Harness h;
+    TempDir dir("loadsave_buttons");
+    seedSaves(h, dir);
+    installGrayPalette(h);
+    LoadSaveShellScreen s;
+    s.enter(h.ctx);
+    h.rec.noticeShown = false;
+    IndexedFramebuffer fb;
+    const Rect back = LoadSaveShellScreen::buttonRect(kBackButton);
+    for (int id : {kDeleteButton, kLoadButton, kBackButton}) {
+        CAPTURE(id);
+        const Rect r = LoadSaveShellScreen::buttonRect(id);
+        const int x = r.x + r.w, y = r.y + r.h;  // inclusive bottom-right corner
+        const auto bevel = [&] {
+            s.render(h.ctx, fb);
+            return int(fb.pixel(r.x, r.y));
+        };
+        if (id == kDeleteButton) {
+            const auto raised = bevel();
+            // Disabled plates ignore their command and retain the dim bevel.
+            s.handleEvent(h.ctx, UiEvent::mouseDown(x, y));
+            CHECK(bevel() == raised);
+            s.handleEvent(h.ctx, UiEvent::mouseUp(x, y));
+            CHECK_FALSE(s.deleteConfirmOpen());
+            const auto first = rowClick(0);
+            s.handleEvent(h.ctx, first);
+            s.handleEvent(h.ctx, UiEvent::mouseUp(first.x, first.y));
+        }
+        const auto raised = bevel();
+        const int inset = fb.pixel(r.x + 4, r.y + r.h - 1);
+        REQUIRE(raised != inset);
+        s.handleEvent(h.ctx, UiEvent::mouseDown(x, y));
+        CHECK(bevel() == inset);
+        s.handleEvent(h.ctx, UiEvent::mouseMove(x + 1, y));
+        CHECK(bevel() == raised);
+        s.handleEvent(h.ctx, UiEvent::mouseMove(x, y));
+        CHECK(bevel() == inset);
+        s.handleEvent(h.ctx, UiEvent::mouseUp(id == kBackButton ? x + 1 : back.x, back.y));
+        CHECK(bevel() == raised);
+        CHECK_FALSE(s.deleteConfirmOpen());
+        CHECK_FALSE(h.rec.lastRequested);
+        CHECK_FALSE(h.rec.noticeShown);
+    }
+    s.handleEvent(h.ctx, UiEvent::mouseDown(back.x, back.y));
+    s.handleEvent(h.ctx, UiEvent::mouseUp(back.x + back.w, back.y + back.h));
+    CHECK(h.rec.lastRequested == GamePhase::MainMenu);
 }
 
 // --- Save listing (temp dir, no corpus needed) ------------------------------
@@ -201,7 +262,7 @@ TEST_CASE("Load: an unparseable save notifies and changes no phase (never crashe
 
     h.rec.noticeShown = false;
     h.rec.lastRequested.reset();
-    REQUIRE_NOTHROW(s.handleEvent(h.ctx, btnClick(kLoadButton)));
+    REQUIRE_NOTHROW(clickButton(s, h.ctx, kLoadButton));
     CHECK(h.rec.noticeShown);
     CHECK_FALSE(h.rec.lastRequested.has_value());  // stays on the load screen
 }
@@ -219,7 +280,7 @@ TEST_CASE("Load: an original-format .SAV is sniffed and refused with a notice") 
     s.handleEvent(h.ctx, rowClick(0));
 
     h.rec.noticeShown = false;
-    REQUIRE_NOTHROW(s.handleEvent(h.ctx, btnClick(kLoadButton)));
+    REQUIRE_NOTHROW(clickButton(s, h.ctx, kLoadButton));
     CHECK(h.rec.noticeShown);
     // The SPECIFIC sniff wording, not just "some notice fired" -- a mutation
     // that disabled the sniff check outright would still show a notice (the
@@ -253,7 +314,7 @@ TEST_CASE("Load: a genuinely valid save naming an unresolvable scenario notices 
     // (load_save_screen.cpp's doLoad()). Reaching this branch without crashing,
     // never touching ctx.pendingBattle/pendingRestore, and never requesting a
     // phase change is exactly what's in scope here.
-    REQUIRE_NOTHROW(s.handleEvent(h.ctx, btnClick(kLoadButton)));
+    REQUIRE_NOTHROW(clickButton(s, h.ctx, kLoadButton));
     CHECK(h.rec.noticeShown);
     // Distinct from BOTH the sniff wording and the generic parse-failure
     // wording -- an unresolvable-scenario notice must not be mistaken for
@@ -317,7 +378,7 @@ TEST_CASE("corpus: Load drives the real hand-off -- a valid save resolves its sc
     REQUIRE(s.nameText() == "MIDBATL");
 
     h.rec.noticeShown = false;
-    REQUIRE_NOTHROW(s.handleEvent(h.ctx, btnClick(kLoadButton)));
+    REQUIRE_NOTHROW(clickButton(s, h.ctx, kLoadButton));
     CHECK_FALSE(h.rec.noticeShown);  // a successful load shows no notice
     REQUIRE(h.rec.lastRequested.has_value());
     CHECK(*h.rec.lastRequested == GamePhase::Battle);
@@ -354,7 +415,7 @@ TEST_CASE("corpus: Load with a corrupt/truncated file notices and stays -- no cr
     s.handleEvent(h.ctx, rowClick(0));
 
     h.rec.noticeShown = false;
-    REQUIRE_NOTHROW(s.handleEvent(h.ctx, btnClick(kLoadButton)));
+    REQUIRE_NOTHROW(clickButton(s, h.ctx, kLoadButton));
     CHECK(h.rec.noticeShown);
     CHECK_FALSE(h.rec.lastRequested.has_value());
     CHECK_FALSE(h.ctx.pendingBattle);
@@ -386,7 +447,7 @@ TEST_CASE("corpus: failed restore preserves an existing pending battle", "[corpu
         screen.enter(h.ctx);
         screen.handleEvent(h.ctx, rowClick(0));
         h.rec.noticeShown = false;
-        REQUIRE_NOTHROW(screen.handleEvent(h.ctx, btnClick(kLoadButton)));
+        REQUIRE_NOTHROW(clickButton(screen, h.ctx, kLoadButton));
         CHECK(h.rec.noticeShown);
         CHECK_FALSE(h.rec.lastRequested);
         CHECK(h.ctx.pendingBattle.get() == previous);
@@ -405,7 +466,7 @@ TEST_CASE("Delete opens a confirm modal naming the save; files untouched until a
     s.enter(h.ctx);
     s.handleEvent(h.ctx, rowClick(0));  // ALPHA
 
-    s.handleEvent(h.ctx, btnClick(kDeleteButton));
+    clickButton(s, h.ctx, kDeleteButton);
     REQUIRE(s.deleteConfirmOpen());
     CHECK(s.deleteConfirm()->message().find("ALPHA") != std::string::npos);
     CHECK(fs::exists(dir.path() / "SAVEGAME" / "ALPHA.SAV"));
@@ -419,7 +480,7 @@ TEST_CASE("Delete: No/Escape cancels -- nothing is removed") {
     LoadSaveShellScreen s;
     s.enter(h.ctx);
     s.handleEvent(h.ctx, rowClick(0));
-    s.handleEvent(h.ctx, btnClick(kDeleteButton));
+    clickButton(s, h.ctx, kDeleteButton);
     REQUIRE(s.deleteConfirmOpen());
 
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // No
@@ -438,7 +499,7 @@ TEST_CASE("Delete: Yes removes the .sav file and refreshes the list") {
     s.handleEvent(h.ctx, rowClick(0));  // ALPHA
     REQUIRE(s.nameText() == "ALPHA");
 
-    s.handleEvent(h.ctx, btnClick(kDeleteButton));
+    clickButton(s, h.ctx, kDeleteButton);
     REQUIRE(s.deleteConfirmOpen());
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // Yes
     CHECK_FALSE(s.deleteConfirmOpen());
@@ -458,7 +519,7 @@ TEST_CASE("Delete's confirm swallows other input while open") {
     LoadSaveShellScreen s;
     s.enter(h.ctx);
     s.handleEvent(h.ctx, rowClick(0));
-    s.handleEvent(h.ctx, btnClick(kDeleteButton));
+    clickButton(s, h.ctx, kDeleteButton);
     REQUIRE(s.deleteConfirmOpen());
 
     s.handleEvent(h.ctx, UiEvent::text('Z'));  // must NOT reach the name field
@@ -473,8 +534,8 @@ TEST_CASE("Load/Delete with no selection do nothing") {
     s.enter(h.ctx);
 
     h.rec.noticeShown = false;
-    s.handleEvent(h.ctx, btnClick(kLoadButton));
-    s.handleEvent(h.ctx, btnClick(kDeleteButton));
+    clickButton(s, h.ctx, kLoadButton);
+    clickButton(s, h.ctx, kDeleteButton);
     CHECK_FALSE(h.rec.noticeShown);
     CHECK_FALSE(s.deleteConfirmOpen());
     CHECK_FALSE(h.rec.lastRequested.has_value());
@@ -548,7 +609,7 @@ TEST_CASE("Save mode: Save with no pending SaveGame refuses with a notice, write
     s.handleEvent(h.ctx, UiEvent::text('X'));
 
     h.rec.noticeShown = false;
-    s.handleEvent(h.ctx, btnClick(kLoadButton));  // this button is Save in this mode
+    clickButton(s, h.ctx, kLoadButton);  // this button is Save in this mode
     CHECK(h.rec.noticeShown);
     CHECK_FALSE(fs::exists(dir.path() / "SAVEGAME"));
 }
@@ -569,7 +630,11 @@ TEST_CASE("Save mode: Save writes a real file, sets lastSavedName(), and calls o
     s.enter(h.ctx);
 
     for (char c : std::string("MYSAVE")) s.handleEvent(h.ctx, UiEvent::text(c));
-    s.handleEvent(h.ctx, btnClick(kLoadButton));
+    const UiEvent down = buttonDown(kLoadButton);
+    s.handleEvent(h.ctx, down);
+    CHECK_FALSE(dismissed);
+    CHECK_FALSE(fs::exists(h.ctx.userSaveDir / "MYSAVE.sav"));
+    s.handleEvent(h.ctx, UiEvent::mouseUp(down.x, down.y));
 
     CHECK(dismissed);
     CHECK(s.lastSavedName() == "MYSAVE");
@@ -592,7 +657,7 @@ TEST_CASE("Back button returns to the caller (previousPhase)") {
     LoadSaveShellScreen s;
     s.enter(h.ctx);
 
-    s.handleEvent(h.ctx, btnClick(kBackButton));
+    clickButton(s, h.ctx, kBackButton);
     REQUIRE(h.rec.lastRequested.has_value());
     CHECK(*h.rec.lastRequested == GamePhase::MainMenu);
 }
@@ -665,9 +730,7 @@ TEST_CASE("GH #7 fix: the save-name field draws with menuFont, not smallFont") {
     // give the field's ink and gold background different indices; the
     // default all-black master would collapse both to the same nearest
     // index and make ink undetectable regardless of font.
-    std::array<Color, 256> gray{};
-    for (int i = 0; i < 256; ++i) gray[i] = {uint8_t(i), uint8_t(i), uint8_t(i)};
-    h.ctx.palette.setMaster(gray);
+    installGrayPalette(h);
     h.ctx.menuFont = std::make_unique<FontAtlas>(wideSyntheticFont());
     h.ctx.smallFont = std::make_unique<FontAtlas>(narrowSyntheticFont());
 
@@ -781,7 +844,7 @@ TEST_CASE("corpus: Load resumes a campaign save's campaign and clears it for a s
         for (int row = 0; row < 2 && s.nameText() != name; ++row) s.handleEvent(h.ctx, rowClick(row));
         REQUIRE(s.nameText() == name);
         h.rec.noticeShown = false;
-        s.handleEvent(h.ctx, btnClick(kLoadButton));
+        clickButton(s, h.ctx, kLoadButton);
         CHECK_FALSE(h.rec.noticeShown);
     };
 
@@ -803,7 +866,7 @@ TEST_CASE("Stage 55 #290: a right press on a row or Back does nothing (004d4580'
     LoadSaveShellScreen s;
     s.enter(h.ctx);
     h.rec.lastRequested.reset();
-    for (UiEvent e : {rowClick(1), btnClick(kBackButton)}) {
+    for (UiEvent e : {rowClick(1), buttonDown(kBackButton)}) {
         e.rightButton = true;
         s.handleEvent(h.ctx, e);
     }

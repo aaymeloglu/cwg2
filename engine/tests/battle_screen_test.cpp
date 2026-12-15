@@ -6061,6 +6061,12 @@ BattleModel makeSaveableTestModel(int side = 0) {
     return buildFixtureModel(std::move(set), side);
 }
 
+void clickLoadSaveButton(BattleScreen& s, AppContext& ctx, int id) {
+    const Rect r = LoadSaveShellScreen::buttonRect(id);
+    s.handleEvent(ctx, UiEvent::mouseDown(r.x + r.w / 2, r.y + r.h / 2));
+    s.handleEvent(ctx, UiEvent::mouseUp(r.x + r.w / 2, r.y + r.h / 2));
+}
+
 // Opens the File menu and clicks the entry whose command is `cmd` -- the
 // generic sibling of openAbortConfirm() above (that one also asserts a
 // confirm modal opened; kSaveGame/kSaveAs don't always open one, so this
@@ -6147,8 +6153,7 @@ TEST_CASE("Task 4: Save As writes a real file, closes the overlay, and remembers
     // every event" citation), using the shell screen's OWN public geometry,
     // exactly like load_save_screen_test.cpp drives it standalone.
     for (char c : std::string("TESTSAV")) s.handleEvent(h.ctx, UiEvent::text(c));
-    const Rect btn = LoadSaveShellScreen::buttonRect(kLoadButton);  // doubles as Save in this mode
-    s.handleEvent(h.ctx, UiEvent::mouseDown(btn.x + btn.w / 2, btn.y + btn.h / 2));
+    clickLoadSaveButton(s, h.ctx, kLoadButton);
 
     CHECK_FALSE(s.overlayOpen());  // closed itself on a successful save
     CHECK(BattleScreenTestApi::currentSaveNameForTest(s) == "TESTSAV");
@@ -6174,8 +6179,7 @@ TEST_CASE("Task 4: a named quick-save writes straight to the current name, no ov
     // Name it via Save As first (the flow the previous test already proves).
     clickFileMenuEntry(s, h.ctx, menu_cmd::kSaveAs);
     for (char c : std::string("MYBTL")) s.handleEvent(h.ctx, UiEvent::text(c));
-    const Rect saveBtn = LoadSaveShellScreen::buttonRect(kLoadButton);
-    s.handleEvent(h.ctx, UiEvent::mouseDown(saveBtn.x + saveBtn.w / 2, saveBtn.y + saveBtn.h / 2));
+    clickLoadSaveButton(s, h.ctx, kLoadButton);
     REQUIRE(BattleScreenTestApi::currentSaveNameForTest(s) == "MYBTL");
 
     std::string err;
@@ -6276,8 +6280,7 @@ TEST_CASE("Task 4: Load Saved Game routes through the abort confirm; Yes opens L
     // Backing out of the Load overlay is harmless -- the battle is still
     // alive underneath (openLoadShell's own citation on why this differs
     // from kNew/kExit's irreversible abandon).
-    const Rect back = LoadSaveShellScreen::buttonRect(kBackButton);
-    s.handleEvent(h.ctx, UiEvent::mouseDown(back.x + back.w / 2, back.y + back.h / 2));
+    clickLoadSaveButton(s, h.ctx, kBackButton);
     CHECK_FALSE(s.overlayOpen());
     CHECK(s.model().state.units.size() == 2);  // the battle is still right here
 }
@@ -7137,8 +7140,7 @@ TEST_CASE("Stage 39 B1: 651 Yes opens Save As; the panel's close opens the resul
         s.devOpenEndgameReport(h.ctx);
         s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // Yes
         for (char c : std::string("CAMP")) s.handleEvent(h.ctx, UiEvent::text(c));
-        const Rect btn = LoadSaveShellScreen::buttonRect(kLoadButton);  // Save in this mode
-        s.handleEvent(h.ctx, UiEvent::mouseDown(btn.x + btn.w / 2, btn.y + btn.h / 2));
+        clickLoadSaveButton(s, h.ctx, kLoadButton);
         CHECK(fs::exists(h.ctx.userSaveDir / "CAMP.sav"));
         CHECK(resultScreenOpen(s));
         CHECK(log.records.size() == 1);
