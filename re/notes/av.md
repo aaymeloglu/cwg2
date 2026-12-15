@@ -194,11 +194,12 @@ Port: `SfxPlayer::playLooped`/`stop` (keyed by filename, not row id) and
 an optional F at `416e7c`, then A. The port resolves and logs combat immediately, but presents its
 voices, clips and notices only after the approach stops at `45cb64` (#299). For either a plain move or an
 approach, a board-exit question follows the stop at `45c9ed` and precedes any combat cues (#174).
-The port snaps retreat moves and flights, so their voice is bounded
-at stepped hexes x `kMoveStepSeconds` (`RetreatMove::hexes`, `RoutFlight::hexes`): the port's own step
-time standing in for the animated walk, whose per-hex time is 15-16 frames x the move-speed slider
-`[0x5f3df3]` ms (`004c4d00`; the slider is #296). A walk of no stepped hex only stops. Coordinator
-ruling, Stage 53: loop plus stop, and this bound. Pins: `re/export/stage53-evidence/pins-s53-move.md`.
+Orders (`44d55f`), retreats (`44d78b`) and flights (`497d68`) share `BattleScreenInput::startWalk`.
+Retreats and flights pass `fleeing_unit = 1` and loop the Rout voice over the actual steps.
+The presentation queue waits for each voice to stop before the next walk, notice or clip.
+A walk of no stepped hex only stops. In the rally sweep, each call at `497fb9` finishes
+its flight and notices before `497fdd..497fe4` advances to the next unit. Pins in
+`re/export/stage53-evidence/pins-s53-move.md` V1–V6 and C1–C4.
 
 **Movement speed and points (#296).** Both zooms call `004c5ce0`. For a longer-axis
 distance `d`, the count is `(d + 7) >> 2` (`4c5d55`, `4c5dcd`), starting at the origin.
@@ -560,7 +561,7 @@ exact contract the port must mirror:
   tail. `00404260` enters video mode only when clips are on, but before it tests the queue count; an empty
   queue is unreachable with the shipped VIDEO.TXT and WEAPON.TXT. Port (Stage 55, #300):
   `BattleScreen::playCombatClips`, when a clip will play, holds (`AppContext::holdAudio`, the audio pumping,
-  nothing drawn) for the longest of the snapped walks' bound, 0.6 s for a Range > 1 attack (no 0x6b in the
+  nothing drawn) for 0.6 s for a Range > 1 attack (no 0x6b in the
   port, #11), then `SfxPlayer::stopAll`, then the clips. Port bounds: the
   impact voice starts with the Attack voice, the shell sprite is not drawn, and a left press or an advance key
   during the hold stays queued and skips the first clip. Pins: `re/export/stage55-evidence/pins-s55-audio.md`.
@@ -572,7 +573,7 @@ A routed defender then runs `00497760` before the next defender (`48b585..48b598
 The supply-train warning follows that flight's walk (`497d68` then `497e58..497e8f`).
 The attacker's `00498990` follows the defenders, with its withdrawal notice or its own
 `00497760` (`498b21..498bc6`). All precede the wrapper's `00404260` and the report.
-The screen queues each snapped walk and the clips between the corresponding notices.
+The screen queues each animated walk and the clips between the corresponding notices.
 See `re/export/stage55-evidence/pins-s55-audio.md` V1 and V4.
 
 **`video_PlaySmkFile` (`00403d50`) — render position and click-skip**: the

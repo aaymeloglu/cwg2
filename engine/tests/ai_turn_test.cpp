@@ -551,6 +551,7 @@ TEST_CASE("pause-vs-drain regression tooth: a dispatched attack leaves its resul
     const int processedAfterAttack = driver.ordersProcessedThisHalf();
     REQUIRE(processedAfterAttack == 1);
 
+    cwg2::test::finishWalks(s, h.ctx);
     // THE TOOTH: the attack's own result modal must still be open -- if the
     // driver silently auto-dismissed it (the pre-fix-round drainModals()
     // behavior this test guards against), this would already be false.

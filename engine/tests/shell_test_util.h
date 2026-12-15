@@ -241,6 +241,12 @@ inline void pressEnter(BattleScreen& s, AppContext& ctx) {
     if (s.modalOkFlashing()) s.update(ctx, 1.0);
 }
 
+// Walks now separate notices, clips and the report (#296). Advance only the walk,
+// so the next AI order cannot start and a newly opened notice stays visible.
+inline void finishWalks(BattleScreen& s, AppContext& ctx) {
+    for (int i = 0; i < 128 && s.moveAnimating(); ++i) s.update(ctx, 60.0);
+}
+
 inline void dismissEnterModal(BattleScreen& s, AppContext& ctx) {
     if (s.turnModalOpen()) pressEnter(s, ctx);
 }
@@ -253,7 +259,11 @@ inline int runFullHalfSimulatingHuman(AiTurnDriver& driver, BattleScreen& s, App
     while (more) {
         more = driver.tick(ctx);
         ++ticks;
-        if (more && s.turnModalOpen()) pressEnter(s, ctx);
+        finishWalks(s, ctx);
+        if (more && s.turnModalOpen()) {
+            pressEnter(s, ctx);
+            finishWalks(s, ctx);
+        }
     }
     return ticks;
 }

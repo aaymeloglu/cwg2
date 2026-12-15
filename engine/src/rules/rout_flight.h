@@ -92,6 +92,7 @@ struct RoutFlight {
     int stopHexId = kNoFleeTarget;
     int toHexId = -1;
     std::vector<int> hexes;
+    size_t sweepNoticeCount = 0;  // sweep notices belonging to this flight, before the next unit
 };
 
 // 00497760's three exits: kEarlyDelete returns -1 (at its flee target on entry: off the field,

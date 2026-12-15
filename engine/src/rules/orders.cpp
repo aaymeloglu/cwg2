@@ -806,6 +806,7 @@ RoutedRallyResult sweepRoutedUnitsForRally(BattleState& state, int side, const S
             // 00497760(u, 0) (497fb9) for a failed rally, outside any attack.
             RoutFlightResult flight =
                 executeRoutFlight(state, unitIdx, std::nullopt, {unitTypes, weapons, map, tileInfo, terrFx, transFx});
+            flight.record.sweepNoticeCount = flight.notices.size();
             result.routFlights.push_back(flight.record);
             result.routNotices.insert(result.routNotices.end(), flight.notices.begin(), flight.notices.end());
             // flight.supplyCaptured is not reported: the next attack's CR 1 zeroes [0x6026cc] before any read.

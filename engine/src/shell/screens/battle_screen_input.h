@@ -60,6 +60,7 @@ struct MoveAnimation {
     ScreenXY offset(const Camera& camera) const;  // 004c5ce0, from the start of the current step
     // The approach M completes before its A is heard or shown (00416c10, #299).
     std::optional<AttackResult> followingAttack;
+    bool fleeing = false;  // 0045c1e0 param_4. The next queued step waits for this walk.
 };
 
 // Stage 6 Task 10 Step 0 -- the plan's own extraction trigger (Task 8.5's
@@ -535,8 +536,7 @@ public:
     // 0045c1e0's walk voice (#262): 45c3f3 plays the Movement (0) or, for a fleeing unit, the Rout (2) row
     // with loop count 0 (45c3e8, 004af510 -> AIL_set_sample_loop_count), so it repeats until 004af080 ends
     // it with the walk (45cb64, or 45c9ed before the board-exit modal).
-    std::optional<std::string> startWalkVoice(int unitIdx, SoundFxAction action, double seconds);
-    double stepSeconds(int from, int to) const;
+    void startWalk(int unitIdx, int originHex, const std::vector<int>& path, SoundFxAction action);
     void stopWalkVoice(const std::optional<std::string>& wav);
     int walkVoiceStopCountForTest() const { return walkVoiceStops_; }
     // The last walk voice started: its file and its bound in seconds.
@@ -719,6 +719,8 @@ private:
     // Check the approach hex before combat can move the unit or change its value.
     void checkBoardExit(int unitIdx, const std::vector<int>& path);
     // Shared successful-move presentation, in ordinary move ordering.
+    std::optional<std::string> startWalkVoice(int unitIdx, SoundFxAction action, double seconds);
+    double stepSeconds(int from, int to) const;
     void finishMove(int unitIdx, const std::vector<int>& path, int originHex, int outcomeCodeBefore);
 
     std::optional<PendingStackChoiceAttack> pendingStackChoiceAttack_;
