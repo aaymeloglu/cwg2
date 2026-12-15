@@ -500,7 +500,8 @@ bool drainOrderModals(Proc& p, BattleStats* st) {
         } else if (b->resupplyModalOpen()) {
             if (b->resupplyOkFlashing()) p.screens->update(p.ctx, 1.0);  // the OK's flash (#280)
             else p.key(UiKey::Enter);
-        } else if (b->moveAnimating()) {
+        } else if (b->moveAnimating() || b->shellAnimating()) {
+            // The shot and impact finish before the next prompt or order (#308, #177).
             p.screens->update(p.ctx, 1000.0);
         } else {
             return true;
