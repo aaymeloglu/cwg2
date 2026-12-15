@@ -123,27 +123,6 @@ AttackResult BattleScreenInput::finalizeAttack(int unitIdx, int toHexId, AttackO
         if (result.charged) hud_.holdChargeIcon(attackerSide, unitIdx, modeBefore);
         hud_.setUndoEnabled(!undo_.empty());  // resolveAttack CLEARS undo_ on success (gameplay.md §5)
         recomputeMoveRange();  // the attacker's MP/fired state changed -- shading follows
-        // av.md's combat-sound-timing citation: sound plays BEFORE the result
-        // modal (gameplay.md §2's own pin) -- resolveAttack has already run
-        // (this port resolves the whole attack synchronously, unlike the
-        // original's own casualties-after-sound sequencing), so "before the
-        // modal" is this port's own faithful equivalent: play here, in
-        // finalizeAttack, before returning to the caller that opens
-        // presentAttackResult's modal.
-        //
-        // Action 3=Attack (0048aba0/c510/dee0, the three live ordinary
-        // wrappers, av.md's caller census) always plays. Action
-        // 7=ArtyShellImpact is the FUN_00490430/00496490 3-then-7 pairing --
-        // exclusive to the long-range/artillery-duel path in the original,
-        // which this port has no separate code path for (one unified
-        // resolveAttack). Attempting the lookup unconditionally and relying
-        // on SoundFxTable::selectVoice's own miss (no row) is DATA-gated
-        // instead: SOUNDFX.TXT only defines Action 7 rows for the artillery/
-        // naval unit-type ids (1006-1012, corpus-verified, soundfx_test.cpp)
-        // -- equivalent to, and more precise than, inventing a separate
-        // weapon-range/class heuristic this port would otherwise need.
-        playUnitVoice(unitIdx, SoundFxAction::kAttack);
-        playUnitVoice(unitIdx, SoundFxAction::kArtyShellImpact);
         // Stage 11 Task 5: one CHARGE| line per COMMITTED charge (mirroring
         // logRally's own "only executed orders reach here" posture,
         // combat_log.h's own logCharge citation) -- gated on
@@ -169,15 +148,25 @@ AttackResult BattleScreenInput::finalizeAttack(int unitIdx, int toHexId, AttackO
         // DEVIATION (#241; deviations.md row 29): the original's tail re-reads a stale
         // index after a kill earlier in the roster and judges whichever unit slid into this slot.
         closeOrder(unitIdx);
-    } else {
-        // The rejection's sound by refusal code (the 00490330 table). Complete
-        // feasibility has already run before any approach movement.
-        // presentRefusalCue is a no-op for an AI-controlled acting side (00483e50
-        // auto-answers during an AI half), matching presentAttackResult's gate on the
-        // modal (battle_screen.cpp).
-        presentRefusalCue(result.refusal);
     }
+    // 00416c10 submits M before A. Keep resolution and logging synchronous, including for the
+    // computer, but let the walk finish before any feedback from the second ladder (#299).
+    if (opts.beforeApproach && moveAnim_)
+        moveAnim_->followingAttack = result;
+    else
+        presentAttackCue(result);
     return result;
+}
+
+void BattleScreenInput::presentAttackCue(const AttackResult& result) {
+    if (!result.ok) {
+        presentRefusalCue(result.refusal);
+        return;
+    }
+    // 0048aba0/c510/dee0 play action 3. SOUNDFX.TXT gates 00490430's paired impact (action 7)
+    // by unit type, with rows only for artillery and naval types (1006..1012).
+    playUnitVoice(result.attackerIdx, SoundFxAction::kAttack);
+    playUnitVoice(result.attackerIdx, SoundFxAction::kArtyShellImpact);
 }
 
 bool BattleScreenInput::attackWouldExecute(int attackerIdx, int targetHexId) const {

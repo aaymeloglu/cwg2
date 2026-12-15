@@ -1241,6 +1241,14 @@ TEST_CASE("Stage 6 pass 5 item 2: attack-clicking a DISTANT reachable enemy move
     REQUIRE(atkBefore != nullptr);
     CHECK(atkBefore->count(507) == 1);  // E: move-and-attack fully affordable -- UNSHADED
 
+    using T = BattleScreenTestApi;
+    int clips = 0;
+    h.ctx.playClip = [&](const std::string&) {
+        CHECK_FALSE(s.moveAnimating());
+        CHECK(T::devWalkVoiceStopCount(s) == 1);
+        CHECK(T::devUnitVoiceCount(s, SoundFxAction::kAttack) == 1);
+        ++clips;
+    };
     // Left-click enemy E's distant hex (507 = col 5, row 7).
     const ScreenXY sxy = hexToScreen(*s.camera(), 5, 7);
     s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));
@@ -1252,7 +1260,22 @@ TEST_CASE("Stage 6 pass 5 item 2: attack-clicking a DISTANT reachable enemy move
     CHECK(s.model().state.units[0].fired);                   // the attack marked fired
     CHECK(s.model().state.units[0].mp == 0);                 // attacking ends the turn (item 3)
     CHECK(s.moveAnimating());                                // the walk animation was started (item 2 step 3)
-    CHECK(s.turnModalOpen());                                // presentAttackResult's own result modal
+    // #299: the walk (including its voice) finishes before the volley and the report.
+    const auto resolved = s.model().state;
+    s.handleEvent(h.ctx, UiEvent::ctrl('T'));
+    s.update(h.ctx, 0.001);
+    CHECK(s.model().state == resolved);
+    CHECK_FALSE(s.turnModalOpen());
+    CHECK(T::devUnitVoiceCount(s, SoundFxAction::kAttack) == 0);
+    CHECK(T::devWalkVoiceStopCount(s) == 0);
+    CHECK(clips == 0);
+    s.update(h.ctx, 10.0);
+    CHECK_FALSE(s.moveAnimating());
+    CHECK(T::devWalkVoiceStopCount(s) == 1);
+    CHECK(T::devUnitVoiceCount(s, SoundFxAction::kAttack) == 1);
+    CHECK(clips > 0);
+    CHECK(s.turnModalOpen());
+    CHECK(s.model().state == resolved);
 }
 
 TEST_CASE("Stage 6 pass 5 item 2: a move-and-attack whose reform is UNAFFORDABLE rejects with "
@@ -1485,7 +1508,7 @@ TEST_CASE("Stage 7 Task 9: a real attack click plays the bridge-matched combat c
 }
 
 TEST_CASE("#300: the clip queue first holds for the longest of the snapped walks, a Range > 1 attack's fire and "
-          "impact, and an approach walk, then ends every sound [RE 45c3f3..45cb64 and 4909b5..490bc1 before "
+          "impact, then ends every sound [RE 45c3f3..45cb64 and 4909b5..490bc1 before "
           "00404260; 00403aa0 403d37 -> 004af7b0]",
           "[stage55]") {
     Harness h;
@@ -1516,7 +1539,7 @@ TEST_CASE("#300: the clip queue first holds for the longest of the snapped walks
     // voices in one frame.
     r.retreatMoves = {RetreatMove{1, {507, 508}}};
     r.routFlights = {RoutFlight{1, RoutExit::kFled, 508, 511, 511, {509, 510, 511}}};
-    sfx.startForTest("Atk.wav", {1, 2, 3}, /*loop=*/false);  // the Attack voice finalizeAttack started
+    sfx.startForTest("Atk.wav", {1, 2, 3}, /*loop=*/false);  // the Attack voice presentAttackCue started
     s.presentAttackResult(h.ctx, r);
     REQUIRE(events.size() >= 2);
     CHECK(events[0] == "hold");
@@ -1551,22 +1574,6 @@ TEST_CASE("#300: the clip queue first holds for the longest of the snapped walks
     CHECK(holds[0] == kRangedFireSeconds);
     CHECK(kRangedFireSeconds == 0.6);
     r.dispatch = CombatDispatch::kMelee;
-
-    // An approach walk still in flight (#299): its remaining bound. A fresh screen, as the result modals
-    // above are still open.
-    {
-        BattleScreen w(makeAdjacentAttackModel());
-        w.enter(h.ctx);
-        w.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
-        REQUIRE(*w.model().selectedUnit == 0);
-        REQUIRE(w.devIssueMove(5, 3).ok);  // 505 -> 503: two steps
-        REQUIRE(w.moveAnimating());
-        holds.clear();
-        sfx.startForTest("Atk.wav", {1, 2, 3}, /*loop=*/false);
-        w.presentAttackResult(h.ctx, r);
-        REQUIRE(holds.size() == 1);
-        CHECK(holds[0] == 2 * kMoveStepSeconds);
-    }
 
     // Clips off: 00404260 enters no video mode, so nothing waits and nothing is stopped.
     Prefs prefs;

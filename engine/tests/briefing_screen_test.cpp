@@ -176,6 +176,7 @@ BattleModel makeLongTestModel() {
 
 void clickAt(BriefingScreen& s, AppContext& ctx, const Rect& r) {
     s.handleEvent(ctx, UiEvent::mouseDown(r.x + r.w / 2, r.y + r.h / 2));
+    s.handleEvent(ctx, UiEvent::mouseUp(r.x + r.w / 2, r.y + r.h / 2));
 }
 
 }  // namespace
@@ -386,7 +387,7 @@ TEST_CASE("GH #7 fix [RE FUN_00449750 -> FUN_004d5c80(0xffffffff, ...)]: the nam
     CHECK_FALSE(sawOldOverrideInk);  // the old hardcoded override ink does NOT
 }
 
-TEST_CASE("scroll button advances one line per click; clamps at the end", "[briefing]") {
+TEST_CASE("Briefing arrows repeat while captured and stop at either limit", "[briefing]") {
     Harness h;
     BriefingScreen s(makeLongTestModel());
     s.enter(h.ctx);
@@ -395,17 +396,28 @@ TEST_CASE("scroll button advances one line per click; clamps at the end", "[brie
     // any other -- an empty final segment).
     REQUIRE(s.textLines().size() == 61);
 
+    clickAt(s, h.ctx, BriefingScreen::upArrowRect());
     CHECK(s.scrollLine() == 0);
-    clickAt(s, h.ctx, BriefingScreen::scrollButtonRect());
+    s.handleEvent(h.ctx, UiEvent::mouseDown(57, 408));  // inclusive bottom right
     CHECK(s.scrollLine() == 1);
-    clickAt(s, h.ctx, BriefingScreen::scrollButtonRect());
+    s.handleEvent(h.ctx, UiEvent::mouseMove(100, 420));
+    s.update(h.ctx, 0.001);
     CHECK(s.scrollLine() == 2);
+    s.update(h.ctx, 0.031);
+    CHECK(s.scrollLine() == 2);
+    s.update(h.ctx, 0.001);
+    CHECK(s.scrollLine() == 3);
+    s.handleEvent(h.ctx, UiEvent::mouseUp(100, 420));
+    s.update(h.ctx, 0.1);
+    CHECK(s.scrollLine() == 3);
+    clickAt(s, h.ctx, BriefingScreen::upArrowRect());
+    CHECK(s.scrollLine() == 1);  // press plus the first idle tick
 
     // Clicking far past the end clamps rather than going negative-visible.
-    for (int i = 0; i < 100; ++i) clickAt(s, h.ctx, BriefingScreen::scrollButtonRect());
+    for (int i = 0; i < 100; ++i) clickAt(s, h.ctx, BriefingScreen::downArrowRect());
     const int clamped = s.scrollLine();
     REQUIRE(clamped > 2);  // it did move past the earlier clicks
-    clickAt(s, h.ctx, BriefingScreen::scrollButtonRect());
+    clickAt(s, h.ctx, BriefingScreen::downArrowRect());
     CHECK(s.scrollLine() == clamped);  // no further movement once maxed
 }
 
@@ -442,13 +454,59 @@ TEST_CASE("start button pushes GamePhase::Battle with the model", "[briefing]") 
     s.enter(h.ctx);
 
     CHECK_FALSE(s.started());
-    clickAt(s, h.ctx, BriefingScreen::startButtonRect());
+    s.handleEvent(h.ctx, UiEvent::mouseDown(560, 392));
+    CHECK_FALSE(s.started());
+    s.handleEvent(h.ctx, UiEvent::mouseUp(603, 411));
+    CHECK_FALSE(s.started());
+    s.handleEvent(h.ctx, UiEvent::mouseDown(602, 411));
+    s.handleEvent(h.ctx, UiEvent::mouseUp(602, 411));
     CHECK(s.started());
     REQUIRE(rec.lastRequested.has_value());
     CHECK(*rec.lastRequested == GamePhase::Battle);
     REQUIRE(h.ctx.pendingBattle != nullptr);
     CHECK(h.ctx.pendingBattle->set.info.fullName == "Test Battle");
     CHECK(h.ctx.pendingBattle->intelligenceNoticePending);
+}
+
+TEST_CASE("Briefing and Objectives show distinct MOUSE01 buttons and hide unavailable arrows", "[briefing]") {
+    Harness h;
+    const fs::path mouse = cwg2::test::bundledGamePaths().picsDir() / "MOUSE01.LBM";
+    fs::copy_file(mouse, h.ctx.paths.picsDir() / "MOUSE01.LBM");
+    const auto sheet = loadLbm(mouse);
+    BriefingScreen s(makeLongTestModel());
+    int closes = 0;
+    bool objectives = false;
+    SECTION("Start") {}
+    SECTION("Done") {
+        objectives = true;
+        s.setObjectivesReportMode([&](AppContext&) { ++closes; });
+    }
+    s.enter(h.ctx);
+    IndexedFramebuffer fb;
+    const auto matches = [&](Rect cut, int x, int y) {
+        for (int j = 0; j < cut.h; ++j)
+            for (int i = 0; i < cut.w; ++i) {
+                const auto ink = sheet.pixels[size_t((cut.y + j) * sheet.width + cut.x + i)];
+                if (fb.pixel(x + i, y + j) != (ink ? ink : 60)) return false;  // 60 is the backdrop
+            }
+        return true;
+    };
+    s.render(h.ctx, fb);
+    CHECK_FALSE(matches({17, 240, 27, 35}, 30, 29));
+    CHECK(matches({44, 240, 27, 35}, 30, 373));
+    CHECK(matches(objectives ? Rect{222, 352, 35, 17} : Rect{76, 240, 42, 19}, 560, 392));
+    s.handleEvent(h.ctx, UiEvent::mouseDown(31, 374));
+    s.render(h.ctx, fb);
+    CHECK(matches({17, 240, 27, 35}, 30, 29));
+    CHECK(matches({44, 276, 27, 35}, 30, 373));
+    s.handleEvent(h.ctx, UiEvent::mouseUp(31, 374));
+    s.handleEvent(h.ctx, UiEvent::mouseDown(599, 398));
+    s.render(h.ctx, fb);
+    CHECK(matches(objectives ? Rect{257, 352, 35, 17} : Rect{76, 260, 42, 19}, 560, 392));
+    CHECK(closes == 0);
+    s.handleEvent(h.ctx, UiEvent::mouseUp(599, 398));
+    CHECK(closes == (objectives ? 1 : 0));
+    CHECK(s.started() == !objectives);
 }
 
 TEST_CASE("Enter also starts; a second start is a no-op", "[briefing]") {
@@ -674,7 +732,7 @@ BattleModel missingFtdModel(const std::string& ftdName) {
 }
 
 void checkDoesNotScroll(BriefingScreen& s, AppContext& ctx) {
-    clickAt(s, ctx, BriefingScreen::scrollButtonRect());
+    clickAt(s, ctx, BriefingScreen::downArrowRect());
     s.handleEvent(ctx, UiEvent::key(UiKey::PageDown));
     s.handleEvent(ctx, UiEvent::mouseWheel(0, 0, -1));
     CHECK(s.scrollLine() == 0);
@@ -784,11 +842,11 @@ TEST_CASE("Stage 55 #290: a right press on the scroll arrow or START does nothin
     h.ctx.screens = &rec;
     BriefingScreen s(makeLongTestModel());
     s.enter(h.ctx);
-    for (const Rect& r : {BriefingScreen::scrollButtonRect(), BriefingScreen::startButtonRect()})
+    for (const Rect& r : {BriefingScreen::downArrowRect(), BriefingScreen::startButtonRect()})
         s.handleEvent(h.ctx, UiEvent::mouseDown(r.x + r.w / 2, r.y + r.h / 2, /*right=*/true));
     CHECK(s.scrollLine() == 0);
     CHECK_FALSE(s.started());
     CHECK_FALSE(rec.lastRequested.has_value());
-    clickAt(s, h.ctx, BriefingScreen::scrollButtonRect());
-    CHECK(s.scrollLine() == 1);
+    clickAt(s, h.ctx, BriefingScreen::downArrowRect());
+    CHECK(s.scrollLine() == 2);
 }
