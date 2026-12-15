@@ -776,20 +776,18 @@ bool BattleScreen::pressHudButton(const UiEvent& e) {
         if (!aiTurn) pressButtonBar1(index);
         return true;
     }
-    // ButtonBar2 (0048a110) zone 0x35a, the Command Tent: 004869b0(1) heads the window's
-    // WM_LBUTTONDOWN, so a refused click is silent and unflashed (#246). panelClicksRefused() refuses
-    // every AI half; the original refuses only side 1's (DEVIATION #252, deviations.md row 30). It
-    // does not test g_CampaignSideFlag, unlike menu command 0x9c74. An open tent pauses the AI's tick
-    // (update()'s overlay_ gate) until closed.
+    // ButtonBar2 (0048a110) checks 004869b0(1) before either button's feedback (#246, #249).
+    // panelClicksRefused includes deviation 30 (#252). The Tent button (0x35a) has no
+    // g_CampaignSideFlag test, unlike menu command 0x9c74.
     if (hud_.buttonClicked(e, BattleHud::kTentButtonIndex)) {
         if (!panelClicksRefused())
             startButtonPress(BattleHud::kTentButtonIndex, [this](AppContext& c) { openCommandTent(c); });
         return true;
     }
-    // Zone 0x359, the menu toggle (FUN_004d2d10): shows/hides the top menu strip. The original refuses it on
-    // the computer's half (004869b0(1) heads 0048a110); the port does not yet (#249).
+    // Zone 0x359 toggles the strip (004d2d10).
     if (hud_.buttonClicked(e, BattleHud::kMenuButtonIndex)) {
-        startButtonPress(BattleHud::kMenuButtonIndex, [this](AppContext&) { toggleMenuBar(); });
+        if (!panelClicksRefused())
+            startButtonPress(BattleHud::kMenuButtonIndex, [this](AppContext&) { toggleMenuBar(); });
         return true;
     }
     return false;

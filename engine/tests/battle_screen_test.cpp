@@ -5393,6 +5393,36 @@ TEST_CASE("Task 14: the HUD menu button toggles the bar and shifts map content")
     CHECK(hexToScreen(*s.camera(), 0, 0).y == yBefore);
 }
 
+TEST_CASE("#249: ButtonBar2 refuses the menu toggle before feedback on a blocked half", "[menu249]") {
+    const auto check = [](std::array<bool, 2> ai, int current, bool allowed) {
+        CAPTURE(ai, current, allowed);
+        Harness h;
+        installMenuFont(h.ctx);
+        BattleModel m = makeTestModel(ai[0] ? 1 : 0);
+        m.state.aiControlled = ai;
+        m.state.currentSide = current;
+        BattleScreen s(std::move(m));
+        s.enter(h.ctx);
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        REQUIRE_FALSE(s.turnModalOpen());
+        REQUIRE(s.model().state.currentSide == current);
+        REQUIRE_FALSE(s.menuBar().barVisible());
+        for (bool visible : {false, true}) {
+            if (visible) s.devShowMenuBar();
+            const int sounds = butpresses(s);
+            CHECK(pressHudButton(s, h.ctx, BattleHud::kMenuButtonIndex) == allowed);
+            CHECK(butpresses(s) == sounds + int(allowed));
+            CHECK(s.menuBar().barVisible() == (visible != allowed));
+        }
+    };
+    for (int side : {0, 1}) {
+        check({false, false}, side, true);
+        check({false, true}, side, side == 0);
+        check({true, false}, side, side == 1);  // deviation 30 (#252)
+        check({true, true}, side, side == 0);
+    }
+}
+
 TEST_CASE("Task 14: the menu bar opens the Command Tent directly") {
     Harness h;
     installMenuFont(h.ctx);
@@ -5650,7 +5680,7 @@ TEST_CASE("Task 15 fix round wave 2: the menu bar's End Turn command is greyed "
     REQUIRE(s.model().state.currentSide == 0);
     REQUIRE(s.aiControlled(0));
 
-    REQUIRE(pressHudButton(s, h.ctx, BattleHud::kMenuButtonIndex));  // show the bar
+    s.devShowMenuBar();  // Already open at handover. The HUD toggle is refused here (#249).
     CHECK_FALSE(s.menuBar().enabled(menu_cmd::kEndTurn));  // greyed for the AI's own half
 
     s.handleEvent(h.ctx, clickHeaderOf(s.menuBar(), 1));  // "Game Controls"

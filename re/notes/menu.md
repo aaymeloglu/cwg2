@@ -131,6 +131,15 @@ open item if a future task needs them (possibly an older build's menu, or a
 network/lobby-context menu bar not reached from the battle phases this pass
 traced).
 
+## HUD menu toggle (#249)
+
+ButtonBar2 (`0048a110`) calls `input_CanHumanAct(1)` (`004869b0`) on
+`WM_LBUTTONDOWN` before testing either zone. Only an accepted click on
+`0x359` plays button feedback (`00485090`) and calls `004d2d10(1,0)`.
+Refusal leaves the strip as it was, with no sound or flash. The port uses
+the same `panelClicksRefused()` check as the Tent button, including deviation
+30 (#252) for the computer's half when the human plays the Union.
+
 ## Handler map — `state_ProcessMenuCommand` (`004d03b0`), read directly
 
 The full `switch(command)` body was read end to end (not inferred from the

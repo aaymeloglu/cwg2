@@ -292,6 +292,7 @@ TEST_CASE("Next and Previous are refused on the AI's half and under a modal", "[
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
     REQUIRE(selected(s) == kA);
 
+    REQUIRE(pressHudButton(s, h.ctx, BattleHud::kMenuButtonIndex));  // leave the bar open for the AI half
     // 004869b0(1): the computer's half.
     BattleScreenTestApi::setAiSide(s, 0, true);
     CHECK(press(s, h, "=-nP") == std::vector<int>{kA, kA, kA, kA});
@@ -566,6 +567,7 @@ TEST_CASE("Skip with a selection outside the queue flags nothing and starts from
     CHECK(press(s, h, "s") == std::vector<int>{kA});
     for (const int u : {kA, kB, kC, kD}) CHECK_FALSE(done(s, u));
 
+    REQUIRE(pressHudButton(s, h.ctx, BattleHud::kMenuButtonIndex));  // leave the bar open for the AI half
     BattleScreenTestApi::setAiSide(s, 0, true);  // 0044a5d0 under g_AiAutoPlay
     CHECK(press(s, h, "sS") == std::vector<int>{kA, kA});
     clickMenu(s, h, menu_cmd::kSkipUnit);
