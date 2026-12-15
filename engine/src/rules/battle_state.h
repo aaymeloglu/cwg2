@@ -119,12 +119,8 @@ struct BattleUnit {
     // clears this" compensating deviation is gone now that the real block
     // is in place.
     int outcomeCode = kOutcomeActive;
-    // +0xd8: morale-history input. Ported writers (combat.h's own
-    // `historyTerm` citation has the full trail): the melee CR 0x18 site,
-    // the manual Rally 'Y'/'B' pair (`orders::commitManualRally`), and, as
-    // of Stage 11 Task 4, the Charge attack option (`resolveAttack`'s own
-    // the accepted Charge (`AttackOptions::eligibility.charge == ChargeIntent::kAccepted`) path). NOT ported: the per-attack writer
-    // 00467c80/00467a60 and the per-turn decay 00467bf0 (#42).
+    // +0xd8: morale-history input (combat.h, historyTerm). The ending side's
+    // history decays at 00467bf0. See re/notes/history.md for the writers under #42.
     int historyStat = 0;
     bool spotted = true;  // +0xf4, seen by the opposing side (00434300).
 

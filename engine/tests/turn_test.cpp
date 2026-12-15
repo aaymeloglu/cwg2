@@ -83,6 +83,30 @@ void blockNeighbours(ScenarioMap& map, int hexId) {
 
 }  // namespace
 
+TEST_CASE("closeHalf decays only the ending roster's history before the flip", "[history42]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    for (const auto& [before, after] : {std::pair{0, 0}, {1, 0}, {-3, 0}, {25, 21}, {-26, -18}, {100, 84}}) {
+        CAPTURE(before);
+        BattleState st = buildBattleState(makeSet({makeUnit(1000, 0, 101, 0, 9001),
+                                                   makeUnit(1001, 0, 202, 0, 9001),
+                                                   makeUnit(2000, 1, 303, 0, 9002)}, unitTypes));
+        st.units[0].historyStat = before;
+        st.units[0].stat9 = 63;
+        st.units[1].historyStat = 10;
+        st.units[1].outcomeCode = kOutcomeRemoved;
+        st.units[2].historyStat = -50;
+        TurnController::closeHalf(st, turnTables(unitTypes), true);
+        CHECK(st.units[0].historyStat == after);
+        CHECK(st.units[0].stat9 == 63);
+        CHECK(st.units[1].historyStat == 10);
+        CHECK(st.units[2].historyStat == -50);
+        TurnController::startNextHalf(st, turnTables(unitTypes), {});
+        TurnController::closeHalf(st, turnTables(unitTypes), false);
+        CHECK(st.units[0].historyStat == after);
+        CHECK(st.units[2].historyStat == -42);
+    }
+}
+
 TEST_CASE("endHalf flips currentSide without advancing the turn on the first half's end") {
     const SpreadTable unitTypes = makeUnitTypes();
     ScenarioSet set = makeSet({}, unitTypes);

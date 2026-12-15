@@ -85,19 +85,9 @@ struct EndHalfResult {
 // REFUTED by Task 7 spec review's callgraph re-walk -- see orders.md §5c's
 // own REFUTED note for the full story; this comment reflects the corrected
 // picture only):
-//   1. end-half work for the ENDING side: state_EndSideHalf itself (TOP of
-//      the original function, BEFORE the phase/side flip) was never chased
-//      past its on-board (vestigial) reinforcement pass -- nothing ported
-//      from IT -- but state_AdvanceTurnCampaign's own 004c0070 wrapper
-//      (ui.tsv:404) runs alongside it: a reinforcement-arrival pass
-//      (state_ArriveReinforcements(g_CurrentPlayer,g_CurrentTurn, <a 3rd
-//      argument the callee never reads>)) for the ending side, at the turn
-//      value still in effect -- another chance for any due reinforcement
-//      (+0x98 <= turn) no hex admitted so far, before control passes to the
-//      other side. Real placements (state.units/unitsByHex_ mutate), surfaced in
-//      EndHalfResult::endingSideArrivals (round-3: NOT suppressed -- the
-//      original mode-flag reading that justified suppressing this is
-//      refuted).
+//   1. Run the ending side's reinforcement pass at the current turn, reporting
+//      arrivals in EndHalfResult::endingSideArrivals. Decay that side's morale
+//      history, then accrue held-hex VP.
 //   2. flip currentSide.
 //   3. turn++ AND the day/night schedule-index advance, as ONE event, ONLY
 //      on the 0x3a1->0x3a0 transition (i.e. only when side 0's/the first
@@ -121,8 +111,8 @@ struct EndHalfResult {
 // `tables` are the rule tables BattleState was built against (BattleUnit::unitTypeIdx indexes
 // tables.unitTypes); arrival admission reads the map and terrain tables.
 //
-// The ending side's work runs before the flip in 004bf710: its 004c0070 arrivals, then the held-hex
-// accrual 0045a8a0 (4bf7bf, rules/vp_accrual.h), both ahead of 4bf7c7's phase test. The port's battle
+// The ending side's work runs before the flip in 004bf710: 004c0070 arrivals, 00467bf0 history decay
+// and 0045a8a0 VP accrual (4bf7bf), all ahead of 4bf7c7's phase test. The port's battle
 // end check (checkBattleEnd) sits between that work and the flip, so a caller that checks the end
 // calls closeHalf, then checkBattleEnd, then startNextHalf; endHalf is the two halves composed.
 // `dayHalf` is TURNTIME column 2 == 0 at the ending half's schedule row (isDayHalf), the drift's day test.
@@ -131,7 +121,7 @@ public:
     static EndHalfResult endHalf(BattleState& state, const RuleTables& tables, bool dayHalf,
                                  const std::function<bool(BattleState&)>& beforeNewSideStart = {});
 
-    // Step 1 for the ending side (state.currentSide): its arrivals, then 0045a8a0. Returns the arrivals
+    // Step 1 for the ending side (state.currentSide): arrivals, history decay and VP. Returns the arrivals
     // for startNextHalf to report in EndHalfResult::endingSideArrivals.
     static std::vector<ArrivalInfo> closeHalf(BattleState& state, const RuleTables& tables, bool dayHalf);
     // Steps 2..3 only. An empty half during scenario setup flips without arrivals or a reset.
