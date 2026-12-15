@@ -1751,3 +1751,46 @@ half. With `--scenario 3VICKS2 --side 0 --ai-side 1 --ai-ticks 400`, the
 combat log contains only its header. Adding `--end-turn 1` gives a turn
 transition followed by computer orders in the same 400 ticks. When the
 human regains control, another human End Turn is needed for the next plan.
+
+## Group target assignment (#17)
+
+### Nearby enemies
+
+The AI lane keeps `findNearbyEnemyUnits` and the distance scorer, moves
+usage into group emission and tests both fallback routes and the radius
+boundary. The recorded combat replays do not contain planner candidate lists.
+
+- `4a80df..4a8115` passes radius **3** and group +0xc to `00437e60`,
+  then the same objective as the fallback argument to `00437250`.
+  Only the second search in decision 0xc uses radius 10 (`4a8426`).
+  `437ea2..437ee2` takes up to 20 opposing entries with arrival +0x98
+  at most zero within the inclusive radius. The port excludes dead slots
+  it retains in the active vector after deletion.
+- `437253..437262` clears 20 counters at entry, once per group phase.
+  `4372d3..437329` keeps the first strictly nearest enemy to each member
+  among slots used fewer than twice. `43732b..43736e` takes the first
+  listed enemy when all slots are full, without incrementing its count.
+  An empty list uses the supplied fallback and still queues action 6
+  (`437385..4373aa`). Other groups get fresh counters.
+
+### Friendly positions
+
+The AI lane uses `originalHexOnMap` in the friendly gatherer, applies
+the assignment gates around `scoreFriendlyHex` and `scoreEngineerHex`,
+and tests objective location, exclusions, ties, usage and both fallbacks.
+
+- Decisions 8, 10 and non-org 0xb gather within three of group +0xc
+  and pass that same objective as fallback (`4a81f2..4a822d`,
+  `4a82a9..4a82e4`, `4a836b..4a83a6`). Only 10 excludes the
+  scoring unit's current cell. `437c7f..437cf7` scans column first,
+  then row, checking playable coordinates, inclusive distance, then
+  empty or first occupant friendly. The width comparison on the high
+  row at `437c22` cannot add or lose a valid in-radius cell because
+  `00475620` and the distance test still run.
+- `436769` clears the flags. `4367fe..436867` accepts unused slots
+  and takes only strict improvements over −99999, using `00436c90`
+  for class 2 and `004369e0` otherwise. `436877..4368ad` marks the
+  winning slot once. With candidates but no winner it uses slot zero,
+  even if excluded, without marking. An empty list gets the fallback
+  (`4368ca..4368eb`). All three paths queue action 9. With no map
+  the port supplies an empty list.

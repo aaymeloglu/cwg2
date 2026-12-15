@@ -454,7 +454,7 @@ void applyObjectiveHysteresis(const BattleState& state, AiGroup& g, const Spread
 
 void emitForGroup(const BattleState& state, AiGroup& g, int groupIndex, const SpreadTable& unitTypes,
                   const SpreadTable& weapons, const AiPrefs& prefs, const AiMapContext& mapCtx,
-                  int strategy, int totalTurns, Rng& chanceRng, AiTargetUsage& usage,
+                  int strategy, int totalTurns, Rng& chanceRng,
                   std::vector<AiOrder>& orders) {
     if (!g.active || g.phase0.empty()) return;
 
@@ -487,6 +487,8 @@ void emitForGroup(const BattleState& state, AiGroup& g, int groupIndex, const Sp
         }
     }
 
+    // Each assignment call clears its own counters (437262, 436629, 436769).
+    AiTargetUsage usage;
     for (int unitIdx : g.phase0) {
         auto order = emitArmForUnit(state, unitIdx, groupIndex, g, decision, unitTypes, weapons, prefs,
                                     mapCtx, strategy, &usage);
@@ -748,15 +750,16 @@ int scoreAttackTargetHex(const BattleState& state, int unitIdx, int hexId, const
 
 // ---- Wave 8 Task H: the three candidate gatherers -------------------------
 
-std::vector<int> findNearbyFriendlyHexes(const BattleState& state, int unitIdx, int centerHex, int radius) {
+std::vector<int> findNearbyFriendlyHexes(const BattleState& state, int unitIdx, int centerHex, int radius,
+                                         const ScenarioMap& map) {
     std::vector<int> out;
     if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return out;
     const auto& u = state.units[size_t(unitIdx)];
-    const int col0 = centerHex / 100, row0 = centerHex % 100;
+    const auto [col0, row0] = hexColRow(centerHex);
     for (int c = col0 - radius; c <= col0 + radius; ++c) {
         for (int r = row0 - radius; r <= row0 + radius; ++r) {
-            if (c < 0 || r < 0) continue;  // on-board sanity filter (this file's own established convention)
-            const int hex = c * 100 + r;
+            if (!originalHexOnMap(map, c, r)) continue;  // 437c7f
+            const int hex = hexIdOf(c, r);
             if (hexDistance(centerHex, hex) > radius) continue;
             const auto& occ = state.unitsAt(hex);
             const bool friendlyOrEmpty = occ.empty() || state.units[size_t(occ.front())].side == u.side;
@@ -827,25 +830,23 @@ std::vector<int> findNearbyEnemyUnits(const BattleState& state, int unitIdx, int
     return out;
 }
 
-// ---- Wave 8 Task H: the three combinators (APPROXIMATION -- see header) ---
+// ---- Group assignment ---------------------------------------------------
 
-std::optional<int> bestScoredFriendlyHex(const BattleState& state, int unitIdx,
+std::optional<int> bestScoredFriendlyHex(const BattleState& state, int unitIdx, int objectiveHex,
                                          const SpreadTable& unitTypes, const SpreadTable& weapons,
                                          const AiPrefs& prefs, const AiMapContext& mapCtx,
                                          int globalStrategy, bool excludeOwnHex, AiTargetUsage* usage) {
-    if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return std::nullopt;
+    if (unitIdx < 0 || size_t(unitIdx) >= state.units.size() || !mapCtx.map) return std::nullopt;
+    const auto candidates = findNearbyFriendlyHexes(state, unitIdx, objectiveHex, 3, *mapCtx.map);
+    if (candidates.empty()) return std::nullopt;
     const auto& u = state.units[size_t(unitIdx)];
-    const std::vector<int> candidates = findNearbyFriendlyHexes(state, unitIdx, u.hexId, 3);
     const bool isEngineer = unitClassOf(u, unitTypes) == 2;
 
     int bestHex = -1;
-    int bestScore = INT_MIN;
+    int bestScore = -99999;  // 4367fe
     for (int hex : candidates) {
         if (excludeOwnHex && hex == u.hexId) continue;
-        if (usage) {
-            const auto it = usage->hexCount.find(hex);
-            if (it != usage->hexCount.end() && it->second >= 2) continue;  // usage cap
-        }
+        if (usage && usage->hexCount.contains(hex)) continue;
         const int score = isEngineer ? scoreEngineerHex(state, unitIdx, hex, globalStrategy, mapCtx)
                                      : scoreFriendlyHex(state, unitIdx, hex, unitTypes, weapons, prefs, mapCtx);
         if (score > bestScore) {
@@ -853,8 +854,8 @@ std::optional<int> bestScoredFriendlyHex(const BattleState& state, int unitIdx,
             bestHex = hex;
         }
     }
-    if (bestHex < 0) return std::nullopt;
-    if (usage) ++usage->hexCount[bestHex];
+    if (bestHex < 0) return candidates.front();  // 436881, no usage write
+    if (usage) usage->hexCount[bestHex] = 1;
     return bestHex;
 }
 
@@ -897,7 +898,11 @@ std::optional<int> nearestUnusedEnemyTarget(const BattleState& state, int unitId
             bestUnit = idx;
         }
     }
-    if (bestUnit < 0) return std::nullopt;
+    // 437335..43736e still uses the first enemy after every slot fills.
+    if (bestUnit < 0) {
+        if (candidates.empty()) return std::nullopt;
+        return state.units[size_t(candidates.front())].hexId;
+    }
     if (usage) ++usage->enemyUnitIndexCount[bestUnit];
     return state.units[size_t(bestUnit)].hexId;
 }
@@ -911,12 +916,7 @@ std::optional<AiOrder> emitArmForUnit(const BattleState& state, int unitIdx, int
     o.unitNum = unitIdx;
     o.groupIndex = groupIndex;
 
-    // The shared shouldDigInInstead-gated shape -- cases 2/3/5/7 ONLY
-    // [RE ai.md "the recurring dig-in-instead gate, cases 2/3/5/7"]. Do NOT
-    // reuse this for 6/8/10/0xb-else/0xc: ai.md's Task 12 fix round pins
-    // "every observed re-queued action from this family (3, 6, 9) is
-    // combat/positioning-adjacent, never Rest or Dig-In" -- those five arms
-    // use moveToCombatLineUnconditional below instead.
+    // Only cases 2/3/5/7 use this gate (004a7bb0).
     auto digInOr = [&](int otherwiseAction, int otherwiseTarget) {
         if (shouldDigInInstead(state, unitIdx)) {
             o.action = AiAction::kDigIn;
@@ -928,49 +928,13 @@ std::optional<AiOrder> emitArmForUnit(const BattleState& state, int unitIdx, int
         o.auxTarget = ownHex;  // "unit's own cached hex id (+0x8c)" [RE ai.md]
     };
 
-    // Cases 6/8/10/0xb-else/0xc's own unconditional shape (ai.md Task 12 fix
-    // round: "every observed re-queued action from this family (3, 6, 9) is
-    // combat/positioning-adjacent, never Rest or Dig-In"). These five arms
-    // normally redirect through a planner-exclusive scorer/queue-writer pair
-    // whose interiors ai.md leaves unopened; this port's "smallest
-    // approximation" stands in with Move-to-Combat-Line -- but, per the pin
-    // above, WITHOUT the shouldDigInInstead gate cases 2/3/5/7 use (that gate
-    // belongs only to that family). Builds the same order digInOr's own
-    // false-branch would, byte-identical, just unconditionally.
-    auto moveToCombatLineUnconditional = [&]() {
-        o.action = AiAction::kMoveToCombatLine;
-        o.targetHex = kAiCombatLineSentinelHex;
-        o.auxTarget = ownHex;  // "unit's own cached hex id (+0x8c)" [RE ai.md]
-    };
-
-    // Cases 8/10/0xb-else's own real combinator (Wave 8 Task H, supersedes
-    // the moveToCombatLineUnconditional placeholder those three used to
-    // share): best-scored friendly/empty hex within radius 3, falling back
-    // to the OLD combat-line placeholder only if no candidate scores at all
-    // (empty gather -- e.g. no map threaded, this file's own graceful-
-    // degradation convention).
-    auto moveToScoredHexOr = [&](bool excludeOwnHex) {
-        if (auto hex = bestScoredFriendlyHex(state, unitIdx, unitTypes, weapons, prefs, mapCtx,
-                                             globalStrategy, excludeOwnHex, usage)) {
-            o.action = AiAction::kMoveToScoredHex;
-            o.targetHex = *hex;
-            o.auxTarget = ownHex;
-        } else {
-            moveToCombatLineUnconditional();
-        }
-    };
-
-    // Case 6's own real combinator (and case 0xc's `<1` middle sub-branch):
-    // nearest unused enemy unit within radius 10 of `centerHex`, falling
-    // back to the OLD combat-line placeholder if none found.
-    auto attackNearbyTargetOr = [&](int centerHex) {
-        if (auto hex = nearestUnusedEnemyTarget(state, unitIdx, centerHex, /*radius=*/10, usage)) {
-            o.action = AiAction::kAttackNearbyTarget;
-            o.targetHex = *hex;
-            o.auxTarget = ownHex;
-        } else {
-            moveToCombatLineUnconditional();
-        }
+    // 00436750 always queues action 9, including for an empty list.
+    auto moveToScoredHex = [&](bool excludeOwnHex) {
+        const auto hex = bestScoredFriendlyHex(state, unitIdx, g.objectiveHex, unitTypes, weapons,
+                                               prefs, mapCtx, globalStrategy, excludeOwnHex, usage);
+        o.action = AiAction::kMoveToScoredHex;
+        o.targetHex = hex.value_or(g.objectiveHex);
+        o.auxTarget = ownHex;
     };
 
     switch (decisionValue) {
@@ -993,16 +957,18 @@ std::optional<AiOrder> emitArmForUnit(const BattleState& state, int unitIdx, int
         case 5:
             digInOr(AiAction::kRest, -1);
             break;
-        case 6:  // ai_DrlFindNearbyEnemyUnits -> ai_DrlAssignNearestUnusedTarget [RE ai.md, "args
-                 // include group's +0xc" -- centerHex is the group's own objectiveHex]
-            attackNearbyTargetOr(g.objectiveHex);
+        case 6:  // 4a80df..4a8115, 437385: action 6 even with no nearby enemy.
+            o.action = AiAction::kAttackNearbyTarget;
+            o.targetHex = nearestUnusedEnemyTarget(state, unitIdx, g.objectiveHex, 3, usage)
+                              .value_or(g.objectiveHex);
+            o.auxTarget = ownHex;
             break;
         case 7:
             digInOr(AiAction::kMoveAdjacent, g.objectiveHex);
             break;
         case 8:  // ai_DrlFindNearbyFriendlyHexes -> ai_DrlAssignBestScoredHex, literal 0
                  // (don't exclude the unit's own hex) [RE ai.md]
-            moveToScoredHexOr(/*excludeOwnHex=*/false);
+            moveToScoredHex(/*excludeOwnHex=*/false);
             break;
         case 9:  // direct -- ai_DrlBestAdjacentAttackHex, unconditional (no dig-in gate) [RE ai.md]
             o.action = AiAction::kAttackAtScoredHex;  // == 0xa/10 -- coincides numerically with decision-value 10 below, unrelated
@@ -1011,7 +977,7 @@ std::optional<AiOrder> emitArmForUnit(const BattleState& state, int unitIdx, int
             break;
         case 10:  // ai_DrlFindNearbyFriendlyHexes -> ai_DrlAssignBestScoredHex, literal 1
                   // (DO exclude the unit's own hex) -- sibling of value 8 [RE ai.md]
-            moveToScoredHexOr(/*excludeOwnHex=*/true);
+            moveToScoredHex(/*excludeOwnHex=*/true);
             break;
         case 0xb:
             if (g.posture == AiPosture::kOrgEchelon) {
@@ -1020,7 +986,7 @@ std::optional<AiOrder> emitArmForUnit(const BattleState& state, int unitIdx, int
                 o.auxTarget = ownHex;
             } else {  // posture==kMajorityEngineer, the only other way here -- "matching value
                       // 8/10's shape" [RE ai.md]
-                moveToScoredHexOr(/*excludeOwnHex=*/false);
+                moveToScoredHex(/*excludeOwnHex=*/false);
             }
             break;
         case 0xc:  // Nested, PINNED structure [RE ai.md]: >=1 weak-enemy-objective candidate ->
@@ -1062,11 +1028,6 @@ AiPlan planAiTurn(const BattleState& state, const Roster& roster, const SpreadTa
                   const AiPlan* previous, const AiMapContext& mapCtx) {
     AiPlan plan;
     const int side = state.currentSide;
-    // Per-PLAN "already used" tracking for the real scorer combinators
-    // (Wave 8 Task H, AiTargetUsage's own citation) -- fresh every call,
-    // shared across every group's emission this call.
-    AiTargetUsage usage;
-
     // Carry forward persisted groups [RE ai.md fix round]: `active` is never
     // cleared once a group forms, and membership is stable multi-turn --
     // ai_DrlResetGroupTable only zeroes +0x24 (not modeled), never +0x4/
@@ -1118,7 +1079,7 @@ AiPlan planAiTurn(const BattleState& state, const Roster& roster, const SpreadTa
 
     for (size_t i = 0; i < plan.groups.size(); ++i) {
         emitForGroup(state, plan.groups[i], static_cast<int>(i), unitTypes, weapons, prefs, mapCtx,
-                    plan.globalStrategy, totalTurns, chanceRng, usage, plan.orders);
+                    plan.globalStrategy, totalTurns, chanceRng, plan.orders);
     }
 
     // Queue terminator [RE ai.md "Half-turn pacing": "append terminating
