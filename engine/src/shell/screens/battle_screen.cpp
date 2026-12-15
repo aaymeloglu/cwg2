@@ -1299,7 +1299,8 @@ void BattleScreen::openNextModal(AppContext& ctx) {
             finishBoardExit(ctx, true);
         if (modalQueuePurpose_ == ModalQueuePurpose::kHalfTransition) {
             selectFirstPlayerUnit();
-            // A mid-turn save resumes the saved half, even if its last unit is spent (#385).
+            // DEVIATION (#385): resume a spent half. With the load flag set, 0040bfa0's
+            // advance can skip every remaining turn without refreshing movement.
             if (!model_.selectedUnit && halfStart_ != HalfStart::kRestore) {
                 // 4bffe0..4c0006: notice 401, then advance without the End Turn resupply prompt.
                 modalQueuePurpose_ = ModalQueuePurpose::kEmptyHalf;

@@ -5279,21 +5279,38 @@ TEST_CASE("#242: an empty opening queue advances once after notice 401, silently
     }
 }
 
-TEST_CASE("#385: loading a spent mid-turn position preserves the saved half", "[empty242]") {
-    Harness h;
-    BattleModel m = vpAccrualModel();
-    for (auto& unit : m.state.units) unit.mp = 0;
-    const SaveGame saved = BattleScreen(m, 111, 222).buildSaveGame();
-    const BattleScreenRestore restore{saved.rngState, saved.aiRngState, {}, "SPENT"};
-    BattleScreen s(std::move(m), 111, 222, &restore);
-    enterPastOpeningModal(s, h);
-    s.update(h.ctx, 0.01);
-    CHECK_FALSE(s.turnModalOpen());
-    CHECK(s.model().state.currentSide == 0);
-    CHECK(s.model().state.turn == 1);
-    CHECK(s.model().state.vpFromHexes == std::array<int, 2>{0, 0});
-    s.handleEvent(h.ctx, UiEvent::ctrl('T'));
-    CHECK(s.resupplyModalOpen());
+TEST_CASE("#385: a spent save waits for End Turn, then scores and refreshes movement", "[empty242][save385]") {
+    for (const int otherMp : {3, 0}) {
+        CAPTURE(otherMp);
+        Harness h(kWeaponText, kUnitTypeTextWithMp);
+        BattleModel m = vpAccrualModel();
+        m.state.units[0].mp = 0;
+        m.state.units[1].mp = otherMp;
+        const SaveGame saved = BattleScreen(m, 111, 222).buildSaveGame();
+        const BattleScreenRestore restore{saved.rngState, saved.aiRngState, {}, "SPENT"};
+        BattleScreen s(std::move(m), 111, 222, &restore);
+        enterPastOpeningModal(s, h);
+        s.update(h.ctx, 0.01);
+        const BattleState& state = s.model().state;
+        REQUIRE_FALSE(s.turnModalOpen());
+        REQUIRE(state.currentSide == 0);
+        CHECK(state.turn == 1);
+        CHECK(state.units[0].mp == 0);
+        CHECK(state.units[1].mp == otherMp);
+        CHECK(state.vpFromHexes == std::array<int, 2>{0, 0});
+
+        s.handleEvent(h.ctx, UiEvent::ctrl('T'));
+        REQUIRE(s.resupplyModalOpen());
+        pressEnter(s, h.ctx);
+        REQUIRE(state.currentSide == 1);
+        CHECK(state.turn == 1);
+        CHECK(state.vpFromHexes == std::array<int, 2>{11, 0});
+        CHECK(state.units[1].mp == 5);
+        REQUIRE(s.turnModalOpen());
+        pressEnter(s, h.ctx);
+        CHECK_FALSE(s.turnModalOpen());
+        CHECK(s.model().selectedUnit == 1);
+    }
 }
 
 TEST_CASE("#242: an empty half after setup scores its held hex exactly once", "[empty242]") {
