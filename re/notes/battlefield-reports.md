@@ -59,5 +59,5 @@ minimum width eight, at x+11 and y+27 for side 0, y+8 for side 1.
 0045ae60's value mode draws 005ac610 and 005a86c0 for sides 0 and 1
 and, off supply hexes, 005acc70, 005a8cc0 or 005aca30 for owners
 0, 1 or neutral. 00443dd0 registers them from MAPBITS at cells
-(7,0), (7,1), (5,0), (6,0), (4,0). Existing plain-mode supply and
-neutral icons are tracked separately in #109.
+(7,0), (7,1), (5,0), (6,0), (4,0). The shared supply and
+owner cuts are pinned in map-objectives.md.

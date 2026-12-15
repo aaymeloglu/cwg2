@@ -273,6 +273,12 @@ bool stepAdmits(const BattleUnit& unit, const SpreadTable& unitTypes, const Scen
 
 }  // namespace
 
+bool usesWaterSupplyIcon(const ScenarioMap& map, const MapHex& hex) {
+    // 0045acf0 matches the class-11 coast test, including the all-water
+    // shortcut before the .TMD override. There is no Move or Flee test.
+    return coastLadderAdmits(11, map, hex);
+}
+
 bool retreatAdmits(const BattleUnit& unit, const SpreadTable& unitTypes, const ScenarioMap& map,
                    const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
                    int hexId) {
