@@ -31,10 +31,7 @@ namespace {
 // centering box (kNameplateTextRect, Wave 4 fix, its own citation below) are
 // copied/derived from the original's own literal constants (code-exact, not
 // measured) -- the asset scan gives the plaque's painted outline, not the
-// RECT the original actually centers the title inside. The scroll and start
-// button rects are measured off re/oracle/11-briefing-screen.png (FULL_A.LBM
-// itself has no arrow/button art baked in -- those sprites come from an
-// unpinned atlas, Task 13 flag).
+// RECT the original actually centers the title inside.
 
 // Left wood panel: the scrollable .FTD text. Outer frame measured off
 // FULL_A.LBM {19,11,388,414}; the painted near-black inner border rule sits at
@@ -151,16 +148,15 @@ constexpr Rect kNameBottomRect{450, 206, 150, 14};
 // re-opening it. Documented deviation, not a fidelity claim.
 constexpr Rect kOvwRect{450, 227, 150, 150};
 
-// Scroll (down-arrow) and start buttons. FULL_A.LBM has no button/arrow art
-// of its own (Task 13 flag -- the port draws a plain procedural triangle for
-// the arrow rather than an unpinned sprite, and synthesizes the start plate).
-// kStartRect re-measured on re/oracle/11-briefing-screen.png (exact 2x of the
-// frame: screen_x=(oracle_x+2)/2, screen_y=oracle_y/2 -- verified against both
-// panel widths and the top rule): the gold "start" plate spans screen
-// x=560..599, y=392..408. The old {561,420,46,18} put it 28px too low (on the
-// bottom rule) and 6px too wide (owner playtest, bug 3).
-constexpr Rect kScrollRect{35, 402, 28, 29};
-constexpr Rect kStartRect{560, 392, 40, 17};
+// 00449500, tables 004f26b8 and 004f2690. Objectives keeps the same button hit area.
+constexpr Rect kUpArrow{30, 29, 27, 35};
+constexpr Rect kDownArrow{30, 373, 27, 35};
+constexpr Rect kStartRect{560, 392, 42, 19};
+enum { kStartWidget, kDownWidget, kUpWidget };
+
+// 004493b0 takes the MOUSE01 cuts at 004f2500 or, for Objectives, 004f2578.
+constexpr Rect kSprites[] = {{17, 240, 27, 35}, {17, 276, 27, 35}, {44, 240, 27, 35}, {44, 276, 27, 35},
+                             {76, 240, 42, 19}, {76, 260, 42, 19}, {222, 352, 35, 17}, {257, 352, 35, 17}};
 
 constexpr uint8_t kInkGold = 224;   // cream/gold body text (parchment::kInkLight kin)
 constexpr uint8_t kArrowInk = 200;  // procedural scroll-arrow fill
@@ -240,7 +236,8 @@ BriefingScreen::Shown briefingShown(const AppContext& ctx, const ScenarioInfo& i
 
 }  // namespace
 
-Rect BriefingScreen::scrollButtonRect() { return kScrollRect; }
+Rect BriefingScreen::upArrowRect() { return kUpArrow; }
+Rect BriefingScreen::downArrowRect() { return kDownArrow; }
 Rect BriefingScreen::startButtonRect() { return kStartRect; }
 Rect BriefingScreen::ovwRect() { return kOvwRect; }
 Rect BriefingScreen::nameplateTextRect() { return kNameplateTextRect; }
@@ -258,6 +255,10 @@ void BriefingScreen::enter(AppContext& ctx) {
     ftdLoaded_ = false;
     lines_.clear();
     scrollLine_ = 0;
+    widgets_ = UiWidgetList{};
+    widgets_.add(UiWidgetList::Kind::kButton, kStartRect, 3, objectivesOnClose_ ? 6 : 4);
+    widgets_.add(UiWidgetList::Kind::kArrow, kDownArrow, 2, 2);
+    widgets_.add(UiWidgetList::Kind::kArrow, kUpArrow, 1, 0);
 
     // Screens invariant: resolve against whatever palette the caller left
     // installed BEFORE the risky loads below (ScenarioSelectScreen precedent).
@@ -272,8 +273,11 @@ void BriefingScreen::enter(AppContext& ctx) {
         if (ctx.screens) ctx.screens->showNotice(ctx, e.what());
     }
 
-    // Resolve the start-button wood skin against whatever palette ended up
-    // installed (backdrop's on success, the caller's on the art-failure path).
+    try {
+        sprites_ = loadLbm(ctx.paths.picsDir() / "MOUSE01.LBM");
+    } catch (const std::exception&) {
+        sprites_.reset();
+    }
     startStyle_.resolve(ctx.palette.master());
 
     // Portraits and the .OVW are best-effort: a missing one just means that
@@ -404,21 +408,16 @@ void BriefingScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
         return;
     }
 
-    // 00449030's scroll arrow and START are ui.c widgets (00447d60, then 0x508 commands 2 and 3), which
-    // take the left button only: a right press does nothing (#290).
-    if (e.type != UiEvent::MouseDown || e.rightButton) return;
+    command(ctx, widgets_.handleEvent(e));
+}
 
-    if (kScrollRect.contains(e.x, e.y)) {
-        // One line per click -- FUN_00449030's own WM_COMMAND wParam==2
-        // handler increments DAT_00502600 by exactly 1 (code-exact).
-        ++scrollLine_;
-        clampScroll(ctx);
-        return;
-    }
-    if (kStartRect.contains(e.x, e.y)) {
-        start(ctx);
-        return;
-    }
+void BriefingScreen::update(AppContext& ctx, double dtSeconds) { command(ctx, widgets_.update(dtSeconds)); }
+
+void BriefingScreen::command(AppContext& ctx, int id) {
+    // 00449030, message 0x508. A disabled arrow still captures the mouse.
+    if (id == 1 && scrollLine_ > 0) --scrollLine_;
+    if (id == 2 && scrollLine_ < maxScrollLine(ctx)) ++scrollLine_;
+    if (id == 3) start(ctx);
 }
 
 void BriefingScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
@@ -445,19 +444,27 @@ void BriefingScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
         blitImageScaled(fb, ovw_, dst.x, dst.y, dst.w, dst.h);
     }
 
-    // Procedural down-arrow (Task 13 flag: the original's own sprite is
-    // unpinned -- see kScrollRect's citation above): a shaft, then a
-    // narrowing triangle for the arrowhead.
-    {
-        const int cx = kScrollRect.x + kScrollRect.w / 2;
-        const int shaftTop = kScrollRect.y + 4;
-        const int shaftBottom = kScrollRect.y + kScrollRect.h - 6;
-        vLine(fb, cx - 1, shaftTop, shaftBottom - shaftTop, kArrowInk);
-        hLine(fb, cx, shaftTop, 1, kArrowInk);
-        hLine(fb, cx - 5, shaftBottom, 11, kArrowInk);
-        hLine(fb, cx - 3, shaftBottom + 1, 7, kArrowInk);
-        hLine(fb, cx - 1, shaftBottom + 2, 3, kArrowInk);
-    }
+    const auto drawWidget = [&](int w) {
+        const Rect& at = widgets_.rect(w);
+        if (sprites_) {
+            const Rect& cut = kSprites[widgets_.sprite(w)];
+            blitImageRect(fb, *sprites_, cut.x, cut.y, cut.w, cut.h, at.x, at.y, true);
+        } else if (w == kStartWidget) {
+            startStyle_.drawButtonFace(fb, at, widgets_.pressed(w), false, true);
+            if (ctx.menuFont)
+                parchment::drawCentered(fb, *ctx.menuFont, at.x + at.w / 2, at.y + (at.h - ctx.menuFont->height()) / 2,
+                                        objectivesOnClose_ ? "done" : "start", startStyle_.textColor(true));
+        } else {
+            const int x = at.x + at.w / 2;
+            const int y = at.y + at.h / 2 + widgets_.pressed(w);
+            const int direction = w == kUpWidget ? -1 : 1;
+            vLine(fb, x, y - 10, 21, kArrowInk);
+            for (int i = 0; i < 6; ++i) hLine(fb, x - i, y + direction * (10 - i), 2 * i + 1, kArrowInk);
+        }
+    };
+    drawWidget(kStartWidget);
+    if (scrollLine_ > 0) drawWidget(kUpWidget);
+    if (scrollLine_ < maxScrollLine(ctx)) drawWidget(kDownWidget);
 
     if (!ctx.menuFont) return;
     const FontAtlas& f = *ctx.menuFont;
@@ -523,26 +530,6 @@ void BriefingScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
                             shown_.rebLeaderName, kInkGold);
     parchment::drawCentered(fb, f, kNameBottomRect.x + kNameBottomRect.w / 2, kNameBottomRect.y,
                             shown_.unionLeaderName, kInkGold);
-
-    // Start button: a gold-embossed plate (FULL_A.LBM bakes none -- Task 13
-    // flag; the original's is an unpinned UI sprite). The oracle
-    // (re/oracle/11-briefing-screen.png) shows a raised bevel wrapped in a
-    // bright-gold frame around a darker recessed interior -- unlike a plain
-    // wood button. We reuse WoodStyle's raised bevel for the body, then wrap it
-    // in WoodStyle's own bright warm-gold (its highlight_, exposed as
-    // selectedTextColor() -- no new palette literal), which is the salient
-    // feature that reads as "gold plate" vs the old bare bevel.
-    startStyle_.drawButtonFace(fb, kStartRect, /*pressed=*/false, /*focused=*/false,
-                               /*enabled=*/true);
-    const uint8_t goldTrim = startStyle_.selectedTextColor();
-    const Rect& b = kStartRect;
-    hLine(fb, b.x, b.y, b.w, goldTrim);
-    hLine(fb, b.x, b.y + b.h - 1, b.w, goldTrim);
-    vLine(fb, b.x, b.y, b.h, goldTrim);
-    vLine(fb, b.x + b.w - 1, b.y, b.h, goldTrim);
-    parchment::drawCentered(fb, f, kStartRect.x + kStartRect.w / 2,
-                            kStartRect.y + (kStartRect.h - f.height()) / 2, "start",
-                            startStyle_.textColor(true));
 }
 
 }  // namespace cwg2
