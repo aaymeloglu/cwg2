@@ -27,9 +27,10 @@ bool haveCorpus() {
            fs::exists(corpusRoot() / "SCENARIO");
 }
 
-// A MouseDown at a rect's centre — the seam the screen selects/routes on.
+// A complete left click at the centre of a control.
 void clickAt(ScenarioSelectScreen& s, AppContext& ctx, const Rect& r) {
     s.handleEvent(ctx, UiEvent::mouseDown(r.x + r.w / 2, r.y + r.h / 2));
+    s.handleEvent(ctx, UiEvent::mouseUp(r.x + r.w / 2, r.y + r.h / 2));
 }
 
 // Parchment content metrics the migrated ListBox hit-tests against, taken from
@@ -124,6 +125,28 @@ TEST_CASE("enter without a corpus shows a notice and does not crash") {
 }
 
 // --- Routing / gating (corpus-free) -----------------------------------------
+
+TEST_CASE("Scenario selection captures the painted flag or plate until release", "[select-controls]") {
+    AppContext ctx{};
+    ctx.paths = cwg2::test::bundledGamePaths();
+    RecordingScreenManager rec;
+    ctx.screens = &rec;
+    ScenarioSelectScreen s;
+    s.enter(ctx);
+    s.handleEvent(ctx, UiEvent::mouseDown(515, 56));
+    CHECK(s.side() == ArmySide::None);
+    s.handleEvent(ctx, UiEvent::mouseUp(473, 20));  // transparent inside the Union slot
+    CHECK(s.side() == ArmySide::None);
+    clickAt(s, ctx, ScenarioSelectScreen::flagRectUnion());
+    CHECK(s.side() == ArmySide::Union);
+    s.handleEvent(ctx, UiEvent::mouseDown(96, 398));  // Options
+    CHECK_FALSE(rec.lastRequested);
+    s.handleEvent(ctx, UiEvent::mouseUp(96, 430));  // over Back
+    CHECK_FALSE(rec.lastRequested);
+    s.handleEvent(ctx, UiEvent::mouseDown(96, 398));
+    s.handleEvent(ctx, UiEvent::mouseUp(96, 398));
+    CHECK(rec.lastRequested == GamePhase::Options);
+}
 
 TEST_CASE("BACK routes to the main menu") {
     AppContext ctx{};

@@ -38,7 +38,8 @@ public:
 
     // A left mouse event; right-button events are not the widgets' (00447d60 takes 0x201/0x202 only).
     int handleEvent(const UiEvent& e);
-    // Kind 4 (00448e80) takes its command from the mask under the pointer.
+    // Kind 1 (00448660) and kind 4 (00448e80) require a release on the captured mask.
+    int capturedMask() const { return maskedCommand_; }
     int handleMaskedEvent(const UiEvent& e, int hitCommand);
     // One frame: the clock advances by `dtSeconds`, then main_IdleTick's 0x505 (004480c0) goes to the
     // captured widget at the last pointer position.

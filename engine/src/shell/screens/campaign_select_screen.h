@@ -65,7 +65,7 @@ public:
     const std::vector<std::string>& rowNames() const { return rowNames_; }
     const std::vector<std::string>& choiceStems() const { return choiceStems_; }
     int selectedRow() const { return list_.selected(); }  // -1 = nothing selected
-    ArmySide side() const { return side_; }
+    ArmySide side() const { return controls_.side(); }
     const std::string& statusText() const { return status_; }
     int topRow() const { return list_.topIndex(); }  // first visible row (scroll offset)
     // The blurb the gold panel shows for the current selection (empty when
@@ -90,7 +90,6 @@ private:
     // Load `mrtPath` into painting_ and rebase the palette to show it; on a load
     // failure keeps the previous painting and raises a notice.
     void showPainting(AppContext&, const std::filesystem::path& mrtPath);
-    void onClick(AppContext&, int x, int y);
     void start(AppContext&);
     void buildCampaignList(AppContext&);
     // Choice mode: one row per parked token, from its .SCF (00459f20), sorted by full name.
@@ -115,7 +114,7 @@ private:
     ListBox list_{Rect{}};                             // the CAMPAIGNS well (skinned)
     std::optional<ParchmentListSkin> listSkin_;        // built in enter() (needs palette)
     int lastSel_ = -1;                                 // last synced selection (poll seam)
-    ArmySide side_ = ArmySide::None;
+    SelectControls controls_;
     std::string status_;
 };
 

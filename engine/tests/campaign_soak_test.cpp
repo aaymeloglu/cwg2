@@ -1225,8 +1225,7 @@ void interlude(Proc& p, InterludeOut& out, bool buy) {
             out.picked = stems.empty() ? "" : stems[pick];
             SAY("  choice:" << list << " -> " << out.picked);
             t = Clock::now();
-            p.ev(UiEvent::mouseDown(CampaignSelectScreen::buttonRect(kBtnStart).x + 5,
-                                    CampaignSelectScreen::buttonRect(kBtnStart).y + 5));
+            p.click(CampaignSelectScreen::buttonRect(kBtnStart));
             p.apply();
             out.tResult += since(t);
         } else if (auto* armory = dynamic_cast<ArmoryScreen*>(cur)) {
@@ -1326,8 +1325,8 @@ bool startCampaign(Proc& p, const std::string& stem, int side) {
         const auto it = std::find(names.begin(), names.end(), files.info.fullName);
         if (it != names.end()) {
             for (long i = 0; i <= it - names.begin(); ++i) p.key(UiKey::Down);
-            p.down(side == 0 ? CampaignSelectScreen::flagRectConfederate() : CampaignSelectScreen::flagRectUnion());
-            p.down(CampaignSelectScreen::buttonRect(kBtnStart));
+            p.click(side == 0 ? CampaignSelectScreen::flagRectConfederate() : CampaignSelectScreen::flagRectUnion());
+            p.click(CampaignSelectScreen::buttonRect(kBtnStart));
             if (p.screens->noticeOpen()) {
                 DEFECT("campaign START raised a notice: " << oneLine(p.lastNotice()));
                 p.key(UiKey::Enter);
