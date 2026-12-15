@@ -609,27 +609,8 @@ double attackSeverity(const BattleState& state, int defenderIdx, int attackerIdx
 
     double severity = local10 * scale * (severity1 * 0.0001);
 
-    // weaponTypeFlag multipliers (FUN_00462700's own param_4): DELETED as a
-    // fabrication (Stage 6 Task 15 Batch C1, combat.md backlog item 2 RESOLVED).
-    // A raw-disasm probe recovered from the MACHINE BYTES that param_4 is NOT
-    // weapon-derived: it is the VICTIM's roster field +0xac, a per-unit STATE
-    // code (0=active, 2=retreated, 3=killed, 5=destroyed), loaded plainly
-    // (`mov eax,[ecx+0xac]` at 0x495fd8/0x496024, pushed as param_4 at
-    // 0x48ae83; all 12 `call 0x462700` sites pass the victim's +0xac). Nothing
-    // writes +0xac==1, and +0xac is not a UDT column, so it is 0 at battle
-    // start -> the original's `if(param_4==1) *1.25` and the (victim-already-
-    // state-2-only) `*1.5` are DORMANT in normal play. The port had INVENTED a
-    // Range-derived flag (melee->0/medium->1/long->2) firing *1.25/*1.5 on
-    // every ranged attack -- pure casualty inflation with no original basis.
-    // Removed. The class/range multipliers below ARE genuinely recovered
-    // (combat.md's FUN_00462700 pseudocode, lines 1965/1968/1969) and kept:
-    // *1.1 when the DEFENDER is long-range and the attacker is infantry/cavalry;
-    // *1.25 for a class-3 (Specialist) attacker; *1.5 when BOTH weapons are
-    // long-range -- all keyed off real UNITTYPE/WEAPON columns.
-    // REVIVED (Stage 16 T5): param_4 is the victim's SLOT outcome in the wrappers (the 0x519e40.. /
-    // 0x519e48.. cells, seeded from +0xac and overwritten by 00464330 / the attacker ratchet), so x1.25 for
-    // 1 and x1.5 for 2 (4629e6..462a00, 004ea250 / 004ea258) are live in melee; capture-confirmed by a5
-    // (oracle-fit F2: the defender's loss is exact only with x1.25 for its pre-fire 1).
+    // 4629e6..462a00: 00462700 reads the victim's current combat slot.
+    // 00464330 can change this before fire even for a steady roster entry.
     if (inputs.victimSlotOutcome == 1) severity *= 1.25;
     if (inputs.victimSlotOutcome == 2) severity *= 1.5;
     if (defenderRange > 1 && (attackerClass == 1 || attackerClass == 5)) severity *= 1.1;
@@ -932,11 +913,7 @@ int refreshUnitMorale(BattleState& state, int unitIdx, const RuleTables& tables)
         terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, unit.hexId, &TerrFxRow::morale);
     const int terrainMorale = terrainSum.resolved ? terrainSum.total : 0;
 
-    // historyStat term -- LIVE (combat.h's own `historyTerm` citation): all
-    // three of the roster slot's known live writers are ported (CR 0x18's
-    // attacker-rout-in-melee accumulator; the manual Rally 'Y'/'B' pair;
-    // and, as of Stage 11 Task 4, the Charge attack option). `004ea1d8` =
-    // 0.2, raw-PE verified (double, bytes `9a 99 99 99 99 99 c9 3f`).
+    // 004ea1d8 = 0.2. Order credits and ending-side decay are in re/notes/history.md.
     const int historyTerm = roundHalfAway(unit.historyStat * 0.2);
 
     // Weapon "Morale effect" term (Stage 8 W2-E, corpus-named): WEAPON.TXT
@@ -1546,6 +1523,16 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
     // seeds it (MeleeExchange). The order path has no +0xac gate, so a routed (2) unit can open a ranged or
     // short attack (#86; combat.md Stage 29). 0048dee0 never writes the slot; 0048e740 only in its check.
     int attackerSlot = state.units[size_t(attackerIdx)].outcomeCode;
+    // 48e0d1 / 48e9e8: snapshot every prediction before terrain or fire changes any unit.
+    std::vector<MoraleOutcome> predictions;
+    predictions.reserve(defenders.size());
+    for (int idx : defenders) {
+        const auto prediction = predictDefenderPreFire(state, idx, attackerIdx, t, in.rolls.difficulty,
+                                                       /*charge=*/false, /*coverRearState=*/false);
+        if (predictions.size() < result.defenderPreFireOutcome.size())
+            result.defenderPreFireOutcome[predictions.size()] = static_cast<int>(prediction);
+        predictions.push_back(prediction);
+    }
     // 0048dee0 runs every defender's terrain pair 00466870/00466730(D, 3) before its forward fire
     // (48e0dc..48e112, no men test), so the shot reads the defenders after it (#70). 0048e740 runs its pair
     // after the fire, beside the hot-lead pair (below).
@@ -1554,13 +1541,16 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
             applyRoleDecrement(in, defenderIdx, TerrainDamageClass::kDefend, std::nullopt);
     // 00463840 calls 00434230(target, shooter), also for a non-adjacent shot.
     const int dir = defenders.empty() ? -1 : hexFacingDirection(result.defenderHexIdAtStart, attackerHexAtStart, t.map);
-    for (int defenderIdx : defenders) {
+    for (size_t slot = 0; slot < defenders.size(); ++slot) {
+        const int defenderIdx = defenders[slot];
         const BattleUnit& defender = state.units[size_t(defenderIdx)];
         if (defender.men <= 0) continue;
         // 48e1ed / 48ea9c classify each slot. Only Range 1 writes the attacked-from bytes.
         const auto reason = classifyAndMarkDefender(state, defenderIdx, dir, t.unitTypes, shortRange);
         if (reason == MeleeDispatchReason::kRear) result.rearAttack = true;
         double defenderScale = reason == MeleeDispatchReason::kOrdinary ? 1.0 : 1.5;
+        // 48e1ca / 48eadf: halve before rounding, independently of the severity multiplier.
+        if (predictions[slot] != MoraleOutcome::kStandFast) defenderScale *= 0.5;
         // 48eb50..48eb68: a lone long-range defender takes another factor before the same rounding.
         if (!shortRange && defenders.size() == 1 && weaponIntCol(defender, t.weapons, "Range", 0) > 1)
             defenderScale *= 1.5;
@@ -1582,7 +1572,8 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
         // 0048dee0 scales its shot by the seeded slot, x0.25 for 1 and x1/6 for 2 (48e133..48e184, after
         // 004654d0 at 48e129). 0048e740's forward fire has no such scale: its x0.25 / x1/6 at 48ee31..48ee66
         // is the counter-battery shot of a defender, keyed on that defender's slot (#11).
-        const ShotResult shot = fireShot(in, attackerIdx, defenderIdx, fire, SeverityInputs{.preparedCoverEligible = true},
+        const SeverityInputs severity{.victimSlotOutcome = static_cast<int>(predictions[slot])};
+        const ShotResult shot = fireShot(in, attackerIdx, defenderIdx, fire, severity,
                                          /*leaderArg=*/0, /*leaderRearBonus=*/shortRange,
                                          &result.defenderCasualties, shortRange ? attackerSlot : 0, defenderScale);
         defenderCasualtiesByIdx.emplace_back(defenderIdx, shot.casualties.menKilled);
@@ -1632,9 +1623,13 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
     // Each defender's 00498be0 and 00497760 still run with the attacker lifted (resolveDefenderMorale).
     BrokenSides broken;
     int& attackerOpponentIdx = broken.attackerOpponentIdx;  // L18
-    for (int defenderIdx : defenders) {
+    for (size_t slot = 0; slot < defenders.size(); ++slot) {
+        const int defenderIdx = defenders[slot];
+        // 48e470 keeps both breaks. 48f1f2 only keeps a rout.
+        const auto held = shortRange || predictions[slot] == MoraleOutcome::kRout
+                              ? predictions[slot] : MoraleOutcome::kStandFast;
         const CombatOutcomeKind kind = resolveDefenderMorale(in, result, defenderIdx, attackerIdx, attackerHexAtStart,
-                                                             /*coverRearState=*/false, routCheckRuns);
+                                                             held, routCheckRuns);
         broken.defenderOutcomes.push_back({menHeldAtTail(in, defenderIdx), kind});
         if (kind == CombatOutcomeKind::kNone) broken.defenders = false;
         if (kind == CombatOutcomeKind::kNone && weaponIntCol(state.units[size_t(defenderIdx)], t.weapons, "Range", 0) > 1)
@@ -1684,8 +1679,9 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
     const bool attackerStands = result.attackerOutcomeKind == CombatOutcomeKind::kNone;
     if (result.dispatch == CombatDispatch::kRangedMutual && attackerStands && attackerOpponentIdx >= 0) {
         refreshUnitMorale(state, attackerIdx, t);
+        const auto held = attackerSlot == 2 ? MoraleOutcome::kRout : MoraleOutcome::kStandFast;
         attackerSlot = static_cast<int>(moraleCheckWithRoutStore(state, attackerIdx, attackerOpponentIdx, t, in.rolls,
-                                                                 in.rng, /*coverRearState=*/false, attackerSlot));
+                                                                 in.rng, /*coverRearState=*/false, held));
     }
 
     // 48f42f..48f4cf: a non-zero attacker slot, from the check or the seed when the check did not run. The
@@ -1970,10 +1966,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // sees the pre-attack MP, and consistent with item-2's move-and-attack budget
     // (the move spends its MP first, then the attack zeroes the remainder).
     attacker.mp = 0;
-    // CR 0x18 (the history-stat change, 004685c0(unit, 9) = -3, clamped to [-20, 15]) has one live site,
-    // 48c006 in 0048aba0's exchange 2 (spec B12): resolveMeleeAttack's exchange 2 (T8). The other live
-    // writers of roster unk_0xd4+4 (BattleUnit::historyStat) are the Charge credit above and the manual
-    // Rally pair (orders::commitManualRally).
+    // CR 0x18's melee adjustment runs in resolveMeleeAttack during exchange 2 (48c006).
     // The Firepower row's "after" sums: 0048f7a0, in every tail after 00462190 and before the tail's stat9
     // refresh. The melee wrappers took theirs ahead of that refresh; 0048dee0's refresh is further down.
     const FirepowerRowSums firepowerAfter = in.firepowerAfter.value_or(reportFirepowerSums(in, defenders));

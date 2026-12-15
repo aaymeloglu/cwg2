@@ -384,21 +384,8 @@ TEST_CASE("00498be0: a trapped (no-legal-retreat-hex) destroy evicts the unit fr
 }
 
 
-// Wave 6 Task B end-to-end reproduction of the investigator's own side-by-side
-// [RE FUN_00466350]: a real "12# Napoleon SB" (WEAPON.TXT id 303, Range=8,
-// Power=15, "0".."8" columns 20,17,15,12,11,5,3,3,2 -- corpus-read off
-// iso/CWG2DATA/SPREAD/WEAPON.TXT this task, same row combat_test.cpp's own
-// `rangedWeaponPowerTerm` unit test above uses) firing on a dug-in infantry
-// defender at distance 3 vs distance 6 -- the SAME "typical 3-6 hex window"
-// the owner's playtest report cited ("port artillery produces ~1-2 casualties
-// regardless of range; original produces ~8-23"). PRE-FIX: term3 was a flat
-// Power(15)*0.01==0.15 at EVERY distance, so this attack would have inflicted
-// the SAME single-digit-or-less casualty count at distance 3 and distance 6
-// alike (a range-BLIND result) -- this test's own core claim is that the two
-// distances now differ, AND both land inside the pinned magnitude.
-TEST_CASE("resolveAttack [RE]: a real 12# Napoleon SB attacking a dug-in infantry defender produces "
-          "range-SENSITIVE casualties landing in or next to the investigator's own pinned 8-23 magnitude "
-          "(22 and 7) at distance 3 and distance 6 -- Wave 6 Task B") {
+// Range columns from the shipped WEAPON.TXT row. Only the distance changes.
+TEST_CASE("Ranged fire uses the distance column before the defender's prediction", "[prediction67]") {
     SpreadTable unitTypes;
     unitTypes.header = {"ID", "MP", "class"};
     unitTypes.rows = {{"9007", "5", "7"},   // class 7 = Artillery
@@ -468,32 +455,18 @@ TEST_CASE("resolveAttack [RE]: a real 12# Napoleon SB attacking a dug-in infantr
     //   ratio = strengthAttacker(361)/strengthDefender(392) = 0.9209...;
     //     scaleBase = min((ratio+2)*0.25,3.0) = 0.7302...; attackerClass=7 is
     //     neither `excluded` nor 1/5 -> scale stays 1.0 (scaleBase unused).
-    //   severity1(d3) = (1642 - 6*8*0.01*1642) / (4.0-(10000-1642)*0.0001*3.0)
-    //                 = (1642-788.16) / (4.0-2.5074) = 853.84/1.4926 = 572.05...
-    //     severity(d3) = 572.05e-4 = 0.057205..., clamp[0,0.5] -> 0.057205
-    //     menKilled(d3) = round(392*0.057205) = round(22.42) = 22
-    //   severity1(d6) = (410-6*8*0.01*410) / (4.0-(10000-410)*0.0001*3.0)
-    //                 = (410-196.8) / (4.0-2.877) = 213.2/1.123 = 189.85...
-    //     severity(d6) = 189.85e-4 = 0.018985..., menKilled(d6) = round(392*0.018985) = round(7.44) = 7
-    // 22 is inside the investigator's own pinned "8-23" magnitude (the owner's playtest observation of the
-    // original) and 7 is one under it (23 and 8 at the unrefreshed stat9 90 this case carried before #99), and
-    // distance 3 is CLEARLY heavier than distance 6 -- the range-sensitivity
-    // this whole task exists to restore. (Pre-fix, term3 was a flat
-    // Power(15)*0.01==0.15 regardless of distance, giving fp/severity/
-    // menKilled the SAME small value -- provably range-BLIND -- at both
-    // distances; this assertion pair fails against that code.)
+    //   The predicted rout halves 1642 and 410 to 821 and 205. With cover 6 and
+    //   the slot-2 factor the losses are round(392 * 1.5 * 0.0001 * 0.52 * fp /
+    //   (1 + 0.0003 * fp)), giving 20 and 6 respectively.
     const AttackResult near = runAt(300);   // hexDistance(0,300) == 3
     REQUIRE(near.ok);
     const AttackResult far = runAt(600);    // hexDistance(0,600) == 6
     REQUIRE(far.ok);
 
-    CHECK(near.defenderCasualties == 22);
-    CHECK(far.defenderCasualties == 7);
-    CHECK(near.defenderCasualties > far.defenderCasualties);  // range-sensitive, not the pre-fix range-blind flat read
-    CHECK(near.defenderCasualties >= 7);
-    CHECK(near.defenderCasualties <= 23);
-    CHECK(far.defenderCasualties >= 7);
-    CHECK(far.defenderCasualties <= 23);
+    CHECK(near.defenderPreFireOutcome[0] == 2);
+    CHECK(far.defenderPreFireOutcome[0] == 2);
+    CHECK(near.defenderCasualties == 20);
+    CHECK(far.defenderCasualties == 6);
     CHECK(near.attackerCasualties == 0);  // one-sided: the melee defender is well short of return-fire reach
     CHECK(far.attackerCasualties == 0);
 }

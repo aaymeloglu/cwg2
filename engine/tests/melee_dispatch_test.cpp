@@ -419,3 +419,65 @@ TEST_CASE("[corpus] 00498990 step 1 can refuse a lifted melee attacker on shippe
         CHECK(std::find(there.begin(), there.end(), *idx) != there.end());
     }
 }
+
+TEST_CASE("Short and long fire apply each defender's prediction before the shot", "[prediction67]") {
+    CombatFixture t;
+    for (auto& row : t.terrFx.rows) row.defendDamage7 = row.defendDamage8 = 0;
+    for (int weapon : {502, 505}) {
+        CAPTURE(weapon);
+        auto st = pairState(t, weapon, {{2000, 1, kDefenderHex, 9001, 501, 2000},
+                                        {2001, 1, kDefenderHex, 9001, 501, 2000}});
+        for (auto& u : st.units) standInLine(u);
+        auto& second = st.units[3];
+        second.stat8 = 1;  // 464362: forced pre-fire rout
+        const auto losses = [&](int idx, int amount, int prediction) {
+            const double severity = attackSeverity(st, idx, 0, amount, t.unitTypes, t.weapons, t.terrFx,
+                                                    t.transFx, t.tileInfo, t.map, {.victimSlotOutcome = prediction});
+            return roundHalfAway(effectiveStrength(st.units[idx]) * severity);
+        };
+        const int firstLoss = losses(2, 400, 0);
+        const int secondLoss = losses(3, 201, 2);  // 401 * 0.5, rounded up
+        AttackTestSeam seam;
+        seam.attackerFirePower = {400, 401};
+        seam.noLeaderHit = true;
+        AttackOptions opts;
+        opts.testSeam = &seam;
+        FixedRng rng(40);
+        const auto result = resolveAttack(st, 0, kDefenderHex,
+                                          {t.unitTypes, t.weapons, t.map, t.tileInfo, t.terrFx, t.transFx},
+                                          rng, nullptr, opts);
+        REQUIRE(result.ok);
+        CHECK(result.defenderPreFireOutcome == std::array<int, 2>{0, 2});
+        CHECK(result.defenderCasualties == firstLoss + secondLoss);
+        CHECK(2000 - st.units[2].men == firstLoss);
+        CHECK(result.defenderOutcomeKind == CombatOutcomeKind::kNone);
+        REQUIRE(result.defenderBreaks.size() == 1);
+        CHECK(result.defenderBreaks.front().unitIdx == 3);
+        CHECK(result.defenderBreaks.front().kind == CombatOutcomeKind::kRout);
+    }
+}
+
+TEST_CASE("Only short fire retains a retreat prediction when the later check would stand", "[prediction67]") {
+    CombatFixture t;
+    for (auto& row : t.terrFx.rows) row.defendDamage7 = row.defendDamage8 = 0;
+    for (const int weapon : {502, 505}) {
+        CAPTURE(weapon);
+        auto st = healthyCombatModel(t, {{1000, 0, kAttackerHex, 9001, weapon, 3000},
+                                         {2000, 1, kDefenderHex, 9001, 501, 1000}}).state;
+        for (auto& u : st.units) standInLine(u);
+        st.units[1].historyStat = -55;  // morale 73: above 1.15 but below 1.20
+        AttackTestSeam seam;
+        seam.attackerFirePower = {0};
+        seam.defenderFirePower = {0};
+        seam.noLeaderHit = true;
+        AttackOptions opts;
+        opts.testSeam = &seam;
+        FixedRng rng(40);
+        const auto result = resolveAttack(st, 0, kDefenderHex,
+                                          {t.unitTypes, t.weapons, t.map, t.tileInfo, t.terrFx, t.transFx},
+                                          rng, nullptr, opts);
+        REQUIRE(result.ok);
+        REQUIRE(result.defenderPreFireOutcome[0] == 1);
+        CHECK(result.defenderOutcomeKind == (weapon == 502 ? CombatOutcomeKind::kRetreat : CombatOutcomeKind::kNone));
+    }
+}

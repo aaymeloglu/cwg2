@@ -9548,8 +9548,7 @@ its other entry points into `00476e60` (ai.md "Order 0x47: a routed unit's Rally
   `[0x4ea480]` = 1/6, each through `00475250` (round half away). Constants read from the image this pass.
 - `48e387 cmp [0x519e48],0; jne 48e440`: a non-zero seed skips the whole `00463df0` pass (and its `48e3db`
   stat7 ← 1, `004671a0(D, 0, 6)` store). The per-defender `48e46d` step then runs `00463f20` for a slot of 0;
-  the slots hold the pre-fire `00464330` values (`48e0d1`), unported (#67), so the port sends each defender to
-  `retreatCheck` alone.
+  nonzero pre-fire `00464330` values (`48e0d1`) survive (#67).
 - `00462190(0)` at `48e55a` weighs the attacker slot (`46231d..46237a`: 1, 2, 5), which `0048dee0` never
   writes, so it reads the seed.
 - `48e54c 00498990(0)` with a seeded slot takes the slot-1 or slot-2 tail. That call and the lift before it
@@ -9575,7 +9574,7 @@ withdrawal in play is `00497760(A, 1)` (#45, unported); a stacked one is moved b
 
 Bounds kept: one attacker slot (A1, `[0x519e7c]` == 2, seeded from the stack mate at `4960a2`, #11); an
 attacker destroyed by the port's return round takes no attacker block (no such round in the original); the
-`0048dee0` attacker tail (#51); pre-fire `00464330` slots (#67).
+`0048dee0` attacker tail (#51). See the later #67 pre-fire pins.
 
 **Tests** (`engine/tests/combat_morale_test.cpp`, `[stage29]`): each case against the same attack at seed 0.
 No existing test number moved. **Mutation check** `re/export/stage29-evidence/mutate_s29_86.py`: 10 mutants
@@ -9658,3 +9657,26 @@ and report. Then test both sides before a queued exit (E after A in
 campaign prompt as the board exit. The normal turn limit remains an
 End Turn check. When both sides are empty, keep the neutral early-finish
 grading from #211.
+
+## Ranged predictions before fire (#67)
+
+The combat lane reuses `predictDefenderPreFire`, `fireShot` and the existing
+rout store. Exercise the two wrappers separately and test a mixed stack.
+
+- Short `48e0b0..48e0d9` and long `48e9d3..48e9f9` write every defender's
+  `00464330(D, A, 1)` before the shot. Short even precedes terrain damage.
+  Neither wrapper has an accepted Charge or the melee rear cover state.
+- A nonzero slot halves the amount before rounding (`48e1b8..48e1d0`,
+  `48ead6..48eae9`, double `004ea490`). The same slot goes to severity
+  (`48e220..48e232`, `48ec13..48ec23`), multiplying it by 1.25 for
+  retreat or 1.5 for rout at `4629e6..462a00`.
+- A later successful rout check still writes 2 and runs its stat effects.
+  Short only runs the retreat check on a zero slot (`48e46d..48e483`),
+  even if the attacker seed skipped the rout pass at `48e387`. Long
+  rechecks a predicted retreat but keeps 2 (`48f1ee..48f205`).
+  Ordinary return fire and the separate duel remain under #11.
+
+The port still draws each slot's shot separately. In the short wrapper
+`48e21e` instead updates EDI and `48e2ee` jumps back to `48e1b8` with
+the previous rounded amount. Long stack and indirect rounding and the
+short amount carried into slot two remain open under #67.

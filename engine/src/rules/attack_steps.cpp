@@ -159,7 +159,7 @@ bool recordDefenderOutcome(AttackStepInputs& in, AttackResult& result, int unitI
 }
 
 CombatOutcomeKind resolveDefenderMorale(AttackStepInputs& in, AttackResult& result, int defenderIdx,
-                                        int attackerIdx, int awayFromHex, bool coverRearState,
+                                        int attackerIdx, int awayFromHex, MoraleOutcome held,
                                         bool routCheckRuns) {
     BattleState& state = in.state;
     // Called once per defender from the ranged and short morale loop, after all forward fire and the flat
@@ -174,7 +174,7 @@ CombatOutcomeKind resolveDefenderMorale(AttackStepInputs& in, AttackResult& resu
         const int lifted = result.dispatch == CombatDispatch::kShortNoReturn ? attackerIdx : -1;
         const MoraleOutcomeResult morale =
             resolveMoraleOutcome(state, defenderIdx, attackerIdx, awayFromHex, in.tables, in.rolls, in.rng,
-                                 coverRearState, routCheckRuns, /*sameSide=*/result.friendlyFire, lifted);
+                                 /*coverRearState=*/false, routCheckRuns, result.friendlyFire, lifted, held);
         recordDefenderOutcome(in, result, defenderIdx, &morale);
         return morale.kind;
     }
