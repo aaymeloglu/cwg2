@@ -293,12 +293,8 @@ void BattleScreen::finishEndTurn(AppContext& ctx) {
     // the half boundary, for the human as for the AI (AiTurnDriver::endHalf).
     undo_.clear();
     hud_.setUndoEnabled(false);
-    // An elimination end closes no half: the delete that empties a side (0046c670 -> 46c810) sets
-    // [0x4ed160] = 1 and re-enters 004bf710, and that one flag skips both the ending side's 004c0070
-    // arrivals and per-unit loop (4bf72d) and the accrual 0045a8a0 (4bf7b0) (pins-vp.md §2). Port bound:
-    // the port sees a combat or rally-sweep elimination here at End Turn rather than mid-half. A board
-    // exit that empties its side ends the battle at the exit instead (onBoardExitModalDismissed,
-    // deviations.md row 3).
+    // Combat, exits and the rally sweep finish an elimination at the action itself.
+    // A half already empty on entry also skips arrivals and accrual (4bf72d, 4bf7b0).
     std::vector<ArrivalInfo> endingSideArrivals;
     if (!skipDuringLoad && !eitherSideEliminated(model_.state))
         endingSideArrivals = TurnController::closeHalf(model_.state, input_.ruleTables(),
@@ -1310,7 +1306,19 @@ void BattleScreen::openNextModal(AppContext& ctx) {
         }
         // 0048aba0 -> 004175e0 -> 0042af20, after the last notice, or
         // immediately after the clips when reports are disabled (#276).
-        if (modalQueuePurpose_ == ModalQueuePurpose::kAttackResult) hud_.releaseChargeIcon();
+        if (modalQueuePurpose_ == ModalQueuePurpose::kAttackResult) {
+            hud_.releaseChargeIcon();
+            // The combat tail deletes trapped units after the report (48c3dd, 48c462).
+            // DEVIATION (#83, #91): test both sides, including zero men, before a queued
+            // board exit can score or an empty attacker can hand over one more half.
+            if (eitherSideEliminated(model_.state)) {
+                input_.clearPendingBoardExit();
+                input_.clearPendingAutoSkip();
+                const int total = battleTurnCount(ctx.paths, model_.set.info);
+                openEndgameReport(ctx, TurnController::checkBattleEnd(model_.state, total), total);
+                return;
+            }
+        }
         // 0044bd20 dispatches the queued E after A, including a second-ladder refusal (#174).
         if ((modalQueuePurpose_ == ModalQueuePurpose::kAttackResult ||
              modalQueuePurpose_ == ModalQueuePurpose::kAttackRefusal) && input_.pendingBoardExit() && !moveAnim_)

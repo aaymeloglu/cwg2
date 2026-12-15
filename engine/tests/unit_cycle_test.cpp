@@ -453,6 +453,8 @@ TEST_CASE("an attack that removes its defender rebuilds the queue: older flags g
           "and its flag, and Skip moves on from it", "[stage45][tail]") {
     ManualHarness h;
     BattleModel m = cycleModel();
+    // #177: the battle must still be live when the player presses Skip.
+    m.state.pendingReinforcements.push_back(BattleUnit{.side = 1, .men = 100, .arrivalTurn = 2});
     m.state.moveUnit(kUnion, 506);
     // The defender has nowhere to go: every neighbour but the attacker's hex is impassable.
     for (const auto& [col, row] : hexNeighbors(5, 6))
