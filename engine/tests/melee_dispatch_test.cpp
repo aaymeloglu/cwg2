@@ -548,3 +548,30 @@ TEST_CASE("Long fire discards the first roll against a single defender", "[share
     CHECK(loss(0, 39) == loss(39, 39));
     CHECK(loss(0, 39) > loss(0, 0));
 }
+
+TEST_CASE("The defending computer answers withdrawal only in the top four percent", "[aiwithdraw11]") {
+    ScriptedRng rng({31457, 31458, 32767});
+    CHECK_FALSE(aiWithdrawArtillery(rng));
+    CHECK(aiWithdrawArtillery(rng));
+    CHECK(aiWithdrawArtillery(rng));
+    CHECK(rng.calls == std::vector<std::pair<int, int>>{{0, 32767}, {0, 32767}, {0, 32767}});
+}
+
+TEST_CASE("A heavy neighbor blocks the artillery question for the entire hex", "[aiwithdraw11]") {
+    CombatFixture t;
+    auto st = pairState(t, 505, {{2000, 1, kDefenderHex, 9001, 501, 1000},
+                                {2001, 1, kDefenderHex, 9007, 505, 1000}});
+    const auto ask = [&] { return canWithdrawArtillery(st, 0, kDefenderHex, t.unitTypes, t.weapons); };
+    REQUIRE(ask());
+    auto& cls = t.unitTypes.rows[0][size_t(findColumn(t.unitTypes, "class"))];
+    for (int heavy : {9, 10}) {
+        cls = std::to_string(heavy);
+        CHECK_FALSE(ask());
+    }
+    cls = "1";
+    st.units[0].side = 1;
+    CHECK_FALSE(ask());
+    st.units[0].side = 0;
+    st.units[0].weaponIdx = st.units[2].weaponIdx;
+    CHECK_FALSE(ask());
+}

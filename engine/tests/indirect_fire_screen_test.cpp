@@ -607,3 +607,28 @@ TEST_CASE("Unseen troops have no map selection, attack highlight or minimap dot"
         }
     }
 }
+
+TEST_CASE("The defending computer chooses withdrawal on the impact hex", "[aiscreen11]") {
+    for (bool withdraw : {false, true}) {
+        uint32_t seed = 0;
+        while (seed < 1000 && (StdRng(seed).roll(0, 32767) >= 31458) != withdraw) ++seed;
+        REQUIRE(seed < 1000);
+        Harness h(kWeaponTextIndirect);
+        auto m = makeArtilleryModel(506, false, {508, 509, 509});
+        m.state.aiControlled = {true, true};
+        auto& gun = m.state.units[3];
+        gun.weaponIdx = m.state.units[0].weaponIdx;
+        for (auto& u : m.state.units) {
+            u.formation = 1;
+            u.stat7 = u.stat8 = u.stat9 = u.stat10 = u.stat11 = 95;
+        }
+        BattleScreen s(std::move(m), seed);
+        enterWithGunSelected(s, h);
+        const auto r = BattleScreenTestApi::devFinishIndirectShot(s, h.ctx, 0, IndirectShot{508, false, 509, false, 2});
+        REQUIRE(r.ok);
+        CHECK(s.model().state.units[1].hexId == 508);
+        CHECK(s.model().state.units[2].hexId == 509);
+        CHECK((s.model().state.units[3].supply == 6) == withdraw);
+        CHECK((s.model().state.units[3].hexId != 509) == withdraw);
+    }
+}
