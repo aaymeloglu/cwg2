@@ -9708,3 +9708,14 @@ the target choice. The duel and second attacker remain separate.
 The unused defender amounts at `48e9ab` still advance the random
 stream. Only their roll matters (Q16). Short goes straight to the
 prediction pass at `48e0a4`.
+
+### Artillery withdrawal (#11)
+
+Use Q16's final hex and audience gates for both direct and indirect
+orders. At `48eabb..48eac0` only a Range > 1 target gets the quarter
+factor, before rounding. Withdrawal skips counterfire at `48edf0`.
+A break takes its usual path. Otherwise `48f3dc..48f3f0` sends the
+last standing gun to `00498be0` with its slot still zero. On success
+record the move and captured supply (`498efd..498f0d`), with no
+break history, break score, or flight. A trap changes the slot to
+5 at `498e3b` and captures supplies and equipment at `498dc8`.

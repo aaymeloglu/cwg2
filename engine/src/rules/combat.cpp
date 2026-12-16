@@ -155,6 +155,21 @@ bool withinWeaponReach(int fromHexId, int targetHexId, int weaponRange) {
     return hexDistance(fromHexId, targetHexId) <= weaponRange;
 }
 
+bool canWithdrawArtillery(const BattleState& state, int attackerIdx, int targetHexId,
+                          const SpreadTable& unitTypes, const SpreadTable& weapons) {
+    if (!attackerIndexValid(state, attackerIdx)) return false;
+    const auto& attacker = state.units[size_t(attackerIdx)];
+    if (!attackUsesRangedLadder(attacker, weapons)) return false;
+    bool hasGun = false;
+    for (int idx : state.unitsAt(targetHexId)) {
+        const auto& unit = state.units[size_t(idx)];
+        const int cls = unitClassOf(unit, unitTypes);
+        if (unit.side == attacker.side || cls == 9 || cls == 10) return false;  // 490c00, 490cc4..490cc9
+        if (attackUsesRangedLadder(unit, weapons)) hasGun = true;  // 004911e0
+    }
+    return hasGun;
+}
+
 StackChoiceModal stackChoiceRequired(const BattleState& state, int attackerIdx, int targetHexId,
                                      const SpreadTable& unitTypes, const SpreadTable& weapons) {
     if (!attackerIndexValid(state, attackerIdx)) return StackChoiceModal::kNone;
@@ -1463,6 +1478,8 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
     const RuleTables t = in.tables;
     const int primaryDefenderIdx = defenders.empty() ? -1 : defenders[0];
     const bool shortRange = result.dispatch == CombatDispatch::kShortNoReturn;
+    const bool withdraw = opts.withdrawArtillery &&
+        canWithdrawArtillery(state, attackerIdx, result.defenderHexIdAtStart, t.unitTypes, t.weapons);
     // The attacker slot [0x519e48], seeded from the attacker's +0xac at CR 1 setup (496024/49602a), as melee
     // seeds it (MeleeExchange). The order path has no +0xac gate, so a routed (2) unit can open a ranged or
     // short attack (#86; combat.md Stage 29). 0048dee0 never writes the slot; 0048e740 only in its check.
@@ -1505,6 +1522,7 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
         // fire carries EDI (48e21e, 48e2ee) into the next iteration instead.
         double power = amount;
         if (reason != MeleeDispatchReason::kOrdinary) power *= 1.5;
+        if (withdraw && attackUsesRangedLadder(defender, t.weapons)) power *= 0.25;  // 48eac0
         if (predictions[slot] != MoraleOutcome::kStandFast) power *= 0.5;
         if (!shortRange) {
             power *= rangedTargetMultiplier(defenders.size(), weaponIntCol(defender, t.weapons, "Range", 0), opts.choice);
@@ -1565,7 +1583,7 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
     // attacker is the nested counter-battery call 48ee24 (":204"), #11. The port's round uses F (004654d0),
     // mode 0 -- a port bound under ruling 4. It gates on the primary defender being alive and the attacker
     // within its reach (returnShotInReach), and passes no rear flag (Stage 6 Task 15 F2).
-    if (result.dispatch == CombatDispatch::kRangedMutual && primaryDefenderIdx >= 0 &&
+    if (!withdraw && result.dispatch == CombatDispatch::kRangedMutual && primaryDefenderIdx >= 0 &&
         state.units[size_t(primaryDefenderIdx)].men > 0 &&
         returnShotInReach(state, t.weapons, primaryDefenderIdx, attackerIdx)) {
         const FirePowerContext fire{.coverMode = FirePowerCoverMode::kPreparedOrNatural};
@@ -1636,7 +1654,17 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
             outcome = retreatCheck(state, idx, attackerIdx, t.unitTypes, t.weapons, t.terrFx, t.transFx,
                                    t.tileInfo, t.map, in.rolls.difficulty, false);
         }
-        const auto kind = resolveDefenderMorale(in, result, idx, attackerIdx, attackerHexAtStart, outcome);
+        CombatOutcomeKind kind;
+        if (withdraw && standingOpponent && idx == attackerOpponentIdx) {
+            // 48f3dc..48f3f0. A successful voluntary move leaves slot 0 for scoring and works.
+            const auto moved = resolveDefenderSlotOutcome(state, idx, 0, attackerHexAtStart,
+                                                          result.defenderHexIdAtStart, t, in.rolls,
+                                                          false, /*voluntaryWithdrawal=*/true);
+            recordDefenderOutcome(in, result, idx, &moved.morale);
+            kind = meleeSlotOutcomeKind(moved.slotOutcome);
+        } else {
+            kind = resolveDefenderMorale(in, result, idx, attackerIdx, attackerHexAtStart, outcome);
+        }
         broken.defenderOutcomes.push_back({menHeldAtTail(in, idx), kind});
         if (kind == CombatOutcomeKind::kNone) broken.defenders = false;
     }

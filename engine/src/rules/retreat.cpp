@@ -317,10 +317,10 @@ void removeFromField(BattleState& state, int unitIdx) {
 
 DefenderSlotResolution resolveDefenderSlotOutcome(BattleState& state, int unitIdx, int slotOutcome, int awayFromHex,
                                                   int targetHex, const RuleTables& t, const StatRollInputs& rolls,
-                                                  bool sameSide) {
+                                                  bool sameSide, bool voluntaryWithdrawal) {
     DefenderSlotResolution out;
     out.slotOutcome = slotOutcome;
-    if (slotOutcome == 0) return out;
+    if (slotOutcome == 0 && !voluntaryWithdrawal) return out;
     // Defender rout sites 48b50e, 48ce9d, 48e4a7, 48f369 (the exchange-2 sites
     // 48c121/48dabc have no port pass): collapse before the search, on the found and
     // the trapped branch alike (Q6).

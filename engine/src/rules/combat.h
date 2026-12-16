@@ -172,6 +172,10 @@ enum class StackTargetChoice { kNone, kBothUnits, kJustArtillery, kJustCombat };
 // non-Specialist melee/short attacker, etc.) -- the caller resolves
 // normally, no modal.
 enum class StackChoiceModal { kNone, kFishInBarrel, kSpecialistTarget };
+// 00490430 asks the defending side on the final impact hex after stack selection.
+bool canWithdrawArtillery(const BattleState& state, int attackerIdx, int targetHexId,
+                          const SpreadTable& unitTypes, const SpreadTable& weapons);
+
 StackChoiceModal stackChoiceRequired(const BattleState& state, int attackerIdx, int targetHexId,
                                      const SpreadTable& unitTypes, const SpreadTable& weapons);
 
@@ -1222,6 +1226,7 @@ struct AttackOptions {
     const AttackTestSeam* testSeam = nullptr;
     // 00416c10 runs the ladder before M. Replay its stat inputs only during revalidation.
     std::optional<ApproachStats> beforeApproach;
+    bool withdrawArtillery = false;  // 0x6a, defending side's answer
 };
 // `liveTables.map` is the battle's live map: a capture or a broken side strips that hex's Abatis (#61,
 // stripAbatisAt).
