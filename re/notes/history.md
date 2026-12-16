@@ -85,3 +85,11 @@ and 1 to the side. A nonzero sum of the live VP pair gives kind 19
 as well (2, 1 per echelon, 1). Both precede VP creation or growth.
 See `48b643..48b682`, `48c250..48c28f`, `48cfdb..48d01a`,
 `48dbf2..48dc36` and the emulated rows in the Stage 15 history table.
+
+## Friendly fire
+
+Use the formation pass once per struck slot. Test the same two-unit
+stack with and without friendly fire. The long-range tail at `48f601`
+applies kind 17 to each friendly defender before deletion. Each costs
+20 personally and 10 per matching formation, including a shooter that
+shares an ancestor. There is no side term.

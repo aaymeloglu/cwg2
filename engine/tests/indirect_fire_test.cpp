@@ -268,8 +268,6 @@ TEST_CASE("Scatter onto a friendly hex hits it and flags friendly fire", "[stage
     CHECK(r.friendlyFire);
     CHECK(f.state.units[2].men < friendBefore);
     CHECK(f.state.units[1].men == 100);  // the aimed enemy is untouched
-    // P-12: the DAT_004f9ef8-suppressed sites 00467c80 credit and g_DefendingUnitNum have no
-    // port counterpart; the roster +0xd4 step is the next case. The other ported consumer is
     // 00462190's param_1 = comboMoraleAndVp's attackerDefenderSameSide, now TRUE:
     // the attacker pool/VP write survives only when the attacker delta is negative.
     // Both units are side 0, so side 0's pool receives both writes.
@@ -366,5 +364,41 @@ TEST_CASE("Shipped indirect weapons: Indirect?/CanSee/Can't See columns", "[corp
         CHECK(weapons.cellInt(r, "Indirect?") == e[1]);
         CHECK(weapons.cellInt(r, "CanSee") == e[2]);
         CHECK(weapons.cellInt(r, "Can't See") == e[3]);
+    }
+}
+
+TEST_CASE("Friendly fire penalizes each occupied slot and its formation", "[friendly42]") {
+    for (bool friendly : {false, true}) {
+        CAPTURE(friendly);
+        const int side = friendly ? 0 : 1;
+        auto f = fx(202, {{205, 1}, {106, side}, {106, side}});
+        auto& st = f.state;
+        st.scenarioLevel = 2;
+        st.orgs.resize(2);
+        st.orgs[0].side = side;
+        st.orgs[1].side = 0;
+        st.orgs[0].ancestorIds = {10, 11, 12};
+        st.orgs[1].ancestorIds = {10, 20, 30};
+        st.units[0].orgIdx = 1;
+        for (int i : {2, 3}) {
+            auto& unit = st.units[size_t(i)];
+            unit.orgIdx = 0;
+            unit.men = unit.origMen = 2000;
+            unit.stat10 = unit.stat11 = 99;
+        }
+        StdRng rng(1);
+        AttackOptions opts;
+        opts.indirect = IndirectShot{205, false, 106, true, 2};
+        const auto result = resolveAttack(st, 0, 205,
+            {makeUnitTypes(), weaponsWithIndirect(), f.map, f.tiles, makeUniformTerrFx(), f.trans},
+            rng, nullptr, opts);
+        REQUIRE(result.ok);
+        REQUIRE(result.defenderCount == 2);
+        REQUIRE(result.friendlyFire == friendly);
+        REQUIRE(result.defenderOutcomeKind == CombatOutcomeKind::kNone);
+        CHECK(st.units[0].historyStat == (friendly ? -20 : 0));
+        CHECK(st.units[1].historyStat == 0);
+        CHECK(st.units[2].historyStat == (friendly ? -60 : 0));
+        CHECK(st.units[3].historyStat == (friendly ? -60 : 0));
     }
 }

@@ -51,4 +51,8 @@ void applyAdvanceHistory(BattleState& state, const BattleUnit& actor, bool objec
     if (objective) applyHistory(state, actor, {2, 1, 1, 1});  // 0x13
 }
 
+void applyFriendlyFireHistory(BattleState& state, const BattleUnit& victim) {
+    applyHistory(state, victim, {-20, -10, -10});  // 0x11
+}
+
 }  // namespace cwg2
