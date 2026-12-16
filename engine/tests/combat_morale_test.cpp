@@ -1642,7 +1642,9 @@ TEST_CASE("refreshUnitMorale: defender stat9 is refreshed after taking casualtie
         ++defenderRecords;
     }
     REQUIRE(defenderRecords == 4);
-    const int expected = expectedRefreshedMorale(atRefresh, unitTypes, map, tileInfo, terrFx, transFx);
+    // The holding defender's tail store also reads the win and hold credits.
+    const int expected = expectedRefreshedMorale(atRefresh, unitTypes, map, tileInfo, terrFx, transFx,
+                                                 1.0, 0, def.historyStat);
 
     CHECK(def.stat9 == expected);
     CHECK(def.stat9 != 77);  // the pre-attack value was NOT left in place
@@ -1770,6 +1772,8 @@ TEST_CASE("resolveAttack: repeated attrition eventually crosses retreatCheck's o
         st.units[0].fired = false;
         st.units[0].supply = 8;
         REQUIRE(st.units[1].men > 0);  // defensive: should not happen (attrition, not annihilation)
+        // Isolate attrition from accumulated victory and repulse terms.
+        st.units[0].historyStat = st.units[1].historyStat = 0;
         lastStat9BeforeGate = st.units[1].stat9;
         passMeleeLadder(st.units[0]);
         const AttackResult r = resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/st.units[1].hexId,

@@ -1883,9 +1883,11 @@ void checkChargeSuccess(const BattleScreen& s, const BattleState& before, const 
     CHECK(state.vpAccrued[1] == before.vpAccrued[1] + morale.defenderVp);
     CHECK(state.vpHexValue[0] == before.vpHexValue[0] + morale.attackerVp);
     CHECK(state.vpHexValue[1] == before.vpHexValue[1] + morale.defenderVp);
-    // The Charge credits unit zero. Only the repulsed attacker takes kind 10.
-    CHECK(state.units[0].historyStat == before.units[0].historyStat + rolls - (attacker == 0 ? 2 : 0));
-    if (attacker != 0) CHECK(a.historyStat == before.units[size_t(attacker)].historyStat - 2);
+    // The Charge credits unit zero. The attacker pays for repulse and any break.
+    const int loss = 2 + (attackerAggregate == CombatOutcomeKind::kRetreat ? 6 :
+                          attackerAggregate == CombatOutcomeKind::kRout ? 12 : 0);
+    CHECK(state.units[0].historyStat == before.units[0].historyStat + rolls - (attacker == 0 ? loss : 0));
+    if (attacker != 0) CHECK(a.historyStat == before.units[size_t(attacker)].historyStat - loss);
     CHECK(a.hexId == 505);
     CHECK(state.unitsAt(505) == std::vector<int>{attacker});
     CHECK(state.unitsAt(506) == std::vector<int>{defender});

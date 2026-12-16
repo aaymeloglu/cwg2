@@ -108,3 +108,13 @@ same hex. Test both wrappers with and without a second exchange.
 `48b6ba` and `48d059` skip an advance and defer the deduction if a Charge
 continues. `48c2be` and `48dc6c` settle the second exchange. Both tables
 deduct two from the attacker alone before `00498990`.
+
+## Broken melee attacker
+
+Credit an attacker loss only once and each unflagged defender separately.
+Test the two-defender case and the Charge clamp. At `48b411..48b486`,
+`48c01d..48c092`, `48cda3..48ce1a` and `48d9bb..48da32`, a slot of 2
+uses kinds 8 and 9. Any other nonzero slot uses 6 and 7. Retreat costs
+two personally and two per matching level. The winner earns two and one
+per level. A rout doubles both. These entries precede the lift and follow
+any `48c006` adjustment.

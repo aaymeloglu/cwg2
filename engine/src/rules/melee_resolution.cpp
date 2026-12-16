@@ -364,6 +364,14 @@ struct MeleeExchange {
         result.attackerSlotOutcome = attackerOutcome;
         postVolleyRoutPass();
         applyAttackerOutcome();
+        if (attackerOutcome != 0) {
+            // 48b411..48b486 / 48cda3..48ce1a. The out flags count even in
+            // exchange one. In exchange two the loss follows CR 0x18.
+            const bool rout = attackerOutcome == 2;
+            applyBreakLoss(state, state.units[size_t(att)], rout);
+            for (size_t i = 0; i < n; ++i)
+                if (!broke[i]) applyBreakWin(state, state.units[size_t(def(i))], rout);
+        }
     }
 
     // The attacker outcome block before the lift (48b3c4.. / 48cd46..): a non-zero slot will relocate; a 2

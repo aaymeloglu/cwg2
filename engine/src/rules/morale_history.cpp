@@ -59,4 +59,14 @@ void applyHoldHistory(BattleState& state, const BattleUnit& defender) {
     applyHistory(state, defender, {1, 1});  // 0x0b
 }
 
+void applyBreakLoss(BattleState& state, const BattleUnit& unit, bool rout) {
+    const int loss = rout ? -4 : -2;
+    applyHistory(state, unit, {loss, loss, loss});
+}
+
+void applyBreakWin(BattleState& state, const BattleUnit& unit, bool rout) {
+    const int gain = rout ? 2 : 1;
+    applyHistory(state, unit, {2 * gain, gain, gain});
+}
+
 }  // namespace cwg2
