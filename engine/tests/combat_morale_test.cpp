@@ -1542,6 +1542,7 @@ TEST_CASE("resolveAttack: the kRangedMutual attacker check runs against the last
         const AttackResult r = v.f.attack(104);
         REQUIRE(r.ok);
         REQUIRE(v.f.st.units[2].outcomeCode == 2);
+        CHECK(v.f.st.units[2].combatCounter == 1);  // L18 keeps the last gun even when it breaks.
         CHECK(r.attackerOutcomeKind == CombatOutcomeKind::kNone);
         CHECK_FALSE(hasRoutHealthRecord(r, 0));
     }

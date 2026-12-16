@@ -172,6 +172,11 @@ MoraleOutcomeResult resolveMoraleOutcome(BattleState& state, int unitIdx, int op
                                          bool sameSide = false, int liftedIdx = -1,
                                          MoraleOutcome held = MoraleOutcome::kStandFast);
 
+// Apply break history and movement after the wrapper finishes its checks.
+MoraleOutcomeResult resolveCheckedDefender(BattleState& state, int unitIdx, int opponentIdx, int awayFromHex,
+                                           const RuleTables& t, const StatRollInputs& rolls, MoraleOutcome outcome,
+                                           bool sameSide, int liftedIdx);
+
 // The resolver half of resolveMoraleOutcome, for a slot outcome the caller already has
 // (spec "New and changed types"): 0 is a no-op; any other value goes through 00498be0's
 // wrapper path (mode 0, flag 1) -- a 2 collapses first (collapseRoutedUnit), then the

@@ -1056,8 +1056,8 @@ struct AttackResult {
     // The ATTACKER's own post-combat outcome. kSurrenderDestroy: casualties
     // zeroed its men, or the wrapper tail deleted it (+0xac 5). kRout/kRetreat:
     // from 00498990 after the attacker's slot outcome broke -- 0048e740's
-    // attacker slot (48f42f..48f4bd; gated on the primary defender's weapon
-    // Range > 1 and that defender still standing) or a melee wrapper's
+    // attacker slot (48f42f..48f4bd; seeded or checked against the last
+    // standing Range > 1 defender) or a melee wrapper's
     // (48b3c4 / 48cd46, Stage 16 T7; also a held melee attacker relocated on a
     // still-held hex when step 3 forces outcome 2). kRout when the slot is 2 or
     // step 3 ran, kRetreat when it stayed 1 (string 29). A kRout attacker then

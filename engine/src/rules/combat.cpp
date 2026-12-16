@@ -1450,8 +1450,7 @@ struct BrokenSides {
     bool defenders = true;
     bool attacker = false;
     int attackerSlot = 0;  // [0x519e48] at the tail: 00462190's attacker input (46231d..46237a)
-    // L18 for 0048e740's tail +0xd4 gate (48f5b3); -1 = 99999. The morale loop's port bound (a defender
-    // killed by the fire counts as broken) also decides who gains that +1.
+    // L18 for the counter at 48f5b3 and the break award. -1 represents 99999.
     int attackerOpponentIdx = -1;
 };
 
@@ -1557,30 +1556,7 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
                 predictions[slot] = MoraleOutcome::kRout;
         }
     }
-    // Long fire still resolves each defender beside its check (#67).
-    // 48f22c..48f23d: the attacker's opponent is the last defender with weapon Range > 1 whose final slot
-    // outcome is 0 (#53; combat.md Stage 16 T1 Q13). Port bound: a defender killed by fire counts as
-    // broken (kSurrenderDestroy); the original's loop has no men test and checks it anyway (U).
-    // DEVIATION (#51, original defect, not ported): 0048dee0 lifts the attacker (004974c0, 48e440..48e454)
-    // before the defender loop, so each defender's 00463f20 (48e47b) has 00464f70 read the attacker's hex as
-    // cell -1: elevation 0 and a zeroed terrain record. The port leaves the attacker on its hex, so each check
-    // reads the attacker's real hex. The melee wrappers' same read is the #125 DEVIATION (melee_resolution.cpp).
-    // Each defender's 00498be0 and 00497760 still run with the attacker lifted (resolveDefenderMorale).
-    BrokenSides broken;
-    int& attackerOpponentIdx = broken.attackerOpponentIdx;  // L18
-    for (size_t slot = 0; slot < defenders.size(); ++slot) {
-        const int defenderIdx = defenders[slot];
-        // 48e470 keeps both breaks. 48f1f2 only keeps a rout.
-        const auto held = shortRange || predictions[slot] == MoraleOutcome::kRout
-                              ? predictions[slot] : MoraleOutcome::kStandFast;
-        const CombatOutcomeKind kind = resolveDefenderMorale(in, result, defenderIdx, attackerIdx, attackerHexAtStart,
-                                                             held, /*routCheckRuns=*/!shortRange);
-        broken.defenderOutcomes.push_back({menHeldAtTail(in, defenderIdx), kind});
-        if (kind == CombatOutcomeKind::kNone) broken.defenders = false;
-        if (kind == CombatOutcomeKind::kNone && weaponIntCol(state.units[size_t(defenderIdx)], t.weapons, "Range", 0) > 1)
-            attackerOpponentIdx = defenderIdx;
-    }
-
+    // Put the stand-in return round in the duel window (48eda6..48f131), before either side checks.
     // Return shot: the port gives kRangedMutual an ordinary return round. The original 0048e740 has none --
     // attacker casualties come only from the counter-battery block 48eda6..48f131 (combat.md Stage 16 T1
     // Q16). Kept by owner ruling 4 (spec "Not in this stage"); kShortNoReturn (0048dee0) has none either.
@@ -1609,6 +1585,31 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
             result.attackerOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
     }
 
+    BrokenSides broken;
+    int& attackerOpponentIdx = broken.attackerOpponentIdx;
+    bool standingOpponent = false;
+    if (!shortRange) {
+        // L18 defaults to the last ranged defender (48e8a3..48e8e0). The last one to stand
+        // replaces it and enables the attacker check (48f22c..48f251).
+        for (size_t slot = 0; slot < defenders.size(); ++slot) {
+            const int idx = defenders[slot];
+            const auto& unit = state.units[size_t(idx)];
+            const bool ranged = weaponIntCol(unit, t.weapons, "Range", 0) > 1;
+            if (ranged && !standingOpponent) attackerOpponentIdx = idx;
+            if (unit.men <= 0) continue;
+            // 48f161 sees preceding rout-check history, before any break awards or moves.
+            refreshUnitMorale(state, idx, t);
+            const auto held = predictions[slot] == MoraleOutcome::kRout ? MoraleOutcome::kRout
+                                                                         : MoraleOutcome::kStandFast;
+            predictions[slot] = moraleCheckWithRoutStore(state, idx, attackerIdx, t, in.rolls, in.rng,
+                                                        false, held, true, RoutPass::kRangedDefender);
+            if (ranged && predictions[slot] == MoraleOutcome::kStandFast) {
+                attackerOpponentIdx = idx;
+                standingOpponent = true;
+            }
+        }
+    }
+
     // The attacker check (0048e740 48f251..48f330), kRangedMutual only: it runs iff some defender has Range > 1
     // and stood (48f251), against the last such defender, after CR 0x1c on the attacker (48f28c) -- 00463f20
     // reads the checked unit's stat9 (463f66). One attacker slot in the port. It starts from the seed: a
@@ -1617,12 +1618,27 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
     // port's return round destroyed (the original has no such round and no men test). The attacker never goes
     // through 00498be0: the rout store and 00498990 follow below.
     const bool attackerStands = result.attackerOutcomeKind == CombatOutcomeKind::kNone;
-    if (result.dispatch == CombatDispatch::kRangedMutual && attackerStands && attackerOpponentIdx >= 0) {
+    if (attackerStands && standingOpponent) {
         refreshUnitMorale(state, attackerIdx, t);
         const auto held = attackerSlot == 2 ? MoraleOutcome::kRout : MoraleOutcome::kStandFast;
         attackerSlot = static_cast<int>(moraleCheckWithRoutStore(state, attackerIdx, attackerOpponentIdx, t, in.rolls,
                                                                  in.rng, /*coverRearState=*/false, held,
                                                                  /*routCheckRuns=*/true, RoutPass::kRangedAttacker));
+    }
+
+    // 48f336..48f417 resolves all long slots after both sides check. Short fire
+    // checks each remaining zero immediately before resolving that slot (48e470).
+    for (size_t slot = 0; slot < defenders.size(); ++slot) {
+        const int idx = defenders[slot];
+        auto outcome = predictions[slot];
+        if (shortRange && state.units[size_t(idx)].men > 0 && outcome == MoraleOutcome::kStandFast) {
+            // DEVIATION (#51): keep the attacker on its real hex for the check, lift it only for movement.
+            outcome = retreatCheck(state, idx, attackerIdx, t.unitTypes, t.weapons, t.terrFx, t.transFx,
+                                   t.tileInfo, t.map, in.rolls.difficulty, false);
+        }
+        const auto kind = resolveDefenderMorale(in, result, idx, attackerIdx, attackerHexAtStart, outcome);
+        broken.defenderOutcomes.push_back({menHeldAtTail(in, idx), kind});
+        if (kind == CombatOutcomeKind::kNone) broken.defenders = false;
     }
 
     // 48f42f..48f4cf: a non-zero attacker slot, from the check or the seed when the check did not run. The
