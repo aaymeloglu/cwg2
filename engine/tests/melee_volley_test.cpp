@@ -1634,3 +1634,31 @@ TEST_CASE("Only VP present before a melee capture earns objective history", "[ad
         CHECK(advance(10) - advance(0) == 3);  // no org in this fixture
     }
 }
+
+TEST_CASE("A defender earns history for each melee exchange it holds", "[hold42]") {
+    CombatFixture t;
+    for (const char* col : {"Power", "HandtoHand"}) t.weapons.rows[0][size_t(findColumn(t.weapons, col))] = "0";
+    for (bool rear : {false, true}) {
+        for (bool charge : {false, true}) {
+            CAPTURE(rear, charge);
+            auto model = heldChargePair(t, rear);
+            auto& state = model.state;
+            state.scenarioLevel = 3;
+            state.orgs.resize(2);
+            state.orgs[0].side = 1;
+            state.units[1].orgIdx = 0;
+            auto ally = state.units[1];
+            ally.hexId = 505;
+            ally.orgIdx = 1;
+            state.orgs[1].side = 1;
+            state.orgs[1].ancestorIds = {10, 20, kNoneId};
+            state.addUnit(ally);
+            const auto result = attackOnce(state, t, charge ? chargeOptions() : AttackOptions{});
+            REQUIRE(result.ok);
+            REQUIRE(result.exchanges == (charge ? 2 : 1));
+            REQUIRE(result.defenderSlotOutcome[0] == 0);
+            CHECK(state.units[1].historyStat == 2 * result.exchanges);
+            CHECK(state.units[2].historyStat == result.exchanges);
+        }
+    }
+}

@@ -12,4 +12,6 @@ void applyAdvanceHistory(BattleState& state, const BattleUnit& actor, bool objec
 
 void applyFriendlyFireHistory(BattleState& state, const BattleUnit& victim);
 
+void applyHoldHistory(BattleState& state, const BattleUnit& defender);
+
 }  // namespace cwg2
