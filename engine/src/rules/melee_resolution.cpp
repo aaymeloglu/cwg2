@@ -275,6 +275,9 @@ struct MeleeExchange {
             if (routCheck(state, def(i), att, t.unitTypes) == MoraleOutcome::kStandFast) continue;
             defenderOutcome[i] = 2;
             applyRoutCheckStore(state, def(i), t, in.rolls, in.rng);
+            const auto pass = !spec.defendersFireFirst ? RoutPass::kRear :
+                              exchange == 1 ? RoutPass::kOrdinary : RoutPass::kOrdinarySecond;
+            applyRoutCheckHistory(state, state.units[size_t(def(i))], state.units[size_t(att)], pass);
         }
     }
 

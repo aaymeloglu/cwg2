@@ -3472,7 +3472,8 @@ TEST_CASE("Long fire credits a standing opponent when the attacker breaks", "[ra
     const auto result = f.attack(204);
     REQUIRE(result.ok);
     REQUIRE(result.attackerOutcomeKind == CombatOutcomeKind::kRout);
-    CHECK(f.st.units[0].historyStat == -4);
-    CHECK(f.st.units[1].historyStat == 4);
-    CHECK(f.st.units[2].historyStat == 0);
+    REQUIRE(hasRoutHealthRecord(result, 0));
+    CHECK(f.st.units[0].historyStat == -3 - 4);
+    CHECK(f.st.units[1].historyStat == 6 + 4);
+    CHECK(f.st.units[2].historyStat == -3);  // side loss only
 }

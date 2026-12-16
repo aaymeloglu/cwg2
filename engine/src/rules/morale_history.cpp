@@ -69,4 +69,20 @@ void applyBreakWin(BattleState& state, const BattleUnit& unit, bool rout) {
     applyHistory(state, unit, {2 * gain, gain, gain});
 }
 
+void applyRoutCheckHistory(BattleState& state, const BattleUnit& loser, const BattleUnit& winner, RoutPass pass) {
+    const auto top = [&](const BattleUnit& unit) {
+        return validOrg(state, unit.orgIdx) &&
+               state.orgs[size_t(unit.orgIdx)].level == (state.scenarioLevel == 2 ? 0 : 1);
+    };
+    // Kind 4 takes the opponent's level in rear melee and on a ranged defender.
+    const bool other = pass == RoutPass::kRear || pass == RoutPass::kRangedDefender;
+    const auto loss = top(other ? winner : loser) ? HistoryTerms{0, 0, -10, -8} : HistoryTerms{0, -4, -3, -3};
+    auto win = top(loser) ? HistoryTerms{5, 3, 3, 5} : HistoryTerms{3, 2, 2, 4};
+    if (loser.side == state.currentSide) --win.side;
+    const bool lossFirst = pass == RoutPass::kOrdinarySecond || pass == RoutPass::kRangedAttacker;
+    if (lossFirst) applyHistory(state, loser, loss);
+    if (pass != RoutPass::kRangedDefender || winner.side != loser.side) applyHistory(state, winner, win);
+    if (!lossFirst) applyHistory(state, loser, loss);
+}
+
 }  // namespace cwg2

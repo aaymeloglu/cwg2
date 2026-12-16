@@ -1608,7 +1608,8 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
         refreshUnitMorale(state, attackerIdx, t);
         const auto held = attackerSlot == 2 ? MoraleOutcome::kRout : MoraleOutcome::kStandFast;
         attackerSlot = static_cast<int>(moraleCheckWithRoutStore(state, attackerIdx, attackerOpponentIdx, t, in.rolls,
-                                                                 in.rng, /*coverRearState=*/false, held));
+                                                                 in.rng, /*coverRearState=*/false, held,
+                                                                 /*routCheckRuns=*/true, RoutPass::kRangedAttacker));
     }
 
     // 48f42f..48f4cf: a non-zero attacker slot, from the check or the seed when the check did not run. The

@@ -5,6 +5,7 @@
 
 #include <optional>
 
+#include "rules/morale_history.h"
 #include "rules/battle_state.h"
 #include "rules/combat.h"
 #include "rules/rout_flight.h"
@@ -116,7 +117,8 @@ void applyRoutCheckStore(BattleState& state, int unitIdx, const RuleTables& tabl
 // short attacker skips the rout pass at 48e387.
 MoraleOutcome moraleCheckWithRoutStore(BattleState& state, int unitIdx, int opponentIdx, const RuleTables& tables,
                                        const StatRollInputs& rolls, Rng& rng, bool coverRearState,
-                                       MoraleOutcome held = MoraleOutcome::kStandFast, bool routCheckRuns = true);
+                                       MoraleOutcome held = MoraleOutcome::kStandFast, bool routCheckRuns = true,
+                                       RoutPass pass = RoutPass::kRangedAttacker);
 
 // Every wrapper's rout store before 00498be0 / 00498990 (Q6): formation (+0xb0) <- 0,
 // outcome code (+0xac) <- 2. The history pass reads neither. Defender sites 48b50e, 48ce9d,

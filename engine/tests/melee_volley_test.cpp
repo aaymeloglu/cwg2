@@ -380,7 +380,11 @@ TEST_CASE("The post-volley rout pass runs only when the attacker held: 00463df0 
             return d.source == DecrementSource::kRoutHealth;
         });
         CHECK(rolled == (seed == 0));
-        if (seed == 0) CHECK(r.defenderOutcomeKind == CombatOutcomeKind::kRout);
+        if (seed == 0) {
+            CHECK(r.defenderOutcomeKind == CombatOutcomeKind::kRout);
+            CHECK(st.units[1].historyStat == -3 - 4);  // side term, then rout
+            CHECK(st.units[0].historyStat == 7 + 4 + 3);  // rout check, win, advance
+        }
     }
 }
 
@@ -1707,5 +1711,37 @@ TEST_CASE("A routed melee defender loses history before the attacker advances", 
         REQUIRE(result.defenderSlotOutcome[0] == 2);
         CHECK(st.units[1].historyStat == -4);
         CHECK(st.units[0].historyStat == 4 + 3);
+    }
+}
+
+TEST_CASE("The rout check uses the wrapper's org level and the losing side", "[rout42]") {
+    for (int level : {2, 3}) {
+        BattleState st;
+        st.scenarioLevel = level;
+        st.units.resize(2);
+        st.orgs.resize(2);
+        st.units[0].orgIdx = 0;
+        st.units[1].orgIdx = 1;
+        st.units[1].side = st.orgs[1].side = 1;
+        st.orgs[0].level = level - 2;
+        st.orgs[1].level = level;
+        auto& a = st.units[0];
+        auto& d = st.units[1];
+        for (auto pass : {RoutPass::kOrdinary, RoutPass::kOrdinarySecond, RoutPass::kRear, RoutPass::kRangedDefender}) {
+            a.historyStat = d.historyStat = 0;
+            applyRoutCheckHistory(st, d, a, pass);
+            CHECK(a.historyStat == 11);
+            const bool other = pass == RoutPass::kRear || pass == RoutPass::kRangedDefender;
+            CHECK(d.historyStat == (other ? -18 : -10));
+        }
+        a.historyStat = d.historyStat = 0;
+        applyRoutCheckHistory(st, a, d, RoutPass::kRangedAttacker);
+        CHECK(a.historyStat == -18);
+        CHECK(d.historyStat == 15);
+        a.historyStat = d.historyStat = 0;
+        d.side = st.orgs[1].side = 0;
+        applyRoutCheckHistory(st, d, a, RoutPass::kRangedDefender);
+        CHECK(a.historyStat == -18);
+        CHECK(d.historyStat == -18);
     }
 }
