@@ -8,4 +8,6 @@ namespace cwg2 {
 void applyOrderHistory(BattleState& state, const BattleUnit& actor, int amount);
 void applyMoveHistory(BattleState& state, int unitIdx, const StatRollInputs& rolls);
 
+void applyAdvanceHistory(BattleState& state, const BattleUnit& actor, bool objective);
+
 }  // namespace cwg2

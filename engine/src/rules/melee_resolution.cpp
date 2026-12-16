@@ -1,3 +1,4 @@
+#include "rules/morale_history.h"
 #include "rules/melee_resolution.h"
 
 #include <algorithm>
@@ -392,6 +393,9 @@ struct MeleeExchange {
         if (attackerOutcome == 0 && state.unitsAt(ctx.targetHex).empty()) {
             a.dugIn = false;
             state.placeUnitInRosterOrder(att, ctx.targetHex);  // also takes the hex's ownership
+            // 48b643 / 48cfdb and 48c250 / 48dbf2 precede the tail's VP addition.
+            const auto vp = state.vpPairAt(t.map, ctx.targetHex);
+            applyAdvanceHistory(state, a, vp[0] + vp[1] != 0);
             result.captured = true;
             return false;
         }

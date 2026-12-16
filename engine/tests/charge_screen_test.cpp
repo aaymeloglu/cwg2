@@ -1062,17 +1062,9 @@ TEST_CASE("[INV] Yes on the charge confirm commits the plan -- historyStat credi
     REQUIRE(log.open(logPath, "# header"));
     h.ctx.combatLog = &log;
 
-    // The confirm/replay path debits moralePool by planCharge's own cost
-    // (60 = 100*3/5) BEFORE resolveAttack's ordinary comboMoraleAndVp
-    // accounting can shift it further via casualty-driven morale swings --
-    // that ordinary component is genuinely RNG-dependent (this constructor's
-    // rngSeed defaults to std::random_device{}() for every OTHER test here),
-    // so this test does not assert an exact final moralePool total; the
-    // CHARGE| log's own "cost=60" field is the deterministic, RNG-independent
-    // assertion for the debit magnitude (see free-charge test's own sibling
-    // citation).
+    // Pin the capture separately from the Charge cost in the log.
     BattleScreen s(makeChargeableAttackModel(/*attackerMp=*/10, /*attackerStat9=*/85, /*attackerSupply=*/8,
-                                             /*moralePool=*/1000));
+                                             /*moralePool=*/1000), /*rngSeed=*/42);
     enterAndDismissTurnModal(s, h.ctx);
     clickConfedModeIcon(s, h.ctx);
     s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 6));
@@ -1082,7 +1074,8 @@ TEST_CASE("[INV] Yes on the charge confirm commits the plan -- historyStat credi
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // Yes
     CHECK_FALSE(BattleScreenTestApi::chargeModalOpen(s));
     CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
-    CHECK(s.model().state.units[0].historyStat == historyBefore + 3);
+    REQUIRE(s.model().state.units[0].hexId == 506);
+    CHECK(s.model().state.units[0].historyStat == historyBefore + 3 + 7);  // Charge and advance
     CHECK(s.model().state.units[0].fired);
 
     const std::vector<std::string> lines = readLines(logPath);

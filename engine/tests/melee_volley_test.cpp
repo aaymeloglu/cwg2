@@ -11,6 +11,7 @@
 
 #include "battle/battle_model.h"
 #include "combat_test_util.h"
+#include "rules/morale_history.h"
 #include "rules/attack_steps.h"
 #include "rules/fire_estimate.h"
 #include "rules/attack_test_seam.h"
@@ -1484,6 +1485,7 @@ TEST_CASE("The report's Firepower row: each side's slot sum of round(00465a20 x 
         REQUIRE(r.captured);
         BattleState atSample = st;
         atSample.moveUnit(0, kAttackerHex);
+        atSample.units[0].historyStat = before.units[0].historyStat;  // pre-advance morale
         refreshUnitMorale(atSample, 0, {t.unitTypes, t.weapons, t.map, t.tileInfo, t.terrFx, t.transFx});
         const int sampled = term(atSample, t, 0, 0.05, atSample.units[0].men);
         REQUIRE(sampled != term(st, t, 0, 0.05, st.units[0].men));
@@ -1585,5 +1587,50 @@ TEST_CASE("The Charge credit reaches CR 1 setup: a Charge of 5 rolls from histor
         CHECK(r.defenderCasualties == f.defenderCasualties);
         CHECK(r.attackerCasualties == f.attackerCasualties);
         CHECK(atZero.state.units == atFive.state.units);  // history 5 in both; every stat9 store agrees
+    }
+}
+
+TEST_CASE("An advance shares history with both command levels and the side", "[advance42]") {
+    for (int level : {2, 3}) {
+        CAPTURE(level);
+        BattleState state;
+        state.scenarioLevel = level;
+        state.units.resize(7);
+        state.orgs.resize(7);
+        for (size_t i = 0; i < state.units.size(); ++i) {
+            state.units[i].orgIdx = int(i);
+            state.orgs[i].ancestorIds = {10, 20, 30};
+        }
+        state.orgs[1].ancestorIds = {10, 21, 31};
+        state.orgs[2].ancestorIds = {11, 20, 31};
+        state.orgs[3].ancestorIds = {11, 21, 30};
+        state.units[4].side = 1;
+        state.units[5].arrivalTurn = 2;
+        state.units[6].outcomeCode = kOutcomeRemoved;
+        applyAdvanceHistory(state, state.units[0], true);
+        CHECK(state.units[0].historyStat == 12);
+        CHECK(state.units[1].historyStat == (level == 2 ? 5 : 2));
+        CHECK(state.units[2].historyStat == 5);
+        CHECK(state.units[3].historyStat == (level == 2 ? 2 : 5));
+        for (size_t i : {4, 5, 6}) CHECK(state.units[i].historyStat == 0);
+    }
+}
+
+TEST_CASE("Only VP present before a melee capture earns objective history", "[advance42]") {
+    const CombatFixture t;
+    for (bool rear : {false, true}) {
+        const auto advance = [&](int value) {
+            auto model = decisionPair(t, rear);
+            auto& st = model.state;
+            st.units[1].stat8 = 1;
+            st.setVpPair(kDefenderHex, {0, value});
+            st.vpRules.attacksToCreate = 1;
+            st.vpRules.creationBrigade = st.vpRules.creationRegiment = 10;
+            const auto result = attackOnce(st, t);
+            REQUIRE(result.captured);
+            REQUIRE(st.vpPairAt(t.map, kDefenderHex)[1] > 0);
+            return st.units[0].historyStat;
+        };
+        CHECK(advance(10) - advance(0) == 3);  // no org in this fixture
     }
 }

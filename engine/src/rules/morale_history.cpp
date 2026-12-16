@@ -6,20 +6,49 @@
 
 namespace cwg2 {
 
-// 00467a60 for events with only a unit term. 00467bb0 clamps every
+namespace {
+
+// 00467c80 shifts both matching echelons down one rung outside level 2.
+struct HistoryTerms {
+    int self;
+    int lower = 0;
+    int upper = 0;
+    int side = 0;
+};
+
+// 00467a60 compares raw ancestor IDs, including equal 99999 sentinels. 00467bb0 clamps every
 // arrived member of the side, even when its own increment is zero.
-void applyOrderHistory(BattleState& state, const BattleUnit& actor, int amount) {
-    const int side = validOrg(state, actor.orgIdx) ? state.orgs[size_t(actor.orgIdx)].side : actor.side;
+void applyHistory(BattleState& state, const BattleUnit& actor, HistoryTerms terms) {
+    const auto* org = validOrg(state, actor.orgIdx) ? &state.orgs[size_t(actor.orgIdx)] : nullptr;
+    const int side = org ? org->side : actor.side;
+    const size_t upper = state.scenarioLevel == 2 ? 0 : 1;
     for (BattleUnit& unit : state.units) {
         if (unit.side != side || unit.arrivalTurn != 0 || state.removedFromRoster(unit)) continue;
-        const long long delta = &unit == &actor ? amount : 0;
+        long long delta = terms.side;
+        if (&unit == &actor) delta += terms.self;
+        if (org && (terms.lower || terms.upper) && validOrg(state, unit.orgIdx)) {
+            const auto& ids = state.orgs[size_t(unit.orgIdx)].ancestorIds;
+            if (ids[upper] == org->ancestorIds[upper]) delta += terms.upper;
+            if (ids[upper + 1] == org->ancestorIds[upper + 1]) delta += terms.lower;
+        }
         unit.historyStat = int(std::clamp<long long>(unit.historyStat + delta, -100, 100));
     }
+}
+
+}  // namespace
+
+void applyOrderHistory(BattleState& state, const BattleUnit& actor, int amount) {
+    applyHistory(state, actor, {amount});
 }
 
 // 44d572 runs after the executor even when the computer stops in place.
 void applyMoveHistory(BattleState& state, int unitIdx, const StatRollInputs& rolls) {
     applyOrderHistory(state, state.units[size_t(unitIdx)], rolls.timeOfDayBonus == 4 ? -16 : 0);
+}
+
+void applyAdvanceHistory(BattleState& state, const BattleUnit& actor, bool objective) {
+    applyHistory(state, actor, {2, 2, 2, 1});                 // 0x0c
+    if (objective) applyHistory(state, actor, {2, 1, 1, 1});  // 0x13
 }
 
 }  // namespace cwg2
