@@ -1,3 +1,4 @@
+#include "rules/morale_history.h"
 #include "rules/combat.h"
 
 #include <algorithm>
@@ -2001,6 +2002,10 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // The same tails' +0xd4 step (#140), over the same slots: L18 is 0048e740's, friendly fire [0x4f9ef8].
     stepCombatCounters(state, attackerIdx, tailDefenders, result.dispatch, broken ? broken->attackerOpponentIdx : -1,
                        result.friendlyFire);
+    // 48f601 visits each friendly victim before the pending roster deletions.
+    if (result.dispatch == CombatDispatch::kRangedMutual && result.friendlyFire) {
+        for (int idx : tailDefenders) applyFriendlyFireHistory(state, state.units[size_t(idx)]);
+    }
     // 0046c670 -> 00412b90 at 46c7d0. Several pending deletes share the
     // same tail, with no intervening stack reads. A lift alone is local.
     if (!state.removalsPendingThisAttack.empty()) {

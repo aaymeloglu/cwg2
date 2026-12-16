@@ -10,4 +10,6 @@ void applyMoveHistory(BattleState& state, int unitIdx, const StatRollInputs& rol
 
 void applyAdvanceHistory(BattleState& state, const BattleUnit& actor, bool objective);
 
+void applyFriendlyFireHistory(BattleState& state, const BattleUnit& victim);
+
 }  // namespace cwg2
