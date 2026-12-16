@@ -339,3 +339,23 @@ subordinate's home command before installing the promotion. The
 the check to earlier vacancies on this same chain. The leader lane
 keeps the existing seniority and tie rules, tests a second candidate,
 and checks the later tiers when all remaining promotions would loop.
+
+### Returning to a post already being restored (#424)
+
+The ALL_WAR side 1 trace on 56b3ed1 ends after Dalton4h. Slocumb
+(20834) is due back at Cobb’s Bn (20155), where Vaught (20443)
+is in command. Vaught’s permanent post at Slocumb’s LA Arty (20067)
+is held by Slocumb. The trace repeats these two posts from depth 2.
+
+At `4ac883..4ac932`, the game reads the current commander, finds his
+permanent post by field 18, then calls `004ac790` again before writing
+either command. Its identity test stops a self-return only. That ordering
+would loop on the traced state. The trace comes from the port.
+
+Use the promotion search’s set of posts for this single chain. On a
+repeat, unwind and install the pending commanders. Cover two and three
+posts and retain the existing vacancy and pool tests. See deviation 44.
+
+Replaying the failing build with only the interlude change reproduces
+battles 1–12 and the turn-50 major victory at Dalton4h (14376/64937).
+The campaign reaches Resaca5 and finishes at Jones2 after 22 battles.

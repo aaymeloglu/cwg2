@@ -43,7 +43,7 @@ steps to the work; a few-file fix does not need lanes.
    covering both fidelity and code quality.
 5. **Whole-stage audit.** One fidelity audit of the finished stage against the
    binary. Per-lane reviews miss unported branches that this catches.
-6. **PR.** Andy squash-merges.
+6. **PR.** Squash-merge after the required checks pass.
 
 ## Scope and rulings
 
@@ -51,7 +51,9 @@ steps to the work; a few-file fix does not need lanes.
   current stage only when the stage cannot be correct without it.
 - When research shows the scope is larger than agreed, stop and give Andy the
   smaller options. Do not absorb the growth.
-- File issues without asking. Ask Andy before pushing or opening a PR.
+- File issues, push topic branches, and open PRs for agreed work without
+  asking. Squash-merge after local verification, review and required CI
+  checks pass, unless Andy asks to review or merge the PR himself.
 - A genuine bug in the original (broken play, or a contradiction of the game's
   intent) is not ported once Andy rules on it: port the intended behaviour, put
   a `DEVIATION (#issue)` comment at the site, and add a row to
