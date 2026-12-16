@@ -9692,3 +9692,19 @@ independent spotting in a mixed stack. Leave return fire separate.
   target's mark at `48eb98..48ebed` before rounding at `48ebfb`.
 - Empty scatter still has no forward draw in the port. The counter-battery
   sequence and the ordinary return round are separate from this change.
+
+## Ranged exchange and withdrawal (#67, #11)
+
+One combat lane, in order. Reuse the firepower roll from Q16 at
+`48e9a3` once per defender before the shared shot. Check short and
+long fire separately. Split the short rout pass from retreat checks
+(`48e387..48e47b`). Defer long defender movement until after both
+sides' checks (`48f161..48f330`), refreshing each defender before
+its check. Reuse the retreat resolver for the withdrawal at `48f3ea`
+and keep its zero outcome on a successful move. Exercise the computer
+answer at `4776e0` and the human question at `490cc4..490d16` after
+the target choice. The duel and second attacker remain separate.
+
+The unused defender amounts at `48e9ab` still advance the random
+stream. Only their roll matters (Q16). Short goes straight to the
+prediction pass at `48e0a4`.

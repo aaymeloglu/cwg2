@@ -423,12 +423,7 @@ double firePowerCore(const BattleState& state, int attackerIdx, int defenderIdx,
     return firePowerD;
 }
 
-}  // namespace
-
-int attackFirePowerTotal(const BattleState& state, int attackerIdx, int defenderIdx,
-                         const SpreadTable& unitTypes, const SpreadTable& weapons, const TerrFxTable& terrFx,
-                         const TransFxTable& transFx, const TileInfoTable& tileInfo, const ScenarioMap& map,
-                         Rng& rng, const FirePowerContext& context, int difficulty) {
+double rollFirePowerFactor(Rng& rng) {
     // FIX (Stage 7 Task 9 Wave 2 fix round, item #8 -- THE decompiler-mangled
     // noise term, root cause of the "casualties seem whacked" report):
     // FUN_00466490's decompiled C (`iVar1 = rng_RandCrt(); return iVar1 /
@@ -463,7 +458,16 @@ int attackFirePowerTotal(const BattleState& state, int attackerIdx, int defender
     // regardless of unit size -- see the coordinator report for the full
     // Radford/Boone reconciliation this fix closes). `roll(0, 39)` matches
     // `rand()%40`'s own value range exactly (Rng::roll is inclusive).
-    const double rngTerm = (double(rng.roll(0, 39)) + 80.0) * 0.01;
+    return (double(rng.roll(0, 39)) + 80.0) * 0.01;
+}
+
+}  // namespace
+
+int attackFirePowerTotal(const BattleState& state, int attackerIdx, int defenderIdx,
+                         const SpreadTable& unitTypes, const SpreadTable& weapons, const TerrFxTable& terrFx,
+                         const TransFxTable& transFx, const TileInfoTable& tileInfo, const ScenarioMap& map,
+                         Rng& rng, const FirePowerContext& context, int difficulty) {
+    const double rngTerm = rollFirePowerFactor(rng);
     const double firePowerD =
         firePowerCore(state, attackerIdx, defenderIdx, unitTypes, weapons, terrFx, transFx, tileInfo, map,
                      rngTerm, context, difficulty);
@@ -1464,6 +1468,11 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
     // seeds it (MeleeExchange). The order path has no +0xac gate, so a routed (2) unit can open a ranged or
     // short attack (#86; combat.md Stage 29). 0048dee0 never writes the slot; 0048e740 only in its check.
     int attackerSlot = state.units[size_t(attackerIdx)].outcomeCode;
+    // 48e983..48e9b4 computes one unused defender amount per slot.
+    // Only the 00466490 draw survives, before the shared forward shot.
+    if (!shortRange)
+        for (size_t i = 0; i < defenders.size(); ++i) rollFirePowerFactor(in.rng);
+
     // 48e0d1 / 48e9e8: snapshot every prediction before terrain or fire changes any unit.
     std::vector<MoraleOutcome> predictions;
     predictions.reserve(defenders.size());
