@@ -14,4 +14,8 @@ void applyFriendlyFireHistory(BattleState& state, const BattleUnit& victim);
 
 void applyHoldHistory(BattleState& state, const BattleUnit& defender);
 
+// Kinds 6 through 9. A loss applies once, a win to each eligible opponent.
+void applyBreakLoss(BattleState& state, const BattleUnit& unit, bool rout);
+void applyBreakWin(BattleState& state, const BattleUnit& unit, bool rout);
+
 }  // namespace cwg2

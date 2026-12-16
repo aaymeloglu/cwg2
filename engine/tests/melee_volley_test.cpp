@@ -767,7 +767,7 @@ TEST_CASE("CR 0x18 (48c006) never fires in exchange 1: an attacker seeded at slo
         const AttackResult r = attackOnce(model.state, t, chargeOptions());
         REQUIRE(r.ok);
         CHECK(r.exchanges == 1);
-        CHECK(model.state.units[0].historyStat == -2);  // repulsed, no CR 0x18
+        CHECK(model.state.units[0].historyStat == -4 - 2);  // rout and repulse, no CR 0x18
     }
 }
 
@@ -995,7 +995,7 @@ TEST_CASE("CR 0x18 at 48c006: an attacker held in exchange 1 whose health exchan
         REQUIRE(r.exchanges == 2);
         REQUIRE(r.attackerSlotOutcome == 2);
         CHECK(model.state.units[0].outcomeCode == 2);  // exchange 2 stores the slot in both wrappers
-        CHECK(model.state.units[0].historyStat == expected - 2);  // then repulsed
+        CHECK(model.state.units[0].historyStat == expected - 4 - 2);  // then rout and repulse
     }
 }
 
@@ -1028,7 +1028,7 @@ TEST_CASE("The Charge credit lands before CR 0x18's clamp: unit zero charging fr
     REQUIRE(r.dispatch == CombatDispatch::kMelee);
     REQUIRE(r.exchanges == 2);
     REQUIRE(r.attackerSlotOutcome == 2);
-    CHECK(model.state.units[0].historyStat == 15 - 2);  // then repulsed
+    CHECK(model.state.units[0].historyStat == 15 - 4 - 2);  // then rout and repulse
 }
 
 namespace {
@@ -1676,5 +1676,22 @@ TEST_CASE("Repulse costs the attacker once even after a second exchange", "[repu
             REQUIRE(result.attackerSlotOutcome == 0);
             CHECK(model.state.units[0].historyStat == -2);
         }
+    }
+}
+
+TEST_CASE("A broken melee attacker pays once and each holding defender earns a win", "[attbreak42]") {
+    CombatFixture t;
+    t.weapons.rows[0][size_t(findColumn(t.weapons, "Power"))] = "0";
+    for (int slot : {1, 2}) {
+        auto model = heldChargePair(t, false);
+        auto& st = model.state;
+        st.units[0].outcomeCode = slot;
+        st.addUnit(st.units[1]);
+        const auto result = attackOnce(st, t);
+        REQUIRE(result.ok);
+        REQUIRE(result.attackerSlotOutcome == slot);
+        REQUIRE(result.defenderCount == 2);
+        CHECK(st.units[0].historyStat == -2 - 2 * slot);
+        for (int i : {1, 2}) CHECK(st.units[size_t(i)].historyStat == 1 + 2 * slot);
     }
 }
