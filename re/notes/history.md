@@ -70,3 +70,18 @@ current-hex return, before the remaining action check. Both tables
 (`4680ee..4680fc`, `4684b7..4684c1`) subtract 16 from the mover only
 at night. The clamp still runs by day. Retreat and flight do not enter
 the Move command handler.
+
+## Capturing a hex
+
+Reuse the order pass for matching formations and check both scenario
+levels and the live VP pair. The actor’s org supplies the side. At
+`467ae1..467b84` matching +0x90, +0x98 and +0xa0 raw ancestor IDs
+contribute independently, even when both are 99999. The two active
+columns are corps and division for level 2, division and brigade
+otherwise. An unresolved org supplies no ancestry.
+
+After placement, kind 12 gives 2 to the mover, 2 per matching echelon
+and 1 to the side. A nonzero sum of the live VP pair gives kind 19
+as well (2, 1 per echelon, 1). Both precede VP creation or growth.
+See `48b643..48b682`, `48c250..48c28f`, `48cfdb..48d01a`,
+`48dbf2..48dc36` and the emulated rows in the Stage 15 history table.

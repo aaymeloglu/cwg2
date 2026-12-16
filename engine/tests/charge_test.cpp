@@ -625,10 +625,7 @@ TEST_CASE("resolveAttack: melee and rear Charge debit the pre-attack pool and cr
 TEST_CASE("resolveAttack: the Charge credit lands before CR 1 setup, so every stat9 store of the attack reads "
           "unit zero's credited history [RE 0044d2b0 44d383 before 44d3c2; #105]",
           "[stage28][charge-credit-order]") {
-    // Unit zero is the charger here (makeChargeSet: index 0 attacks index 1), so the credit's reader is the
-    // attacker's own refresh. 0.2 x history is the only history term in 00467860: 0 at history 0, 1 at 5.
-    // Credited first, the tail's refresh (the attack's last stat9 store) reads history 5 and the record
-    // stays consistent with its own history. Credited after the exchange, it read 0 and stat9 is one low.
+    // The final store reads both the Charge rolls and the later advance.
     Fixture fx;
     const RuleTables tables{fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx};
     ScenarioSet set = makeChargeSet(fx, /*chargerMen=*/2000, /*defenderMen=*/2000);
@@ -649,14 +646,15 @@ TEST_CASE("resolveAttack: the Charge credit lands before CR 1 setup, so every st
                                          rng, nullptr, opts);
     REQUIRE(r.ok);
     REQUIRE(r.charged);
-    REQUIRE(r.exchanges == 1);  // no CR 0x18 (exchange 2 only), so the credit is the only history write
+    REQUIRE(r.exchanges == 1);
+    REQUIRE(r.captured);
     REQUIRE(st.units[0].men > 0);
-    CHECK(st.units[0].historyStat == 5);
+    CHECK(st.units[0].historyStat == 5 + 3);  // no org, self and side only
 
     BattleState refreshed = st;
     const int consistent = refreshUnitMorale(refreshed, 0, tables);
     BattleState uncredited = st;
-    uncredited.units[0].historyStat = 0;
+    uncredited.units[0].historyStat -= opts.chargeRolls;
     REQUIRE(refreshUnitMorale(uncredited, 0, tables) == consistent - 1);  // the order is visible here
     CHECK(st.units[0].stat9 == consistent);
 }
