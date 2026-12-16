@@ -405,6 +405,8 @@ struct MeleeExchange {
             state.placeUnitInRosterOrder(att, ctx.attackerHex);
             return true;
         }
+        // Kind 10 precedes relocation even if the attacker can stay put.
+        applyOrderHistory(state, a, -2);
         const MoraleOutcomeResult moved =
             relocateBrokenAttacker(state, att, attackerOutcome, ctx.attackerHex, ctx.targetHex, t, in.rolls);
         result.supplyCaptured[1] += moved.supplyCaptured;  // counter 1: 6026d0

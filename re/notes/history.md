@@ -100,3 +100,11 @@ Apply kind 11 when an active defender’s final check holds. Exercise both
 wrappers with a single exchange and with a Charge. At `48b5ae`, `48cf46`,
 `48c1bb` and `48db5d`, each hold adds one to the defender and one to
 its lower formation. Equal unset IDs match. Ranged fire has no such call.
+
+## Repulse
+
+Apply kind 10 once on the relocation branch, including a return to the
+same hex. Test both wrappers with and without a second exchange.
+`48b6ba` and `48d059` skip an advance and defer the deduction if a Charge
+continues. `48c2be` and `48dc6c` settle the second exchange. Both tables
+deduct two from the attacker alone before `00498990`.

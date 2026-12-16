@@ -755,7 +755,7 @@ TEST_CASE("Two-defender exchange 2: a defender flagged in exchange 1 neither fir
 }
 
 TEST_CASE("CR 0x18 (48c006) never fires in exchange 1: an attacker seeded at slot 2 runs one exchange and "
-          "keeps its history, in both wrappers",
+          "takes only the regular outcome terms in both wrappers",
           "[stage16][exchange2]") {
     // The slot is seeded from +0xac (2), so the held-attacker conjunct of the exchange-2 gate fails and
     // the outcome block runs once. CR 0x18 lives only in exchange 2; its positive case is below.
@@ -767,7 +767,7 @@ TEST_CASE("CR 0x18 (48c006) never fires in exchange 1: an attacker seeded at slo
         const AttackResult r = attackOnce(model.state, t, chargeOptions());
         REQUIRE(r.ok);
         CHECK(r.exchanges == 1);
-        CHECK(model.state.units[0].historyStat == 0);  // exchange 1 has no CR 0x18
+        CHECK(model.state.units[0].historyStat == -2);  // repulsed, no CR 0x18
     }
 }
 
@@ -995,12 +995,12 @@ TEST_CASE("CR 0x18 at 48c006: an attacker held in exchange 1 whose health exchan
         REQUIRE(r.exchanges == 2);
         REQUIRE(r.attackerSlotOutcome == 2);
         CHECK(model.state.units[0].outcomeCode == 2);  // exchange 2 stores the slot in both wrappers
-        CHECK(model.state.units[0].historyStat == expected);
+        CHECK(model.state.units[0].historyStat == expected - 2);  // then repulsed
     }
 }
 
 TEST_CASE("The Charge credit lands before CR 0x18's clamp: unit zero charging from history 15 with 5 rolls and "
-          "routed in exchange 2 ends at 15, not 17 (0044d2b0 44d383 before 44d3c2; 48c006; #105)",
+          "routed in exchange 2 reaches 15 before the outcome terms (0044d2b0 44d383 before 44d3c2; 48c006; #105)",
           "[stage28][charge-credit-order]") {
     // The CR 0x18 fixture above, with the attacker (unit zero, so the credited unit) at history 15 and a
     // 5-roll Charge. Credited first: clamp(15 + 5 - 3, -20, 15) = 15. Credited after the exchange:
@@ -1028,7 +1028,7 @@ TEST_CASE("The Charge credit lands before CR 0x18's clamp: unit zero charging fr
     REQUIRE(r.dispatch == CombatDispatch::kMelee);
     REQUIRE(r.exchanges == 2);
     REQUIRE(r.attackerSlotOutcome == 2);
-    CHECK(model.state.units[0].historyStat == 15);
+    CHECK(model.state.units[0].historyStat == 15 - 2);  // then repulsed
 }
 
 namespace {
@@ -1659,6 +1659,22 @@ TEST_CASE("A defender earns history for each melee exchange it holds", "[hold42]
             REQUIRE(result.defenderSlotOutcome[0] == 0);
             CHECK(state.units[1].historyStat == 2 * result.exchanges);
             CHECK(state.units[2].historyStat == result.exchanges);
+        }
+    }
+}
+
+TEST_CASE("Repulse costs the attacker once even after a second exchange", "[repulse42]") {
+    CombatFixture t;
+    for (const char* col : {"Power", "HandtoHand"}) t.weapons.rows[0][size_t(findColumn(t.weapons, col))] = "0";
+    for (bool rear : {false, true}) {
+        for (bool charge : {false, true}) {
+            auto model = heldChargePair(t, rear);
+            const auto result = attackOnce(model.state, t, charge ? chargeOptions() : AttackOptions{});
+            REQUIRE(result.ok);
+            REQUIRE(result.exchanges == (charge ? 2 : 1));
+            REQUIRE_FALSE(result.captured);
+            REQUIRE(result.attackerSlotOutcome == 0);
+            CHECK(model.state.units[0].historyStat == -2);
         }
     }
 }
