@@ -1,3 +1,4 @@
+#include "rules/morale_history.h"
 #include "rules/movement.h"
 #include "rules/spotting.h"
 #include "rules/orders.h"  // unitCanChangeFormation
@@ -424,6 +425,7 @@ OrderResult executeMovePath(BattleState& state, int unitIdx, std::span<const int
     // The computer's stop in place (45c250..45c267) only has the entry
     // store. issueAiMoveToward handles this before calling applyMovePath.
     refreshUnitMorale(state, unitIdx, tables);
+    applyMoveHistory(state, unitIdx, rolls);
 
     if (undo) {
         undo->push(std::move(entry));

@@ -59,4 +59,14 @@ the direct selection refresh.
 - In `re/dumps/dyntrace-oracle-w3` after attacks 2 and 3, HARDEE1 unit
   1000 goes from supply 8 to 10 and history 0 to 8. The idle day Rest
   accounts for both values: Over +8, Rest +4, ending decay −4.
-  Move and the combat wrappers still need their own events under #42.
+
+## Move
+
+Use the order roster pass after a successful walk and the computer’s
+stop in place. Check rejection, transit, schedule, clamping and Undo.
+
+`0044d572` calls kind `0x10` after `0045c1e0` returns, including its
+current-hex return, before the remaining action check. Both tables
+(`4680ee..4680fc`, `4684b7..4684c1`) subtract 16 from the mover only
+at night. The clamp still runs by day. Retreat and flight do not enter
+the Move command handler.

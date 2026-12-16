@@ -1717,3 +1717,28 @@ TEST_CASE("March fatigue uses the real terrain columns, order, seat and day phas
         CHECK(unit.stat8 == 1);
     }
 }
+
+TEST_CASE("Move applies night history once after the walk and Undo restores it", "[move42]") {
+    const auto types = makeStackUnitTypes();
+    const auto map = makeUniformMap(6, 6);
+    const auto tiles = makeUniformTileInfo();
+    const auto terrain = makeStackTerrFx(1);
+    const auto trans = makeUniformTransFx();
+    const RuleTables tables{types, emptyWeaponTable(), map, tiles, terrain, trans};
+    for (int bonus : {0, 2, 4}) {
+        CAPTURE(bonus);
+        auto state = buildBattleState(makeSet({makeUnit(1000, 0, 202, 0, 1004, 3),
+                                              makeUnit(1001, 0, 203, 0, 1001, 2)}, types));
+        state.units[0].historyStat = 10;
+        state.units[1].historyStat = 101;
+        UndoStack undo;
+        const StatRollInputs rolls{1, bonus, nullptr};
+        CHECK_FALSE(executeMove(state, 0, 203, tables, &undo, rolls).ok);
+        CHECK(state.units[1].historyStat == 101);
+        REQUIRE(executeMove(state, 0, 204, tables, &undo, rolls).ok);
+        CHECK(state.units[0].historyStat == (bonus == 4 ? -6 : 10));
+        CHECK(state.units[1].historyStat == 100);
+        REQUIRE(undo.undoLast(state));
+        CHECK(state.units[0].historyStat == 10);
+    }
+}

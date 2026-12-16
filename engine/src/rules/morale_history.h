@@ -1,0 +1,11 @@
+#pragma once
+
+#include "rules/battle_state.h"
+#include "rules/stat_roller.h"
+
+namespace cwg2 {
+
+void applyOrderHistory(BattleState& state, const BattleUnit& actor, int amount);
+void applyMoveHistory(BattleState& state, int unitIdx, const StatRollInputs& rolls);
+
+}  // namespace cwg2
