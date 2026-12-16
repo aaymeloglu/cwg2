@@ -285,12 +285,9 @@ TEST_CASE("[corpus] --grind-unit grinds a real BULL1 unit for 5 attacks -- stat9
         stat9Seen.insert(intAfter(defSegment(line), "stat9="));
         stat9Trajectory.push_back(intAfter(defSegment(line), "stat9="));
     }
-    // The exact trajectory at the Stage 16 T2b tip (the fixed roller; seed 1 for the firepower and
-    // leader draws): re-baselined by the behaviour tasks that move it, never tuned. The attacker is a
-    // short-range Specialist; #72's +0.05 on its leader roll lands a leader hit in attack 3, and #70's
-    // defender terrain pair before the shot lowers every attack's casualties.
-    // #67: the marching defender also takes 00463840's surprise multiplier at 48e202.
-    CHECK(stat9Trajectory == std::vector<int>{63, 58, 53, 48, 44});
+    // Seed 1 hits Bonham on the first attack. His +0x70 is 68, so
+    // the wound costs round(68 * 0.2) + 6 = 20 history, or four morale.
+    CHECK(stat9Trajectory == std::vector<int>{59, 54, 49, 44, 40});
     // THE anti-flatline assertion: a real unit taking real repeated attacks
     // does not read the identical stat9 on every line -- this is exactly
     // the signal that was invisible to shard-review and obvious the moment

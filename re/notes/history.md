@@ -164,3 +164,34 @@ and 1 otherwise. For self, lower, upper and side the top loss is
 (0, 0, −10, −8), otherwise (0, −4, −3, −3). The win is (5, 3, 3, 5)
 or (3, 2, 2, 4). Reduce the side gain by one when the loser is active.
 A friendly hit omits the win on the defender check only.
+
+## Leader hits
+
+Capture the struck index before replacement. Test the three ranks in
+both scenario tables, a surviving officer and a death with replacement.
+`00462a60` returns the hit index. Both credits use the victim’s org
+level and that leader’s health after damage. Kinds −2 and −1 select
+0/1 at zero health and 2/3 otherwise. The personal loss is rounded
+from +0x70 times 4 or 2, then times 0.1. The Stage 15 emulation
+table gives the remaining side and formation terms.
+
+Melee calls at `48af37..48af4c`, `48b242..48b255`, `48bad0..48bae5`,
+`48be24..48be37`, `48c9a9..48c9bc`, `48cbba..48cbcf`,
+`48d5c5..48d5d8` and `48d7e1..48d7f6` always process the attacker’s
+side first. Short fire uses `48e2c9..48e2dc`. Long fire suppresses
+the shooter’s credit on friendly hits (`48ecd9..48ecec`). Both
+refresh all defenders after the volley, so the first slot sees any
+shared change from the second. The port uses the return pair
+(`48f093..48f0a4`) for its existing return shot. The actual duel,
+its gates and its second attacker remain under #11.
+
+In BULL1 with seed 1, the first hit on Bonham’s Brigade costs 20
+history (14 personal, 6 shared) and four morale. The five stored
+values are 59, 54, 49, 44 and 40.
+
+**Ranged timing bound (#67, ledger S15-B3).** The original refreshes
+each long defender again at `48f161` before its check. A first defender’s
+kind 4 can therefore affect the second. The port still resolves each
+defender beside its check and uses the common post-volley refresh.
+Repeating the refresh alone would also expose the first defender’s
+kind 6 or 8 before the original applies it.

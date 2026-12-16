@@ -1520,12 +1520,11 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
             else
                 applyRoleDecrement(in, defenderIdx, TerrainDamageClass::kDefend, shot.severity);
         }
-        // Per-attack morale refresh (00467860, CR 0x1c at 48ed45) before the defender's morale check reads
-        // stat9. The original refreshes every defender in a pass after all fire (48ed22..48ed53) and again in
-        // the morale loop (48f161); the port's single refresh matches them unless a later defender's shot
-        // changes an input other than this defender's stats (e.g. a leader casualty that changes its leader).
-        if (state.units[size_t(defenderIdx)].men > 0) refreshUnitMorale(state, defenderIdx, t);
     }
+    // 48ed22..48ed53 and 48e2ee..48e34d refresh after the entire volley.
+    // A later leader hit can change an earlier defender's history.
+    for (int idx : defenders)
+        if (state.units[size_t(idx)].men > 0) refreshUnitMorale(state, idx, t);
 
     // Flat per-attack ammo cost (CR 0xd, AttackResult::supplyCost): after all forward fire, which reads the
     // pre-cost supply (48ea16, 48e129), and before every morale check and 00498990 (0048e740 48ed75..48ed95;

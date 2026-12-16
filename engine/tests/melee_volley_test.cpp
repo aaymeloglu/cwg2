@@ -1745,3 +1745,80 @@ TEST_CASE("The rout check uses the wrapper's org level and the losing side", "[r
         CHECK(d.historyStat == -18);
     }
 }
+
+TEST_CASE("Leader history follows the victim's echelon, health and influence", "[leader42]") {
+    for (int scale : {2, 3}) {
+        for (int level = 0; level < 3; ++level) {
+            for (bool survived : {false, true}) {
+                CAPTURE(scale, level, survived);
+                BattleState st;
+                st.scenarioLevel = scale;
+                st.orgs.resize(2);
+                st.units.resize(2);
+                auto& victim = st.units[0];
+                auto& shooter = st.units[1];
+                victim.orgIdx = 0;
+                shooter.orgIdx = 1;
+                shooter.side = st.orgs[1].side = 1;
+                st.orgs[0].level = scale - 2 + level;
+                st.orgs[1].level = scale;
+                LeaderState leader;
+                leader.u8 = 27;
+                leader.health = survived ? 1 : 0;
+                applyLeaderHistory(st, victim, shooter, leader, false);
+                const int deaths[] = {-35, -29, -19}, wounds[] = {-23, -13, -11};
+                const int killCredits[] = {28, 24, 20}, woundCredits[] = {14, 12, 10};
+                CHECK(victim.historyStat == (survived ? wounds[level] : deaths[level]));
+                CHECK(shooter.historyStat == (survived ? woundCredits[level] : killCredits[level]));
+            }
+        }
+    }
+}
+
+TEST_CASE("A shared shot reads the struck officer even after a replacement", "[leader42]") {
+    CombatFixture t;
+    auto model = decisionPair(t, false);
+    auto& st = model.state;
+    st.scenarioLevel = 2;
+    st.orgs.resize(1);
+    auto& org = st.orgs[0];
+    org.side = 1;
+    org.level = 2;
+    org.commanderIdx = org.u18LeaderIdx = 0;
+    org.poolIdx[0] = 1;
+    st.units[1].orgIdx = 0;
+    st.units[1].leaderIdx = 0;
+    st.leaders.resize(2);
+    st.leaders[0].id = 701;
+    st.leaders[1].id = 702;
+    st.leaders[0].side = st.leaders[1].side = 1;
+    st.leaders[0].u8 = 25;
+    st.leaders[1].u8 = 99;
+    const LiveRuleTables tables{t.unitTypes, t.weapons, t.map, t.tileInfo, t.terrFx, t.transFx};
+    ScriptedRng rng({0, 110, 0});
+    AttackStepInputs in{st, tables, rng, kBeginnerNoLog, 0, nullptr, {}, {}, {}};
+    int lost = 0;
+    auto shot = applyShotCasualties(in, 0, 1, 0.2, 0, false, &lost);
+    REQUIRE(shot.leaderReplaced);
+    REQUIRE(st.units[1].leaderIdx != 0);
+    CHECK(st.leaders[0].health == 0);
+    CHECK(st.units[1].historyStat == -18);
+    CHECK(st.units[0].historyStat == 6);
+}
+
+TEST_CASE("A friendly leader hit withholds only the shooter's credit", "[leader42]") {
+    BattleState st;
+    st.scenarioLevel = 2;
+    st.units.resize(2);
+    st.orgs.resize(2);
+    st.orgs[0].level = 2;
+    st.orgs[0].ancestorIds = {1, 2, 3};
+    st.orgs[1].ancestorIds = {4, 5, 6};
+    st.units[0].orgIdx = 0;
+    st.units[1].orgIdx = 1;
+    LeaderState leader;
+    leader.u8 = 68;
+    applyLeaderHistory(st, st.units[0], st.units[1], leader, false);
+    CHECK(st.units[0].historyStat == -20);
+    CHECK(st.units[1].historyStat == 0);
+}

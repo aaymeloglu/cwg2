@@ -83,7 +83,7 @@ inline int scaleBySlotOutcome(int amount, int slotOutcome) {
 // The firepower draw, including the test seam override.
 int shotFirePower(AttackStepInputs& in, int shooterIdx, int victimIdx, const FirePowerContext& fire);
 // Casualties from a 00462700 fraction, including the 00462a60 leader roll.
-CasualtyResult applyShotCasualties(AttackStepInputs& in, int victimIdx, double severity, int leaderArg,
+CasualtyResult applyShotCasualties(AttackStepInputs& in, int shooterIdx, int victimIdx, double severity, int leaderArg,
                                    bool leaderRearBonus, int* casualtyAccumulator);
 
 // AttackResult's leader tallies for one shot; `victimIsAttacker` picks which side's replacement flag the
