@@ -1210,7 +1210,7 @@ sends go to `5f28f4`, `5f28fc` and `5f4d7c`, not to the panel handles `5e05f0` /
 A command-tail store differs from the command's own store only when something changes the refresh
 inputs after that store. The `00467c80` [history credit](history.md) changes those inputs for
 Rest (kind `0xf`) and Dig In (`0xe`). The port refreshes again on the corresponding selections.
-Move (`0x10`) is still open under #42.
+Move (`0x10`) follows the executor’s last store ([history](history.md#move)).
 
 ### #103. Executable evidence
 

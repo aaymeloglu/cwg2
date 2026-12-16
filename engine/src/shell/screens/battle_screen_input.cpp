@@ -4,6 +4,7 @@
 #include <numeric>
 #include <utility>
 
+#include "rules/morale_history.h"
 #include "rules/battle_state.h"
 #include "rules/combat_eligibility.h"
 #include "rules/rout_flight.h"
@@ -207,6 +208,7 @@ bool BattleScreenInput::issueAiMoveToward(int unitIdx, int targetHex) {
         // 45c250..45c267 (the current hex), then still calls 0044a670.
         model_.state.units[size_t(unitIdx)].dugIn = false;
         refreshUnitMorale(model_.state, unitIdx, ruleTables());
+        applyMoveHistory(model_.state, unitIdx, statRollInputsForRules());
         closeOrder(unitIdx);
     } else {
         applyMovePath(unitIdx, std::move(*path));

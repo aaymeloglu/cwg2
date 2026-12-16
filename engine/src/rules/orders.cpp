@@ -1,3 +1,4 @@
+#include "rules/morale_history.h"
 #include "rules/orders.h"
 #include "rules/abatis_strip.h"
 
@@ -141,17 +142,6 @@ ResolvedTier resolveTier(SupplyTier requested, int current, int capacity, int en
 int resupplyCostFor(const WeaponSupplyInfo& weapon, int deficit, int strength) {
     if (weapon.fullSupply <= 0) return 0;
     return (weapon.supplyCost * deficit * strength) / weapon.fullSupply;
-}
-
-// 00467a60 for events with only a unit term. 00467bb0 clamps every
-// arrived member of the side, even when its own increment is zero.
-void applyOrderHistory(BattleState& state, const BattleUnit& actor, int amount) {
-    const int side = validOrg(state, actor.orgIdx) ? state.orgs[size_t(actor.orgIdx)].side : actor.side;
-    for (BattleUnit& unit : state.units) {
-        if (unit.side != side || unit.arrivalTurn != 0 || state.removedFromRoster(unit)) continue;
-        const long long delta = &unit == &actor ? amount : 0;
-        unit.historyStat = int(std::clamp<long long>(unit.historyStat + delta, -100, 100));
-    }
 }
 
 // The port checks affordability before 004bdc60's grant and debit.
