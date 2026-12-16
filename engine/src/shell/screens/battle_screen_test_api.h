@@ -154,6 +154,9 @@ struct BattleScreenTestApi {
         return confirmSlot(s, BattleScreen::ModalKind::kCharge);
     }
     // Stage 14 #10: the empty-hex indirect-fire consent (string 407, Yes/No).
+    static const ConfirmModal* artilleryWithdrawalModal(const BattleScreen& s) {
+        return confirmSlot(s, BattleScreen::ModalKind::kArtilleryWithdrawal);
+    }
     static bool indirectFireModalOpen(const BattleScreen& s) {
         return isOpen(s, BattleScreen::ModalKind::kIndirectFire);
     }
@@ -273,6 +276,7 @@ struct BattleScreenTestApi {
     // exists, independent of the AI-vs-human battle-outcome tests that drive
     // a separately-constructed AiTurnDriver directly (ai_turn_test.cpp's own
     // established pattern).
+    static AiTurnDriver* aiDriverForTest(BattleScreen& s) { return s.aiDriver_.get(); }
     static bool hasAiDriverForTest(const BattleScreen& s) { return s.aiDriver_ != nullptr; }
     // Stage 9 Task 4: the battle's own quick-save target name -- "" until the
     // first successful Save/Save As write (or, Task 5, a successful Load).

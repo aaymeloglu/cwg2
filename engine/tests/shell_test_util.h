@@ -266,7 +266,7 @@ inline int runFullHalfSimulatingHuman(AiTurnDriver& driver, BattleScreen& s, App
         ++ticks;
         finishShell(s, ctx);
         finishWalks(s, ctx);
-        if (more && s.turnModalOpen()) {
+        if (more && (s.turnModalOpen() || s.artilleryWithdrawalModalOpen())) {
             pressEnter(s, ctx);
             finishWalks(s, ctx);
         }

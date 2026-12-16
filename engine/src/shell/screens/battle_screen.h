@@ -200,9 +200,11 @@ public:
     // Stage 11 Task 5: shares handleEvent's left-click dispatch
     // (dispatchAttackOutcome), so every pending branch opens here exactly as
     // on a click -- e.g. a HUMAN indirect battery aimed at an empty hex opens
-    // the Stage 14 consent modal; the AI's own calls never stash.
+    // the Stage 14 consent modal; a human defender may answer 0x6a during an AI order.
     AttackResult devIssueAttack(AppContext& ctx, int toCol, int toRow);
     bool moveAnimating() const { return moveAnim_.has_value(); }
+    bool artilleryWithdrawalModalOpen() const { return openModal_ == ModalKind::kArtilleryWithdrawal; }
+    bool awaitingArtilleryWithdrawal() const { return input_.pendingArtilleryWithdrawal().has_value(); }
     bool shellAnimating() const { return rangedShot_.has_value(); }
     bool undoEmpty() const { return undo_.empty(); }
     // Stage 6 playtest pass 4 (item 5): the move-and-attack shading set
@@ -681,7 +683,7 @@ private:
     // openChargeModal()/onChargeModalDismissed() below; kIndirectFire (Stage
     // 14 #10) is the second.
     enum class ModalKind {
-        kNone, kTurn, kResupply, kConfirm, kStackChoice, kRally, kCharge, kIndirectFire, kFlankWarning,
+        kNone, kTurn, kResupply, kConfirm, kStackChoice, kRally, kCharge, kIndirectFire, kArtilleryWithdrawal, kFlankWarning,
         kWithdrawal, kBoardExit, kCampaignSave
     };
     // Sets the slot AND openModal_ together (and applies the shared
@@ -733,6 +735,7 @@ private:
     // input_.pendingIndirectFire() is set. Both answers roll (00490430:90-108);
     // No is then silent (code 10), Yes resolves through the stack-choice /
     // presentAttackResult dispatch.
+    void openArtilleryWithdrawalModal();
     void openIndirectFireModal();
     void onIndirectFireModalDismissed(AppContext& ctx);
     // The melee flank-probe consent -- FUN_00483e50(0x65, 3, 4, title string 383
@@ -815,7 +818,7 @@ private:
         double elapsed = 0;
     };
     std::optional<RangedShot> rangedShot_;
-    bool firedBeforeStackChoice_ = false;
+    bool firedBeforeQuestion_ = false;
     void startRangedShot(int unitIdx, int from, int target);
     void advanceRangedShot(AppContext& ctx, double dtSeconds);
     void drawRangedShot(IndexedFramebuffer& fb) const;

@@ -17,7 +17,7 @@ bool pumpAiHalf(BattleScreen& s, AppContext& ctx, int guardTicks) {
     int i = 0;
     while (s.model().state.currentSide == side && !s.overlayOpen() && i++ < guardTicks) {
         // Enter starts the ladder or report OK flash. The next update finishes it.
-        if ((s.turnModalOpen() || s.resupplyModalOpen()) && !s.modalOkFlashing())
+        if ((s.turnModalOpen() || s.resupplyModalOpen() || s.artilleryWithdrawalModalOpen()) && !s.modalOkFlashing())
             s.handleEvent(ctx, UiEvent::key(UiKey::Enter));
         else
             s.update(ctx, 1000.0);

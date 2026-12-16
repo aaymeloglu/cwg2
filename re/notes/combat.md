@@ -9727,3 +9727,13 @@ after scatter and stack choice. Roll once in 0..32767. The first Yes
 is 31458, when the truncated percentage reaches 96. For the port's
 two-computer campaigns use the same defending-seat answer as against
 a human. The original's two-computer case remains unverified.
+
+### Human withdrawal answer (#11)
+
+`490bc9..490d16` asks the defender after impact and any 0x69 answer.
+Keep the aimed hex, scatter and stack choice for both answers. Use
+string 47 from the supplied resources. The port's Yes/No box omits
+the separate title, as for Charge. During a computer turn suspend
+order dispatch until the defender answers. No selects the normal
+exchange and Yes passes withdrawal to the same order. Q16's 0x6b
+duel and the second attacking slot remain open.

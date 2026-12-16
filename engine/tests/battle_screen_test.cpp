@@ -6211,7 +6211,11 @@ TEST_CASE("Wave 5 Task M: a HUMAN Range>=2 attacker on a live 2-occupant hex ope
     CHECK(BattleScreenTestApi::stackChoiceModal(s)->rightLabel() == "Just Artillery");
 
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // RIGHT button -- "Just Artillery"
-    CHECK_FALSE(BattleScreenTestApi::stackChoiceModalOpen(s));             // resolved, no longer pending
+    CHECK_FALSE(BattleScreenTestApi::stackChoiceModalOpen(s));
+    REQUIRE(BattleScreenTestApi::artilleryWithdrawalModal(s));
+    CHECK_FALSE(s.model().state.units[0].fired);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // defender holds
+    CHECK_FALSE(s.shellAnimating());
     CHECK(s.model().state.units[0].fired);              // the attack actually ran
 
     // kJustArtillery: the Range>=2 defender (state idx 1) is scaled x1.25,
@@ -6277,7 +6281,7 @@ TEST_CASE("Wave 5 Task M: an AI-controlled Range>=2 attacker's artillery-on-2-st
         CAPTURE(seed);
         Harness h(kArtilleryStackWeaponText);
         BattleModel m = makeArtilleryStackTestModel();
-        m.state.aiControlled[0] = true;  // the attacker's own side -- AI never opens a modal
+        m.state.aiControlled = {true, true};  // both sides answer their own questions
         BattleScreen s(std::move(m), /*rngSeed=*/seed);
         s.enter(h.ctx);
         s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal
