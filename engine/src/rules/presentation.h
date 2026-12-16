@@ -191,6 +191,10 @@ inline constexpr const char* kRallyConfirmFailureFormat =
 inline constexpr const char* kRallySuccessFormat =
     "To the flag, boys!\nShow them what you are made of !\n\n%s has rallied and will reform.";
 
+// Artillery Retreat Question (RT_STRING 47, audience 2).
+inline constexpr const char* kArtilleryWithdrawalText =
+    "Defender: Will you withdraw your artillery,\nwhile the bombardment is just startin'?";
+
 // Charge (RT_STRING 36, 37, 39, 44). Keep the trailing space on the first line of 39.
 inline constexpr const char* kChargeInsufficientMoraleText =
     "You can not talk those boys into chargin' now.\nGive 'em some time to recover,\nor win some "

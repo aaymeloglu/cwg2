@@ -8,6 +8,8 @@
 #include "rules/indirect_fire.h"
 #include "rules/presentation.h"
 #include "shell/prefs.h"
+#include "shell/headless_battle.h"
+#include "shell/screens/ai_turn_driver.h"
 #include "shell/screens/battle_screen.h"
 #include "shell/screens/battle_screen_test_api.h"
 #include "shell_test_util.h"
@@ -32,6 +34,12 @@ const std::string kWeaponTextIndirectHeavy =
 // LOS keys MapHex::u2 (P-9/X-1): only the TRANSFX row is needed; the tree hex
 // itself is marked in makeArtilleryModel via u2.
 const std::string kTransFxTextWithTree = cwg2::test::kTransFxText + cwg2::rules_test::kTransFxTreeRow;
+
+void installDeployedGunTerrain(Harness& h) {
+    cwg2::test::writeTextFile(h.dir / "SPREAD" / "TERRFX.TXT",
+        cwg2::test::kTerrFxText +
+            "1\tGrass\t7\t1\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n");
+}
 
 void installTrees(Harness& h) { cwg2::test::writeTextFile(h.dir / "SPREAD" / "TRANSFX.TXT", kTransFxTextWithTree); }
 
@@ -319,9 +327,7 @@ TEST_CASE("#308: Fish-in-barrel is asked on the FINAL (post-scatter) hex", "[sta
 TEST_CASE("A deployed indirect gun failing the move gate silently falls through to its shot", "[withdrawal]") {
     Harness h(kWeaponTextIndirect);
     installTrees(h);
-    cwg2::test::writeTextFile(h.dir / "SPREAD" / "TERRFX.TXT",
-        cwg2::test::kTerrFxText +
-            "1\tGrass\t7\t1\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n");
+    installDeployedGunTerrain(h);
     BattleScreen s(makeArtilleryModel(506, false));
     enterWithGunSelected(s, h);
     REQUIRE(s.model().state.units[0].stat7 <= 24);
@@ -631,4 +637,124 @@ TEST_CASE("The defending computer chooses withdrawal on the impact hex", "[aiscr
         CHECK((s.model().state.units[3].supply == 6) == withdraw);
         CHECK((s.model().state.units[3].hexId != 509) == withdraw);
     }
+}
+
+TEST_CASE("A human defender answers once after the computer's shot lands", "[human11]") {
+    for (bool yes : {true, false}) {
+        Harness h(kWeaponTextIndirect);
+        installDeployedGunTerrain(h);
+        auto m = makeArtilleryModel(505, false);
+        m.state.aiControlled = {true, false};
+        m.state.units[1].weaponIdx = m.state.units[0].weaponIdx;
+        for (auto& u : m.state.units) {
+            u.formation = 1;
+            u.stat7 = u.stat8 = u.stat9 = u.stat10 = u.stat11 = 95;
+        }
+        BattleScreen s(std::move(m), 1);
+        enterWithGunSelected(s, h);
+        const auto& units = s.model().state.units;
+        REQUIRE(s.aiUnitSelectable(0));
+        REQUIRE(s.devAttackRangePtr());
+        REQUIRE(s.devAttackRangePtr()->count(509));
+        REQUIRE_FALSE(s.turnModalOpen());
+        auto* driver = BattleScreenTestApi::aiDriverForTest(s);
+        REQUIRE(driver);
+        AiPlan plan;
+        AiOrder attack;
+        attack.action = AiAction::kAttack;
+        attack.unitNum = 0;
+        attack.targetHex = 509;
+        attack.groupIndex = 0;
+        AiOrder end;
+        end.action = AiAction::kTerminator;
+        plan.orders = {attack, end};
+        driver->setPlanForTest(plan);
+        REQUIRE(driver->tick(h.ctx));
+        REQUIRE(s.awaitingArtilleryWithdrawal());
+        CHECK(driver->tick(h.ctx));
+        CHECK(driver->ordersProcessedThisHalf() == 1);
+        REQUIRE(s.shellAnimating());
+        CHECK_FALSE(BattleScreenTestApi::artilleryWithdrawalModal(s));
+        test::finishShell(s, h.ctx);
+        const auto* modal = BattleScreenTestApi::artilleryWithdrawalModal(s);
+        REQUIRE(modal);
+        CHECK(modal->message() == kArtilleryWithdrawalText);
+        s.update(h.ctx, 2.0);
+        REQUIRE_FALSE(units[0].fired);
+        CHECK(units[0].supply == 8);
+        if (yes)
+            pumpAiHalf(s, h.ctx, 1);  // one Enter, stop before the next order
+        else
+            s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));
+        CHECK_FALSE(s.awaitingArtilleryWithdrawal());
+        CHECK_FALSE(s.shellAnimating());
+        CHECK(units[0].fired);
+        CHECK(units[0].supply == 7);
+        CHECK(units[1].supply == (yes ? 6 : 8));
+        CHECK((units[1].hexId != 509) == yes);
+        CHECK(BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kArtyShellImpact) == 1);
+    }
+}
+
+TEST_CASE("A human attack on a computer gun needs no withdrawal click", "[human11]") {
+    Harness h(kWeaponTextIndirect);
+    auto m = makeArtilleryModel(505, false);
+    m.state.aiControlled = {false, true};
+    m.state.units[1].weaponIdx = m.state.units[0].weaponIdx;
+    for (auto& u : m.state.units) {
+        u.formation = 1;
+        u.stat7 = u.stat8 = u.stat9 = u.stat10 = u.stat11 = 95;
+    }
+    uint32_t seed = 0;
+    while (seed < 1000 && StdRng(seed).roll(0, 32767) < 31458) ++seed;
+    REQUIRE(seed < 1000);
+    BattleScreen s(std::move(m), seed);
+    enterWithGunSelected(s, h);
+    REQUIRE(s.devIssueAttack(h.ctx, 5, 9).ok);
+    CHECK_FALSE(s.awaitingArtilleryWithdrawal());
+    CHECK(s.model().state.units[1].supply == 6);
+}
+
+TEST_CASE("Withdrawal resumes the same scattered shot after the target question", "[human11]") {
+    Harness h(kWeaponTextIndirect);
+    auto m = makeArtilleryModel(506, false, {508, 509, 509});
+    m.state.units[3].weaponIdx = m.state.units[0].weaponIdx;
+    for (auto& u : m.state.units) {
+        u.formation = 1;
+        u.stat7 = u.stat8 = u.stat9 = u.stat10 = u.stat11 = 95;
+    }
+    BattleScreen s(std::move(m), 3);
+    enterWithGunSelected(s, h);
+    BattleScreenTestApi::devFinishIndirectShot(s, h.ctx, 0, IndirectShot{508, false, 509, false, 2});
+    test::finishShell(s, h.ctx);
+    REQUIRE(BattleScreenTestApi::stackChoiceModalOpen(s));
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));
+    REQUIRE(BattleScreenTestApi::artilleryWithdrawalModal(s));
+    CHECK_FALSE(s.shellAnimating());
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    const auto& u = s.model().state.units;
+    CHECK(u[0].fired);
+    CHECK(u[1].hexId == 508);
+    CHECK(u[2].hexId == 509);
+    CHECK(u[3].hexId != 509);
+    CHECK(BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kAttack) == 1);
+    CHECK(BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kArtyShellImpact) == 1);
+}
+
+TEST_CASE("Changed targets invalidate a pending withdrawal without spending the shot", "[human11]") {
+    Harness h(kWeaponTextIndirect);
+    auto m = makeArtilleryModel(505, false);
+    m.state.units[1].weaponIdx = m.state.units[0].weaponIdx;
+    m.state.units[1].formation = 1;
+    BattleScreen s(std::move(m), 1);
+    enterWithGunSelected(s, h);
+    s.devIssueAttack(h.ctx, 5, 9);
+    test::finishShell(s, h.ctx);
+    REQUIRE(s.artilleryWithdrawalModalOpen());
+    auto& state = BattleScreenTestApi::modelForTest(s).state;
+    state.moveUnit(1, 508);
+    const auto before = state.units;
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    CHECK_FALSE(s.awaitingArtilleryWithdrawal());
+    CHECK(state.units == before);
 }

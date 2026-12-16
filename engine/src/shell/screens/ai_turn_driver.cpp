@@ -45,7 +45,7 @@ bool hexHasLiveEnemy(const BattleState& state, int hexId, int mySide) {
 bool AiTurnDriver::tick(AppContext& ctx) {
     // Visible notices block both planning and dispatch. BattleScreen filters
     // them by audience before they enter the queue (00483e50).
-    if (screen_.turnModalOpen()) return true;
+    if (screen_.turnModalOpen() || screen_.awaitingArtilleryWithdrawal()) return true;
 
     if (!currentPlan_ || halfEnded_) {
         halfEnded_ = false;
@@ -326,7 +326,8 @@ void AiTurnDriver::dispatchMoveOrAttack(AppContext& ctx, const AiOrder& order, i
             // human actually sees and must dismiss.
             const auto [col, row] = hexColRow(targetHex);
             const AttackResult r = screen_.devIssueAttack(ctx, col, row);
-            if (r.ok) return;
+            // A human defender can answer after impact. The order already owns this tick.
+            if (r.ok || screen_.awaitingArtilleryWithdrawal()) return;
         }
         if (tryAdjacentAttack(ctx, unitIdx, targetHex)) return;
     }
@@ -359,7 +360,7 @@ bool AiTurnDriver::tryAdjacentAttack(AppContext& ctx, int unitIdx, int targetHex
         // citation just above; this attempt's own modal (or its overwrite of
         // a prior failed attempt's modal) is left for the human.
         const AttackResult r = screen_.devIssueAttack(ctx, nc, nr);
-        if (r.ok) return true;
+        if (r.ok || screen_.awaitingArtilleryWithdrawal()) return true;
     }
     return false;
 }

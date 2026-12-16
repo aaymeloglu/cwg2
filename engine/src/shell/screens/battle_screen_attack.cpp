@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "rules/ai_planner.h"  // aiShouldCharge -- Stage 11 Task 6's own AI charge decision
+#include "rules/combat_eligibility.h"
 #include "rules/indirect_fire.h"
 #include "rules/presentation.h"  // attackRefusalFeedback -- presentRefusalCue
 #include "shell/combat_log.h"
@@ -120,9 +121,29 @@ AttackResult BattleScreenInput::finalizeAttack(int unitIdx, int toHexId, AttackO
     const auto& state = model_.state;
     if (canWithdrawArtillery(state, unitIdx, impact, unitTypes_, weapons_)) {
         const int side = state.units[size_t(state.unitsAt(impact).front())].side;
-        if (state.aiControlled[size_t(side)]) opts.withdrawArtillery = aiWithdrawArtillery(rng_);
+        if (!state.aiControlled[size_t(side)]) {
+            pendingArtilleryWithdrawal_ = PendingArtilleryWithdrawal{
+                unitIdx, toHexId, impact, opts, state.units[size_t(unitIdx)], targetSnapshots(state, impact),
+                state.currentSide};
+            return {};
+        }
+        opts.withdrawArtillery = aiWithdrawArtillery(rng_);
     }
+    return commitAttack(unitIdx, toHexId, opts);
+}
 
+AttackResult BattleScreenInput::resolveArtilleryWithdrawal(bool yes) {
+    if (!pendingArtilleryWithdrawal_) return {};
+    auto pending = *pendingArtilleryWithdrawal_;
+    pendingArtilleryWithdrawal_.reset();
+    if (!attackerIndexValid(model_.state, pending.unitIdx) ||
+        !orderStateUnchanged(pending.unitIdx, pending.impact, pending.attacker, pending.targets, pending.currentSide))
+        return rejectAttackPlan({false, kAttackChangedReason});
+    pending.options.withdrawArtillery = yes;
+    return commitAttack(pending.unitIdx, pending.aimedHex, pending.options);
+}
+
+AttackResult BattleScreenInput::commitAttack(int unitIdx, int toHexId, AttackOptions opts) {
     // The real Prefs::difficulty + turn-schedule day-phase boost (setPaths/
     // setPrefs's own citation), threaded into resolveAttack's own per-attack
     // org/health decrement package AND (transitively, via resolveAttack's
