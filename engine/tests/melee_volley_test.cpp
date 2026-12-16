@@ -1879,3 +1879,57 @@ TEST_CASE("The second long defender reads the first rout check before break awar
     second.historyStat = -10;
     CHECK(stored == refreshUnitMorale(st, 2, tablesOf(t)));
 }
+
+TEST_CASE("Artillery withdrawal quarters fire and moves the standing gun without a break", "[withdraw11]") {
+    CombatFixture t;
+    auto model = healthyCombatModel(t, {{1000, 0, 200, 9001, 505, 1000},
+                                        {2000, 1, kDefenderHex, 9001, 505, 3000}});
+    auto& st = model.state;
+    for (auto& unit : st.units) standInLine(unit);
+    auto& gun = st.units[1];
+    gun.supply = 8;
+    AttackTestSeam seam;
+    seam.noLeaderHit = true;
+    seam.attackerFirePower = {400};
+    seam.defenderFirePower = {500};
+    AttackOptions opts;
+    opts.testSeam = &seam;
+    opts.withdrawArtillery = true;
+    FixedRng rng(20);
+    const auto fire = [&]() {
+        return resolveAttack(st, 0, kDefenderHex, {t.unitTypes, t.weapons, t.map, t.tileInfo, t.terrFx, t.transFx},
+                             rng, nullptr, opts);
+    };
+    SECTION("the defender gives ground without paying a morale penalty") {
+        const double severity = attackSeverity(st, 1, 0, 150, t.unitTypes, t.weapons, t.terrFx, t.transFx,
+                                                t.tileInfo, t.map, {});  // 400 x 1.5 x 0.25
+        const int expected = roundHalfAway(effectiveStrength(gun) * severity);
+        const auto result = fire();
+        REQUIRE(result.ok);
+        REQUIRE(result.defenderOutcomeKind == CombatOutcomeKind::kRetreat);
+        CHECK(result.defenderCasualties == expected);
+        CHECK(result.attackerCasualties == 0);
+        CHECK(result.attackerMoraleChange == expected);
+        CHECK(gun.hexId != kDefenderHex);
+        CHECK(gun.historyStat == 0);
+        CHECK(gun.supply == 6);
+        CHECK(result.supplyCaptured[0] > 0);
+        CHECK(result.routFlights.empty());
+    }
+    SECTION("a trap still destroys the gun") {
+        for (auto& h : t.map.hexes) setHexTerrain(h, -1, t.tileInfo);
+        for (int hex : {200, kDefenderHex}) setHexTerrain(hexRef(t.map, hex), 1, t.tileInfo);
+        const auto result = fire();
+        REQUIRE(result.ok);
+        CHECK(result.defenderTrappedDestroyed);
+        CHECK(result.supplyCaptured[0] > 0);
+        CHECK(gun.men == 0);
+    }
+    SECTION("a rout supersedes withdrawal") {
+        gun.stat8 = 1;
+        const auto result = fire();
+        REQUIRE(result.ok);
+        CHECK(result.defenderOutcomeKind == CombatOutcomeKind::kRout);
+        CHECK(gun.historyStat < 0);
+    }
+}

@@ -178,7 +178,7 @@ MoraleOutcomeResult resolveCheckedDefender(BattleState& state, int unitIdx, int 
                                            bool sameSide, int liftedIdx);
 
 // The resolver half of resolveMoraleOutcome, for a slot outcome the caller already has
-// (spec "New and changed types"): 0 is a no-op; any other value goes through 00498be0's
+// (spec "New and changed types"): 0 moves only for voluntary withdrawal at 48f3ea. Other slots take 00498be0's
 // wrapper path (mode 0, flag 1) -- a 2 collapses first (collapseRoutedUnit), then the
 // found branch or the trapped removal. A 2 that found a hex then flees: 00497760 (executeRoutFlight), whose
 // in-attack arm hands the enemy the rest of its supply (497dad). Returns the slot outcome after it (5 when trapped,
@@ -191,7 +191,7 @@ struct DefenderSlotResolution {
 };
 DefenderSlotResolution resolveDefenderSlotOutcome(BattleState& state, int unitIdx, int slotOutcome, int awayFromHex,
                                                   int targetHex, const RuleTables& tables, const StatRollInputs& rolls,
-                                                  bool sameSide = false);
+                                                  bool sameSide = false, bool voluntaryWithdrawal = false);
 
 // 00498990's destination for a broken attacker (Q6, Q8; the attacker never goes
 // through 00498be0, and 00498990 never removes it -- an outcome-2 attacker then
