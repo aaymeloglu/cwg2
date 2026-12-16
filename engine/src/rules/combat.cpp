@@ -1615,6 +1615,10 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
     // flat -1 was charged before the morale loop, so a withdrawal takes min(2, what is left).
     if (result.dispatch == CombatDispatch::kRangedMutual && attackerStands && attackerSlot != 0) {
         if (attackerSlot == 2) collapseRoutedUnit(attacker);  // 48f450, 48f46c
+        // 48f481..48f4b4. A seeded break can have no standing opponent.
+        applyBreakLoss(state, attacker, attackerSlot == 2);
+        if (attackerOpponentIdx >= 0)
+            applyBreakWin(state, state.units[size_t(attackerOpponentIdx)], attackerSlot == 2);
         // g_ComboAttackerHex: 0048e740 never lifts its attacker (Q6), so it is the unit's hex.
         const MoraleOutcomeResult morale = relocateBrokenAttacker(state, attackerIdx, attackerSlot, attackerHexAtStart,
                                                                   result.defenderHexIdAtStart, t, in.rolls);

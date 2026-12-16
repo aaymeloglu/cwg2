@@ -458,7 +458,7 @@ TEST_CASE("Short and long fire apply each defender's prediction before the shot"
     }
 }
 
-TEST_CASE("Only short fire retains a retreat prediction when the later check would stand", "[prediction67]") {
+TEST_CASE("Only short fire retains a retreat prediction when the later check would stand", "[prediction67][rangebreak42]") {
     CombatFixture t;
     for (auto& row : t.terrFx.rows) row.defendDamage7 = row.defendDamage8 = 0;
     for (const int weapon : {502, 505}) {
@@ -480,6 +480,8 @@ TEST_CASE("Only short fire retains a retreat prediction when the later check wou
         REQUIRE(result.ok);
         REQUIRE(result.defenderPreFireOutcome[0] == 1);
         CHECK(result.defenderOutcomeKind == (weapon == 502 ? CombatOutcomeKind::kRetreat : CombatOutcomeKind::kNone));
+        CHECK(st.units[1].historyStat == (weapon == 502 ? -57 : -55));
+        CHECK(st.units[0].historyStat == (weapon == 502 ? 2 : 0));
     }
 }
 
