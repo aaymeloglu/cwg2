@@ -118,8 +118,8 @@ MoraleOutcome moraleCheckWithRoutStore(BattleState& state, int unitIdx, int oppo
                                        const StatRollInputs& rolls, Rng& rng, bool coverRearState,
                                        MoraleOutcome held = MoraleOutcome::kStandFast, bool routCheckRuns = true);
 
-// Every wrapper's rout store before 00498be0 / 00498990 (Q6): formation (+0xb0) <- 0, then (the
-// two history calls, unported) the outcome code (+0xac) <- 2. Defender sites 48b50e, 48ce9d,
+// Every wrapper's rout store before 00498be0 / 00498990 (Q6): formation (+0xb0) <- 0,
+// outcome code (+0xac) <- 2. The history pass reads neither. Defender sites 48b50e, 48ce9d,
 // 48e4a7, 48f369; the 0048e740 attacker 48f450 / 48f46c.
 void collapseRoutedUnit(BattleUnit& unit);
 

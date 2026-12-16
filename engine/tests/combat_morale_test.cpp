@@ -3466,3 +3466,13 @@ TEST_CASE("resolveAttack: a seeded-2 0048dee0 attacker at its flee target is ear
     CHECK(r.defenderMoraleChange == rs.defenderMoraleChange);
 }
 
+
+TEST_CASE("Long fire credits a standing opponent when the attacker breaks", "[rangebreak42]") {
+    RangedDuel f(5, 7, 202, 204, 202);
+    const auto result = f.attack(204);
+    REQUIRE(result.ok);
+    REQUIRE(result.attackerOutcomeKind == CombatOutcomeKind::kRout);
+    CHECK(f.st.units[0].historyStat == -4);
+    CHECK(f.st.units[1].historyStat == 4);
+    CHECK(f.st.units[2].historyStat == 0);
+}

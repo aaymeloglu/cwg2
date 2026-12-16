@@ -1,3 +1,4 @@
+#include "rules/morale_history.h"
 #include "rules/retreat.h"
 
 #include <algorithm>
@@ -368,6 +369,13 @@ MoraleOutcomeResult resolveMoraleOutcome(BattleState& state, int unitIdx, int op
                                          MoraleOutcome held) {
     const MoraleOutcome outcome = moraleCheckWithRoutStore(state, unitIdx, opponentIdx, t, rolls, rng, coverRearState,
                                                            held, routCheckRuns);
+    // 48e4b8..48e511 / 48f39d..48f3d2. Friendly fire suppresses only
+    // the shooter's win. The target still takes the break and kind 17.
+    if (outcome != MoraleOutcome::kStandFast) {
+        const bool rout = outcome == MoraleOutcome::kRout;
+        if (!sameSide) applyBreakWin(state, state.units[size_t(opponentIdx)], rout);
+        applyBreakLoss(state, state.units[size_t(unitIdx)], rout);
+    }
     // The ranged and short wrappers resolve a defender still on the target hex.
     const int targetHex = state.units[size_t(unitIdx)].hexId;
     const int liftedFromHex = liftedIdx >= 0 ? state.units[size_t(liftedIdx)].hexId : kLiftedHexId;

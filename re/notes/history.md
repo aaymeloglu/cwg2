@@ -135,3 +135,14 @@ The replay reconstructs the live objective at 6959 by running the
 shipped three-attack creation rule for attacks two through four.
 Replaying on a fresh map misses five points for 1013 and two each
 for 1009 and 1010.
+
+## Short and long fire
+
+Use the melee break terms before displacement. Check a retained short
+retreat, a discarded long prediction, friendly scatter and an attacker
+rout. At `48e4b8..48e511` and `48f39d..48f3d2`, a broken defender
+costs its side the loss even in friendly fire. Only the shooter’s
+win is suppressed. At `48f481..48f4b4` the attacker loses first and
+the last standing long-range opponent wins. A seeded loss with no
+such opponent has no recipient. The existing single attacker and
+interleaved defender checks remain bounds of the port.

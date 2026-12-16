@@ -305,6 +305,8 @@ TEST_CASE("Friendly fire: a friend's found branch credits no supply (498efd gate
         friendUnit.stat10 = friendUnit.stat11 = 100;
         const AttackResult r = attack();
         REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kRetreat);
+        CHECK(f.state.units[2].historyStat == -22);  // retreat plus friendly fire
+        CHECK(f.state.units[0].historyStat == 0);
         CHECK(f.state.units[2].supply == 6);  // the found branch's -2 still applies (498ee2..498ef7)
         CHECK(r.supplyCaptured == std::array<int, 2>{0, 0});
         CHECK(f.state.supplyPool == std::array<int, 2>{1000, 2000});
