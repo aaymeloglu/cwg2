@@ -471,6 +471,29 @@ TEST_CASE("returns to duty: 632, and 004ac790 sends the temporary commander back
     CHECK(p.L(5121).homeOrgId == 121);
 }
 
+TEST_CASE("A recovered commander closes a cycle of temporary posts", "[interlude][campaign424]") {
+    for (bool thirdPost : {false, true}) {
+        CAPTURE(thirdPost);
+        Army a;
+        Pass p = build(a);
+        const int law = p.leader(5120), oates = p.leader(5121), other = p.leader(5122);
+        p.L(5120).outOfAction = true;
+        p.st.orgs[kBrigade].commanderIdx = oates;
+        p.st.orgs[kRegiment].commanderIdx = thirdPost ? other : law;
+        if (thirdPost) p.st.orgs[kRegiment2].commanderIdx = law;
+        ScriptedRng rng({});
+        p.run(rng);
+        CHECK_FALSE(p.L(5120).outOfAction);
+        CHECK(p.st.orgs[kBrigade].commanderIdx == law);
+        CHECK(p.st.orgs[kRegiment].commanderIdx == oates);
+        CHECK(p.st.orgs[kRegiment2].commanderIdx == other);
+        CHECK(p.L(5120).homeOrgId == 120);
+        CHECK(p.L(5121).homeOrgId == 121);
+        CHECK(p.L(5122).homeOrgId == 122);
+        CHECK(rng.calls.empty());
+    }
+}
+
 TEST_CASE("A temporary commander returns to a vacant regiment only when free", "[interlude][campaign417]") {
     // BIGEAST entering Cross3: the division comes after its regiments in the
     // table. A commander named by both gets the division as his refill org.

@@ -4,6 +4,7 @@
 #include <initializer_list>
 #include <optional>
 #include <stdexcept>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -320,10 +321,8 @@ private:
     void clearHome(int i) { leader(i).homeOrgId = kNoneId; }
 
     // 004ac790 (bytes 4ac790..4ac98c): L back at his post. No resolve runs here: +0x84 is written
-    // directly and read by the recursion. `depth` is a port guard against a cycle of temporary
-    // commanders, like the tier chain's.
-    void returnToPost(int L, size_t depth) {
-        if (depth > s_.orgs.size()) throw std::logic_error("hospital pass: 004ac790 recursion cycle");
+    // directly and read by the recursion. A return follows just one temporary commander.
+    void returnToPost(int L, std::unordered_set<int> posts = {}) {
         const int homeId = leader(L).homeOrgId;  // 4ac7b1
         const std::optional<int> o2 = firstOrgWithId(s_, homeId);
         if (!o2) return clearHome(L);  // 4ac7d8..4ac7f9
@@ -336,6 +335,9 @@ private:
             if (std::find(org(*o2).poolIdx.begin(), org(*o2).poolIdx.end(), L) != org(*o2).poolIdx.end()) return;
             return addToPool(*o2, leader(L).id);
         }
+        // DEVIATION (#424): if the post is already being restored, let its pending
+        // assignment finish on the way back out. Dalton4h swaps Slocumb and Vaught.
+        if (!posts.insert(*o2).second) return;
         const int T = org(*o2).commanderIdx;  // 4ac883: +0x68, the temporary commander
         // DEVIATION (#189, #201): restore L at a vacancy where 004ac790 reads a dropped stand-in.
         if (!validLeader(s_, T)) {
@@ -345,7 +347,7 @@ private:
             const auto commands = [&](const OrgState& candidate) {
                 return slotHoldsId(s_, candidate.commanderIdx, leader(L).id);
             };
-            if (depth > 0 && std::count_if(s_.orgs.begin(), s_.orgs.end(), commands) > 1) return;
+            if (posts.size() > 1 && std::count_if(s_.orgs.begin(), s_.orgs.end(), commands) > 1) return;
             org(*o2).commanderIdx = L;
             return;
         }
@@ -354,7 +356,7 @@ private:
             if (!slotHoldsId(s_, org(o3).u18LeaderIdx, tId)) continue;  // the first org whose f18 is T
             leader(T).homeOrgId = org(o3).id;                           // T +0x84/+0x88 := o3
             if (T != L) {
-                returnToPost(T, depth + 1);
+                returnToPost(T, std::move(posts));
                 org(*o2).commanderIdx = L;  // o2 +0x64/+0x68 := L
             }
             return;
@@ -386,7 +388,7 @@ private:
                 header(side, kStrReplacementsHeader);
                 write(side, fill(kStrReturns, {rankName(i), name(i), orgPhrase(o), rankName(C), name(C)}));
             }
-            returnToPost(i, 0);
+            returnToPost(i);
             leader(i).outOfAction = false;
         }
     }
