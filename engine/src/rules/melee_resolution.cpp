@@ -189,7 +189,7 @@ struct MeleeExchange {
                 attackSeverity(state, att, def(i), amount, t.unitTypes, t.weapons, t.terrFx, t.transFx, t.tileInfo,
                                t.map, SeverityInputs{.preparedCoverEligible = false, .victimSlotOutcome = victimOutcome});
             // 00462a60's fifth argument is 0 at every melee site (task-time pin): no rear bonus.
-            const CasualtyResult cas = applyShotCasualties(in, att, severity, leaderArg, /*leaderRearBonus=*/false,
+            const CasualtyResult cas = applyShotCasualties(in, def(i), att, severity, leaderArg, /*leaderRearBonus=*/false,
                                                            &result.attackerCasualties);
             tallyLeaderCasualty(result, cas, /*victimIsAttacker=*/true);
             if (cas.leaderRolled) leaderArg = 1;  // 48af24: later shots of this volley roll no leader
@@ -226,7 +226,7 @@ struct MeleeExchange {
             defenderSeverity[i] = severity;
             // The 0x519e50 + 4i accumulators keep exchange 1's totals through exchange 2 (B11 pin).
             int menLost = 0;
-            const CasualtyResult cas = applyShotCasualties(in, def(i), severity, /*leaderArg=*/99999,
+            const CasualtyResult cas = applyShotCasualties(in, att, def(i), severity, /*leaderArg=*/99999,
                                                            /*leaderRearBonus=*/false, &menLost);
             defenderMenLost[i] += menLost;
             result.defenderCasualties += menLost;

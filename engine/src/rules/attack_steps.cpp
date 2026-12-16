@@ -1,3 +1,4 @@
+#include "rules/morale_history.h"
 #include "rules/attack_steps.h"
 
 #include <algorithm>
@@ -57,11 +58,19 @@ int shotFirePower(AttackStepInputs& in, int shooterIdx, int victimIdx, const Fir
                                              t.transFx, t.tileInfo, t.map, in.rng, fire, in.rolls.difficulty));
 }
 
-CasualtyResult applyShotCasualties(AttackStepInputs& in, int victimIdx, double severity, int leaderArg,
+CasualtyResult applyShotCasualties(AttackStepInputs& in, int shooterIdx, int victimIdx, double severity, int leaderArg,
                                    bool leaderRearBonus, int* casualtyAccumulator) {
-    return applyCasualtySeverity(in.state, victimIdx, severity, casualtyAccumulator,
-                                 leaderArgFor(in.testSeam, leaderArg), leaderRearBonus, in.tables.unitTypes,
-                                 in.tables.weapons, in.rng);
+    // 00462a60 returns the struck leader. Replacement may change the unit's
+    // leader index and grow the leader table before the history calls.
+    const auto& victim = in.state.units[size_t(victimIdx)];
+    const int leaderIdx = victim.leaderIdx;
+    auto result = applyCasualtySeverity(in.state, victimIdx, severity, casualtyAccumulator,
+                                        leaderArgFor(in.testSeam, leaderArg), leaderRearBonus, in.tables.unitTypes,
+                                        in.tables.weapons, in.rng);
+    if (result.leaderRolled)
+        applyLeaderHistory(in.state, victim, in.state.units[size_t(shooterIdx)], in.state.leaders[size_t(leaderIdx)],
+                           victimIdx == in.attackerIdx);
+    return result;
 }
 
 double rangedTargetMultiplier(size_t count, int defenderRange, StackTargetChoice choice) {
@@ -77,7 +86,7 @@ ShotResult fireShot(AttackStepInputs& in, int shooterIdx, int victimIdx, int amo
     ShotResult shot;
     shot.severity = attackSeverity(in.state, victimIdx, shooterIdx, amount, t.unitTypes, t.weapons, t.terrFx,
                                    t.transFx, t.tileInfo, t.map, severity);
-    shot.casualties = applyShotCasualties(in, victimIdx, shot.severity, leaderArg, leaderRearBonus,
+    shot.casualties = applyShotCasualties(in, shooterIdx, victimIdx, shot.severity, leaderArg, leaderRearBonus,
                                           casualtyAccumulator);
     return shot;
 }

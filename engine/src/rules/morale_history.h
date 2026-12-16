@@ -22,4 +22,7 @@ void applyBreakWin(BattleState& state, const BattleUnit& unit, bool rout);
 enum class RoutPass { kOrdinary, kOrdinarySecond, kRear, kRangedDefender, kRangedAttacker };
 void applyRoutCheckHistory(BattleState& state, const BattleUnit& loser, const BattleUnit& winner, RoutPass pass);
 
+void applyLeaderHistory(BattleState& state, const BattleUnit& victim, const BattleUnit& shooter,
+                        const LeaderState& leader, bool victimIsAttacker);
+
 }  // namespace cwg2

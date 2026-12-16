@@ -431,10 +431,9 @@ struct CasualtyRatioInput {
 // passes `AttackResult::friendlyFire` (the first defender's side equals the
 // attacker's): TRUE on friendly fire, where the attacker pool/VP write then
 // survives only when the attacker delta is negative, and false for every
-// ordinary attack, which only ever targets an enemy-occupied hex. Every other
-// DAT_004f9ef8-gated site in 0048e740 (00467c80 credit, rout/retreat
-// attribution, g_DefendingUnitNum) has no port counterpart, except the
-// roster +0xd4 A0 step, ported in stepCombatCounters (defenses_this_turn.h).
+// ordinary attack, which only ever targets an enemy-occupied hex. The flag
+// also controls history credits, retreat supply capture and the attacker's
+// counter step (stepCombatCounters).
 //
 // `attackerDelta`/`defenderDelta` themselves stay UNGATED: they are the raw
 // per-side terms. `g_AttackerGlobalMoraleChange += iVar4` sits inside the
@@ -514,8 +513,8 @@ MoraleDelta comboMoraleAndVp(int attackerMen, CombatOutcomeKind attackerOutcome,
 // weapon-table read in this file) rather than a hardcoded offset.
 //
 // historyTerm reads roster +0xd8. Melee CR 0x18, Rally and Charge update it.
-// See re/notes/history.md for the order credits and decay. The combat wrappers'
-// org-wide events (00467c80 -> 00467a60) remain open under #42.
+// See re/notes/history.md for order credits, decay and the combat wrappers'
+// formation and side terms (00467c80 -> 00467a60).
 //
 // `origMen<=0` is a defensive fixture guard only (never happens for a real
 // unit -- `origMen` is always > 0 in real data): the attrition ratio

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "rules/combat_basics.h"
 #include "rules/org_chart.h"
 
 namespace cwg2 {
@@ -83,6 +84,27 @@ void applyRoutCheckHistory(BattleState& state, const BattleUnit& loser, const Ba
     if (lossFirst) applyHistory(state, loser, loss);
     if (pass != RoutPass::kRangedDefender || winner.side != loser.side) applyHistory(state, winner, win);
     if (!lossFirst) applyHistory(state, loser, loss);
+}
+
+void applyLeaderHistory(BattleState& state, const BattleUnit& victim, const BattleUnit& shooter,
+                        const LeaderState& leader, bool victimIsAttacker) {
+    // 00467c80 kinds -2 and -1 use the victim's echelon on both sides.
+    const int first = state.scenarioLevel == 2 ? 0 : 1;
+    const int level = validOrg(state, victim.orgIdx) ? state.orgs[size_t(victim.orgIdx)].level - first : -1;
+    HistoryTerms loss{}, win{};
+    if (level >= 0 && level < 3) {
+        constexpr HistoryTerms killed[] = {{0, 0, -16, -8}, {0, -6, -6, -6}, {0, -4, -4}};
+        constexpr HistoryTerms wounded[] = {{0, 0, -12, -6}, {0, -4, -4}, {0, -6}};
+        constexpr HistoryTerms killCredit[] = {{8, 8, 6, 6}, {7, 7, 5, 5}, {6, 6, 8}};
+        constexpr HistoryTerms woundCredit[] = {{4, 4, 3, 3}, {4, 3, 5}, {3, 7}};
+        const bool survived = leader.health > 0;
+        loss = survived ? wounded[level] : killed[level];
+        loss.self = -roundHalfAway(leader.u8 * (survived ? 2.0 : 4.0) * 0.1);
+        win = survived ? woundCredit[level] : killCredit[level];
+    }
+    if (victimIsAttacker) applyHistory(state, victim, loss);
+    if (victimIsAttacker || victim.side != shooter.side) applyHistory(state, shooter, win);
+    if (!victimIsAttacker) applyHistory(state, victim, loss);
 }
 
 }  // namespace cwg2
