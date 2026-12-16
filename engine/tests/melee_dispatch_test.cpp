@@ -519,8 +519,32 @@ TEST_CASE("One forward draw feeds both defenders and only short fire carries the
                                           rng, nullptr, opts);
         REQUIRE(result.ok);
         REQUIRE(result.defenderCount == 2);
-        CHECK(std::count(rng.calls.begin(), rng.calls.end(), std::pair{0, 39}) == 1);
+        // Long fire rolls both defender estimates before the single shared shot.
+        CHECK(std::count(rng.calls.begin(), rng.calls.end(), std::pair{0, 39}) == (weapon == 502 ? 1 : 3));
         CHECK(2000 - st.units[2].men == first);
         CHECK(2000 - st.units[3].men == second);
     }
+}
+
+TEST_CASE("Long fire discards the first roll against a single defender", "[shared67]") {
+    CombatFixture t;
+    const auto loss = [&](int estimate, int forward) {
+        auto st = pairState(t, 505, {{2000, 1, kDefenderHex, 9001, 501, 2000}});
+        st.moveUnit(0, 200);
+        standInLine(st.units[0]);
+        standInLine(st.units[2]);
+        ScriptedRng rng({estimate, forward});
+        AttackTestSeam seam;
+        seam.noLeaderHit = true;
+        AttackOptions opts;
+        opts.testSeam = &seam;
+        const auto result = resolveAttack(st, 0, kDefenderHex,
+                                          {t.unitTypes, t.weapons, t.map, t.tileInfo, t.terrFx, t.transFx},
+                                          rng, nullptr, opts);
+        REQUIRE(result.ok);
+        REQUIRE(std::count(rng.calls.begin(), rng.calls.end(), std::pair{0, 39}) == 2);
+        return result.defenderCasualties;
+    };
+    CHECK(loss(0, 39) == loss(39, 39));
+    CHECK(loss(0, 39) > loss(0, 0));
 }

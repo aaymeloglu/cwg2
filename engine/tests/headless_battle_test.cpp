@@ -17,13 +17,13 @@ using namespace cwg2;
 
 TEST_CASE("corpus: the headless driver chains Bull Run's two battles from the Union side", "[corpus][stage39]") {
     // Choose a decisive first battle so the table column and the Union's
-    // result tier select different rows. Seed 3 draws after ranged history.
+    // result tier select different rows. Seed 1 draws with the defender rolls.
     const fs::path root = cwg2::test::corpusDataRoot();
     if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
     AppContext ctx;
     ctx.paths = GameDataPaths{root / "CWG2DATA"};
 
-    const HeadlessCampaignResult r = playCampaign(ctx, ctx.paths.campaignDir() / "BULLRUN.CMP", 1, 2, 1);
+    const HeadlessCampaignResult r = playCampaign(ctx, ctx.paths.campaignDir() / "BULLRUN.CMP", 1, 2, 2);
     INFO(r.error);
     CHECK(r.error.empty());
     REQUIRE(r.battles.size() == 2);
