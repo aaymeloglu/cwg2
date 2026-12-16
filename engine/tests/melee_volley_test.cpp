@@ -1822,3 +1822,29 @@ TEST_CASE("A friendly leader hit withholds only the shooter's credit", "[leader4
     CHECK(st.units[0].historyStat == -20);
     CHECK(st.units[1].historyStat == 0);
 }
+
+TEST_CASE("Short fire checks the full stack for rout before the first withdrawal", "[shortpass67]") {
+    const CombatFixture t;
+    for (int seed : {0, 2}) {
+        auto model = healthyCombatModel(t, {{1000, 0, kAttackerHex, 9001, 502, 5000},
+                                            {2000, 1, kDefenderHex, 9001, 501, 1000},
+                                            {2001, 1, kDefenderHex, 9001, 501, 1000}});
+        auto& st = model.state;
+        for (auto& unit : st.units) standInLine(unit);
+        st.units[0].outcomeCode = seed;
+        for (int idx : {1, 2}) st.units[idx].stat7 = st.units[idx].stat8 = 10;
+        FixedRng rng(20);
+        const auto r = resolveAttack(st, 0, kDefenderHex,
+                                     {t.unitTypes, t.weapons, t.map, t.tileInfo, t.terrFx, t.transFx}, rng, nullptr);
+        REQUIRE(r.ok);
+        REQUIRE(r.defenderCount == 2);
+        std::vector<int> checked;
+        for (const auto& entry : r.decrementLog) {
+            if (entry.source == DecrementSource::kFoundBranch) break;
+            if (entry.source == DecrementSource::kRoutHealth) checked.push_back(entry.unitIdx);
+        }
+        REQUIRE_FALSE(r.retreatMoves.empty());
+        if (seed == 0) CHECK(checked == std::vector<int>{1, 2});
+        else CHECK(checked.empty());
+    }
+}

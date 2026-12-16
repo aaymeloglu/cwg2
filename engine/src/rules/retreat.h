@@ -109,6 +109,10 @@ void rollRoutHealth(BattleState& state, int unitIdx, const RuleTables& tables, c
 void applyRoutCheckStore(BattleState& state, int unitIdx, const RuleTables& tables, const StatRollInputs& rolls,
                          Rng& rng);
 
+// 00463df0 and the immediate stat and history stores. The wrapper resolves the break later.
+bool checkAndApplyRout(BattleState& state, int unitIdx, int opponentIdx, const RuleTables& tables,
+                       const StatRollInputs& rolls, Rng& rng, RoutPass pass);
+
 // The slot outcome a wrapper's morale step computes: routCheck, and on a rout applyRoutCheckStore;
 // otherwise retreatCheck. The ranged and short wrappers' check of a defender (48f172/48f1fd; 48e3bb/48e47b) and of
 // the 0048e740 attacker (48f2a3/48f31b).

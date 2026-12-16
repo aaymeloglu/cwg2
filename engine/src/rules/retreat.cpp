@@ -351,14 +351,19 @@ void applyRoutCheckStore(BattleState& state, int unitIdx, const RuleTables& t, c
     rollRoutHealth(state, unitIdx, t, rolls, rng);
 }
 
+bool checkAndApplyRout(BattleState& state, int unitIdx, int opponentIdx, const RuleTables& t,
+                       const StatRollInputs& rolls, Rng& rng, RoutPass pass) {
+    if (routCheck(state, unitIdx, opponentIdx, t.unitTypes) == MoraleOutcome::kStandFast) return false;
+    applyRoutCheckStore(state, unitIdx, t, rolls, rng);
+    applyRoutCheckHistory(state, state.units[size_t(unitIdx)], state.units[size_t(opponentIdx)], pass);
+    return true;
+}
+
 MoraleOutcome moraleCheckWithRoutStore(BattleState& state, int unitIdx, int opponentIdx, const RuleTables& t,
                                        const StatRollInputs& rolls, Rng& rng, bool coverRearState, MoraleOutcome held,
                                        bool routCheckRuns, RoutPass pass) {
-    if (routCheckRuns && routCheck(state, unitIdx, opponentIdx, t.unitTypes) != MoraleOutcome::kStandFast) {
-        applyRoutCheckStore(state, unitIdx, t, rolls, rng);
-        applyRoutCheckHistory(state, state.units[size_t(unitIdx)], state.units[size_t(opponentIdx)], pass);
+    if (routCheckRuns && checkAndApplyRout(state, unitIdx, opponentIdx, t, rolls, rng, pass))
         return MoraleOutcome::kRout;
-    }
     if (held != MoraleOutcome::kStandFast) return held;
     return retreatCheck(state, unitIdx, opponentIdx, t.unitTypes, t.weapons, t.terrFx, t.transFx, t.tileInfo, t.map,
                         rolls.difficulty, coverRearState);

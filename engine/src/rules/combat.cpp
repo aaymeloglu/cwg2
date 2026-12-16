@@ -1547,15 +1547,20 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
     applyRoleDecrement(in, attackerIdx, TerrainDamageClass::kAttack, std::nullopt);
     if (payOneSupply(attacker)) result.supplyCost = 1;
 
-    // The morale loop (0048e740 48f14a..48f24b; 0048dee0 48e3b1..48e543), in slot order after all fire.
-    // Port bound (WATCH S15-B3, ranged half): each defender's retreat or removal (00498be0) runs here, beside
-    // its check. 0048e740 runs every check first and the resolver after the attacker's check; 0048dee0 runs
-    // the 00463df0 pass over every defender first, then 00463f20 and 00498be0 per defender (Q14).
+    // 48e387..48e440 checks the whole stack before any short-range retreat.
+    // A nonzero attacker seed skips only this pass. A rout replaces either prediction.
+    if (shortRange && attackerSlot == 0) {
+        for (size_t slot = 0; slot < defenders.size(); ++slot) {
+            const int idx = defenders[slot];
+            if (state.units[size_t(idx)].men > 0 &&
+                checkAndApplyRout(state, idx, attackerIdx, t, in.rolls, in.rng, RoutPass::kRangedDefender))
+                predictions[slot] = MoraleOutcome::kRout;
+        }
+    }
+    // Long fire still resolves each defender beside its check (#67).
     // 48f22c..48f23d: the attacker's opponent is the last defender with weapon Range > 1 whose final slot
     // outcome is 0 (#53; combat.md Stage 16 T1 Q13). Port bound: a defender killed by fire counts as
     // broken (kSurrenderDestroy); the original's loop has no men test and checks it anyway (U).
-    // 48e387: 0048dee0 runs its 00463df0 pass only for a slot of 0. 0048e740 has no such test.
-    const bool routCheckRuns = !shortRange || attackerSlot == 0;
     // DEVIATION (#51, original defect, not ported): 0048dee0 lifts the attacker (004974c0, 48e440..48e454)
     // before the defender loop, so each defender's 00463f20 (48e47b) has 00464f70 read the attacker's hex as
     // cell -1: elevation 0 and a zeroed terrain record. The port leaves the attacker on its hex, so each check
@@ -1569,7 +1574,7 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
         const auto held = shortRange || predictions[slot] == MoraleOutcome::kRout
                               ? predictions[slot] : MoraleOutcome::kStandFast;
         const CombatOutcomeKind kind = resolveDefenderMorale(in, result, defenderIdx, attackerIdx, attackerHexAtStart,
-                                                             held, routCheckRuns);
+                                                             held, /*routCheckRuns=*/!shortRange);
         broken.defenderOutcomes.push_back({menHeldAtTail(in, defenderIdx), kind});
         if (kind == CombatOutcomeKind::kNone) broken.defenders = false;
         if (kind == CombatOutcomeKind::kNone && weaponIntCol(state.units[size_t(defenderIdx)], t.weapons, "Range", 0) > 1)
