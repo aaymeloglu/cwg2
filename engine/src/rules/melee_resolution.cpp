@@ -319,7 +319,22 @@ struct MeleeExchange {
             }
             if (defenderOutcome[i] == 0) defenderOutcome[i] = static_cast<int>(retreatCheckWithAttackerOnBoard(d));
             // 48b5ae / 48cf46 and 48c1bb / 48db5d, once per held exchange.
-            if (defenderOutcome[i] == 0) applyHoldHistory(state, state.units[size_t(d)]);
+            const auto& defender = state.units[size_t(d)];
+            if (defenderOutcome[i] == 0) {
+                applyHoldHistory(state, defender);
+            } else {
+                // 48b519..48b576 / 48ceaf..48cf0d. Settle before a trapped
+                // defender becomes slot 5 or the retreat stores morale.
+                const bool rout = defenderOutcome[i] == 2;
+                const auto& attacker = state.units[size_t(att)];
+                if (spec.defendersFireFirst) {
+                    applyBreakLoss(state, defender, rout);
+                    applyBreakWin(state, attacker, rout);
+                } else {
+                    applyBreakWin(state, attacker, rout);
+                    applyBreakLoss(state, defender, rout);
+                }
+            }
             const DefenderSlotResolution r =
                 resolveDefenderSlotOutcome(state, d, defenderOutcome[i], ctx.attackerHex, ctx.targetHex, t,
                                            in.rolls, /*sameSide=*/false);

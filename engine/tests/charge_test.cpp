@@ -649,7 +649,7 @@ TEST_CASE("resolveAttack: the Charge credit lands before CR 1 setup, so every st
     REQUIRE(r.exchanges == 1);
     REQUIRE(r.captured);
     REQUIRE(st.units[0].men > 0);
-    CHECK(st.units[0].historyStat == 5 + 3);  // no org, self and side only
+    CHECK(st.units[0].historyStat == 5 + 4 + 3);  // Charge, rout win and advance
 
     BattleState refreshed = st;
     const int consistent = refreshUnitMorale(refreshed, 0, tables);
