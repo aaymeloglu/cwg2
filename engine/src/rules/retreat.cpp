@@ -353,9 +353,10 @@ void applyRoutCheckStore(BattleState& state, int unitIdx, const RuleTables& t, c
 
 MoraleOutcome moraleCheckWithRoutStore(BattleState& state, int unitIdx, int opponentIdx, const RuleTables& t,
                                        const StatRollInputs& rolls, Rng& rng, bool coverRearState, MoraleOutcome held,
-                                       bool routCheckRuns) {
+                                       bool routCheckRuns, RoutPass pass) {
     if (routCheckRuns && routCheck(state, unitIdx, opponentIdx, t.unitTypes) != MoraleOutcome::kStandFast) {
         applyRoutCheckStore(state, unitIdx, t, rolls, rng);
+        applyRoutCheckHistory(state, state.units[size_t(unitIdx)], state.units[size_t(opponentIdx)], pass);
         return MoraleOutcome::kRout;
     }
     if (held != MoraleOutcome::kStandFast) return held;
@@ -368,7 +369,7 @@ MoraleOutcomeResult resolveMoraleOutcome(BattleState& state, int unitIdx, int op
                                          bool coverRearState, bool routCheckRuns, bool sameSide, int liftedIdx,
                                          MoraleOutcome held) {
     const MoraleOutcome outcome = moraleCheckWithRoutStore(state, unitIdx, opponentIdx, t, rolls, rng, coverRearState,
-                                                           held, routCheckRuns);
+                                                           held, routCheckRuns, RoutPass::kRangedDefender);
     // 48e4b8..48e511 / 48f39d..48f3d2. Friendly fire suppresses only
     // the shooter's win. The target still takes the break and kind 17.
     if (outcome != MoraleOutcome::kStandFast) {

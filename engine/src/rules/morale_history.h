@@ -18,4 +18,8 @@ void applyHoldHistory(BattleState& state, const BattleUnit& defender);
 void applyBreakLoss(BattleState& state, const BattleUnit& unit, bool rout);
 void applyBreakWin(BattleState& state, const BattleUnit& unit, bool rout);
 
+// The wrapper chooses which org supplies the losing side's level.
+enum class RoutPass { kOrdinary, kOrdinarySecond, kRear, kRangedDefender, kRangedAttacker };
+void applyRoutCheckHistory(BattleState& state, const BattleUnit& loser, const BattleUnit& winner, RoutPass pass);
+
 }  // namespace cwg2

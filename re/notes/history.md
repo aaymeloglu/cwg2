@@ -146,3 +146,21 @@ win is suppressed. At `48f481..48f4b4` the attacker loses first and
 the last standing long-range opponent wins. A seeded loss with no
 such opponent has no recipient. The existing single attacker and
 interleaved defender checks remain bounds of the port.
+
+## Independent rout check
+
+Apply kinds 4 and 5 immediately after the `00463df0` store. Test
+the org level, active side, friendly fire and the additional break award.
+A rout from the prediction or retreat check alone skips these terms.
+The ordinary calls at `48b385..48b399` and `48bf6b..48bf80` use the
+loser’s level for both. Rear (`48cd0a..48cd20`, `48d924..48d939`)
+and defender fire outcomes (`48e411..48e428`, `48f1d1..48f1e6`)
+use the winner’s level for the loss. The ranged attacker uses its own
+level (`48f2f3..48f306`). Only the second ordinary and the ranged
+attacker paths pay the loss first.
+
+In the Stage 15 emulated rows, top level is 0 for level 2 scenarios
+and 1 otherwise. For self, lower, upper and side the top loss is
+(0, 0, −10, −8), otherwise (0, −4, −3, −3). The win is (5, 3, 3, 5)
+or (3, 2, 2, 4). Reduce the side gain by one when the loser is active.
+A friendly hit omits the win on the defender check only.
