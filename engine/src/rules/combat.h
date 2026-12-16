@@ -172,12 +172,13 @@ enum class StackTargetChoice { kNone, kBothUnits, kJustArtillery, kJustCombat };
 // non-Specialist melee/short attacker, etc.) -- the caller resolves
 // normally, no modal.
 enum class StackChoiceModal { kNone, kFishInBarrel, kSpecialistTarget };
+StackChoiceModal stackChoiceRequired(const BattleState& state, int attackerIdx, int targetHexId,
+                                     const SpreadTable& unitTypes, const SpreadTable& weapons);
+
 // 00490430 asks the defending side on the final impact hex after stack selection.
 bool canWithdrawArtillery(const BattleState& state, int attackerIdx, int targetHexId,
                           const SpreadTable& unitTypes, const SpreadTable& weapons);
-
-StackChoiceModal stackChoiceRequired(const BattleState& state, int attackerIdx, int targetHexId,
-                                     const SpreadTable& unitTypes, const SpreadTable& weapons);
+bool aiWithdrawArtillery(Rng& rng);
 
 // 00463840's return value (combat.md "Stage 16 T1 pins" Q2): 0 runs 0048aba0's own body;
 // 1 (rear) and 2 (surprise) both run 0048c510 (48ac87 -> 48ac97). Also the log's `reason`.

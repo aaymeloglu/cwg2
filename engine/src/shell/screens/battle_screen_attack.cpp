@@ -115,6 +115,14 @@ void BattleScreenInput::noteCombatSelection(int attackerIdx, int defenderIdx) {
 }
 
 AttackResult BattleScreenInput::finalizeAttack(int unitIdx, int toHexId, AttackOptions opts) {
+    // 490c59..490d16 asks the defending side after the attacker chooses targets.
+    const int impact = opts.indirect ? opts.indirect->finalHexId : toHexId;
+    const auto& state = model_.state;
+    if (canWithdrawArtillery(state, unitIdx, impact, unitTypes_, weapons_)) {
+        const int side = state.units[size_t(state.unitsAt(impact).front())].side;
+        if (state.aiControlled[size_t(side)]) opts.withdrawArtillery = aiWithdrawArtillery(rng_);
+    }
+
     // The real Prefs::difficulty + turn-schedule day-phase boost (setPaths/
     // setPrefs's own citation), threaded into resolveAttack's own per-attack
     // org/health decrement package AND (transitively, via resolveAttack's

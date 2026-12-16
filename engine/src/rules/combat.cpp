@@ -155,6 +155,11 @@ bool withinWeaponReach(int fromHexId, int targetHexId, int weaponRange) {
     return hexDistance(fromHexId, targetHexId) <= weaponRange;
 }
 
+bool aiWithdrawArtillery(Rng& rng) {
+    // 00477660, question 0x6a at 4776e0. The original compares a truncated CRT percentage.
+    return (rng.roll(0, 32767) * 100 >> 15) >= 96;
+}
+
 bool canWithdrawArtillery(const BattleState& state, int attackerIdx, int targetHexId,
                           const SpreadTable& unitTypes, const SpreadTable& weapons) {
     if (!attackerIndexValid(state, attackerIdx)) return false;

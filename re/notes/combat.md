@@ -9719,3 +9719,11 @@ last standing gun to `00498be0` with its slot still zero. On success
 record the move and captured supply (`498efd..498f0d`), with no
 break history, break score, or flight. A trap changes the slot to
 5 at `498e3b` and captures supplies and equipment at `498dc8`.
+
+### Computer withdrawal answer (#11)
+
+Q16 pins the audience and `4776e0` threshold. Use the defending seat
+after scatter and stack choice. Roll once in 0..32767. The first Yes
+is 31458, when the truncated percentage reaches 96. For the port's
+two-computer campaigns use the same defending-seat answer as against
+a human. The original's two-computer case remains unverified.
