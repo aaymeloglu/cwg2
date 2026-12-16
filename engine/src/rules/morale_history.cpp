@@ -55,4 +55,8 @@ void applyFriendlyFireHistory(BattleState& state, const BattleUnit& victim) {
     applyHistory(state, victim, {-20, -10, -10});  // 0x11
 }
 
+void applyHoldHistory(BattleState& state, const BattleUnit& defender) {
+    applyHistory(state, defender, {1, 1});  // 0x0b
+}
+
 }  // namespace cwg2

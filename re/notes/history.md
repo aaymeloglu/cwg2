@@ -93,3 +93,10 @@ stack with and without friendly fire. The long-range tail at `48f601`
 applies kind 17 to each friendly defender before deletion. Each costs
 20 personally and 10 per matching formation, including a shooter that
 shares an ancestor. There is no side term.
+
+## Holding a melee position
+
+Apply kind 11 when an active defender’s final check holds. Exercise both
+wrappers with a single exchange and with a Charge. At `48b5ae`, `48cf46`,
+`48c1bb` and `48db5d`, each hold adds one to the defender and one to
+its lower formation. Equal unset IDs match. Ranged fire has no such call.

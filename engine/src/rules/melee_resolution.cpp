@@ -318,6 +318,8 @@ struct MeleeExchange {
                 continue;
             }
             if (defenderOutcome[i] == 0) defenderOutcome[i] = static_cast<int>(retreatCheckWithAttackerOnBoard(d));
+            // 48b5ae / 48cf46 and 48c1bb / 48db5d, once per held exchange.
+            if (defenderOutcome[i] == 0) applyHoldHistory(state, state.units[size_t(d)]);
             const DefenderSlotResolution r =
                 resolveDefenderSlotOutcome(state, d, defenderOutcome[i], ctx.attackerHex, ctx.targetHex, t,
                                            in.rolls, /*sameSide=*/false);

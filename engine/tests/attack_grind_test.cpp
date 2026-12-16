@@ -360,17 +360,10 @@ TEST_CASE("[corpus] Stage 8 W3 ACCEPTANCE: HARDEE1's Hall's Bde (2021) breaks in
     CHECK(stat7Seen.size() > 1);
     CHECK(stat8Seen.size() > 1);
 
-    // The exact trajectory (the fixed roller, term1 from stat9, seed 1): breaks on attack 3. T2c tip:
-    // {69, 53}, {55, 29}, {39, 1}. T5 (0048aba0's exchange 1: defenders first, 00464330, the defender's
-    // supply -1; with T2d's term5 for the defender's second and third assault): {69, 59}, {55, 37},
-    // {39, 10}, attack 3 breaking on the interim post-volley morale check. T6 (00463f20 against the lifted
-    // attacker, whose cell -1 is the zero cell): {69, 59}, {55, 37}, {41, 13}, {25, 1}, attack 4 breaking
-    // on 00464330's pre-fire 1 (the found branch takes stat8 to the floor). T7 (one exchange, no
-    // exchange-2 re-roll: each attack's decrements halve, as the oracle fit found): {76, 70}, {69, 58},
-    // {62, 46}, {55, 33}, {46, 18}, breaking on attack 5. T8
-    // re-check it (report, never tune); the handful band above is the acceptance bound.
+    // Seed 1. The first four holds add two history points each (#42).
+    // The resulting morale feeds the next exchange. Hall retreats on attack five.
     std::vector<std::pair<int, int>> trajectory;
     for (const std::string& line : grind)
         trajectory.emplace_back(intAfter(defSegment(line), "stat7="), intAfter(defSegment(line), "stat8="));
-    CHECK(trajectory == std::vector<std::pair<int, int>>{{76, 70}, {69, 58}, {62, 46}, {55, 33}, {46, 18}});
+    CHECK(trajectory == std::vector<std::pair<int, int>>{{76, 70}, {69, 58}, {62, 46}, {55, 33}, {46, 16}});
 }
