@@ -1695,3 +1695,17 @@ TEST_CASE("A broken melee attacker pays once and each holding defender earns a w
         for (int i : {1, 2}) CHECK(st.units[size_t(i)].historyStat == 1 + 2 * slot);
     }
 }
+
+TEST_CASE("A routed melee defender loses history before the attacker advances", "[defbreak42]") {
+    const CombatFixture t;
+    for (bool rear : {false, true}) {
+        auto model = decisionPair(t, rear);
+        auto& st = model.state;
+        st.units[1].stat8 = 1;
+        const auto result = attackOnce(st, t);
+        REQUIRE(result.captured);
+        REQUIRE(result.defenderSlotOutcome[0] == 2);
+        CHECK(st.units[1].historyStat == -4);
+        CHECK(st.units[0].historyStat == 4 + 3);
+    }
+}

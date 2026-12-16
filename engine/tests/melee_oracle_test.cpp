@@ -23,6 +23,7 @@
 #include "rules/attack_test_seam.h"
 #include "rules/battle_state.h"
 #include "rules/combat.h"
+#include "rules/melee_resolution.h"
 #include "rules/orders.h"  // weaponSupplyInfo
 #include "rules/presentation.h"
 #include "rules/rng.h"
@@ -115,7 +116,7 @@ struct OracleReplay {
     AttackResult result;
 
     explicit OracleReplay(const std::filesystem::path& root)
-        : paths{root / "CWG2DATA"},
+        : paths{root / "CWG2DATA", cwg2::test::bundledGamePaths().execDir},
           model(loadScenarioSet(paths, paths.scenarioDir() / "HARDEE1.NSC")),
           tables(loadCorpusRuleTables(paths)) {}
 
@@ -177,6 +178,15 @@ OracleReplay boardAt(int attack) {
         const int idx = r.indexOf(row.rosterId);
         const int hex = row.hexAtAttack[size_t(attack - 2)];
         if (st.units[size_t(idx)].hexId != hex) st.moveUnit(idx, hex);
+    }
+    // Rebuild the live objective. Shots a2, a3 and a4 are three melees
+    // at 6959, enough to create a VP hex under the shipped Civilwar.ini.
+    for (int prior = 2; prior < attack; ++prior)
+        addMeleeAttackVp(st, r.model.set.map, comboOf(prior).defenderHex);
+    if (attack == 5) {
+        REQUIRE(st.vpPairAt(r.model.set.map, 6959)[0] > 0);
+        for (int id : {1009, 1010})
+            st.units[size_t(r.indexOf(id))].historyStat = dumpRow(beforeDump(attack), id).historyStat;
     }
     const OracleComboRow& combo = comboOf(attack);
     r.attackerIdx = r.indexOf(combo.attacker[0]);
@@ -385,21 +395,18 @@ TEST_CASE("[corpus] Stage 16 replay: a2-a5 reproduce the dumps exactly under the
         CHECK(u.attackedFromDir == after.attackedFrom);
         CHECK(u.stat10 == after.stat10);
         CHECK(u.stat11 == after.stat11);
-        // stat9 is the tail's CR 0x1d / 0x1c (audit F1) at the final stats. historyStat is left out: the
-        // 00467c80 history writer (#42) is unported (e.g. a5's attacker 0 vs 16). stat9 is compared without
-        // its history term (round(0.2 x historyStat), 00467860) for the same reason. a5's attacker 1013 reads
-        // the captured hex 6959 after the Abatis strip (#61: 0040c920 -> 004102b0 at 48b6f6, before the
-        // refresh at 48b743; TERRFX Morale Abatis 1 -> Grass 0). a5's defender 2021 retreats 6959 -> 6958: its
-        // dumped stat9 is the retreat move's tail store at 6958 (0045c1e0 45cbc7 from 44d78b, #104), one
-        // below the found branch's store at 6959 (498f90); the rest of the old 41 vs 39 is the history term.
-        const auto withoutHistory = [](int stat9, int history) { return stat9 - roundHalfAway(history * 0.2); };
-        CHECK(withoutHistory(u.stat9, u.historyStat) == withoutHistory(after.stat9, after.historyStat));
+        // a5 includes the objective capture and the retreat store on hex 6958.
+        CHECK(u.historyStat == after.historyStat);
+        CHECK(u.stat9 == after.stat9);
     }
     CHECK(r.result.attackerFinalHexId == dumpRow(combo.dump, combo.attacker[0]).hexId);
     CHECK(r.result.captured == (attack == 5));
     // a5's capture strips hex 6959 (Grass + Abatis overlay) and records it (#61); a2-a4 strip nothing.
     CHECK(r.model.state.abatisStrippedHexes == (attack == 5 ? std::vector<int>{6959} : std::vector<int>{}));
     if (attack == 5) {
+        // Both nonparticipants share only the attacker's corps (+1, +3, +2).
+        for (int id : {1009, 1010})
+            CHECK(r.unit(r.indexOf(id)).historyStat == dumpRow(combo.dump, id).historyStat);
         const MapHex* captured = hexAt(r.model.set.map, 6959);
         REQUIRE(captured);
         CHECK(captured->u2 == 1);  // 524289 & ~0x80000: Grass

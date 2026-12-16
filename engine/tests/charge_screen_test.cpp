@@ -1075,7 +1075,7 @@ TEST_CASE("[INV] Yes on the charge confirm commits the plan -- historyStat credi
     CHECK_FALSE(BattleScreenTestApi::chargeModalOpen(s));
     CHECK_FALSE(BattleScreenTestApi::devChargeArmedForTest(s, 0));
     REQUIRE(s.model().state.units[0].hexId == 506);
-    CHECK(s.model().state.units[0].historyStat == historyBefore + 3 + 7);  // Charge and advance
+    CHECK(s.model().state.units[0].historyStat == historyBefore + 3 + 8 + 7);  // Charge, rout win and advance
     CHECK(s.model().state.units[0].fired);
 
     const std::vector<std::string> lines = readLines(logPath);

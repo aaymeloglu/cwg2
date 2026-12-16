@@ -118,3 +118,20 @@ uses kinds 8 and 9. Any other nonzero slot uses 6 and 7. Retreat costs
 two personally and two per matching level. The winner earns two and one
 per level. A rout doubles both. These entries precede the lift and follow
 any `48c006` adjustment.
+
+## Broken melee defender
+
+Apply the break terms before displacement, including a trapped defender.
+Check both wrappers and compare the unadjusted history and morale of
+both participants in the HARDEE1 replay. The ordinary wrapper debits
+first (`48b519..48b576`, `48c12b..48c186`), the rear wrapper credits
+first (`48ceaf..48cf0d`, `48dacd..48db27`). In attack five, Hall’s
+Brigade retreats from 14 to 8 history. Unit 1013 earns 4 for winning,
+7 for advancing and 5 for capturing an objective.
+Units 1009 and 1010 share only its corps and rise from −2 to 4.
+The third attack’s defender starts at an inferred 10, so its ending 12
+checks consistency only. Attacks two and four use recorded starts.
+The replay reconstructs the live objective at 6959 by running the
+shipped three-attack creation rule for attacks two through four.
+Replaying on a fresh map misses five points for 1013 and two each
+for 1009 and 1010.
