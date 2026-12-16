@@ -189,9 +189,8 @@ In BULL1 with seed 1, the first hit on Bonham’s Brigade costs 20
 history (14 personal, 6 shared) and four morale. The five stored
 values are 59, 54, 49, 44 and 40.
 
-**Ranged timing bound (#67, ledger S15-B3).** The original refreshes
-each long defender again at `48f161` before its check. A first defender’s
-kind 4 can therefore affect the second. The port still resolves each
-defender beside its check and uses the common post-volley refresh.
-Repeating the refresh alone would also expose the first defender’s
-kind 6 or 8 before the original applies it.
+**Ranged timing (#67).** Long fire refreshes each defender at
+`48f161` before its check. The second defender sees the first
+defender’s kind 4. Break awards and movement at `48f336..48f417`
+wait until after the attacker check. See combat.md Q13 for the
+standing opponent and the fallback when all ranged defenders break.

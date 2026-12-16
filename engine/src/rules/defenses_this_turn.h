@@ -40,16 +40,13 @@ void recordDefensesThisTurn(BattleState& state, int attackerIdx, const std::vect
 //   0048aba0 / 0048c510 (melee, both tails): each defender +2, A0 +2 (48b7a4/48b81b, 48c39d/48c414,
 //     48d143/48d1bc, 48dd58/48ddd2);
 //   0048dee0: each defender +1, A0 +2, ungated (48e5f3, 48e65e);
-//   0048e740: only the defender at L18 (`rangedOpponentIdx`, the last that stood with weapon Range > 1;
+//   0048e740: only the defender at L18 (`rangedOpponentIdx`, last standing Range > 1 or last Range > 1 if none stood,
 //     -1 = 99999) +1 (48f5b3, 48f5c7); A0 +1 unless friendly fire ([0x4f9ef8], 48f663..48f677).
 // Every visited slot is then capped at 40, whether or not it was raised (48f5ce..48f5e8 for a defender
 // other than L18, 48f67e..48f698 for A0 under friendly fire). Order per unit: increment, cap, then the
 // tail's delete (0046c670), so a removed slot keeps its post-increment count. There is no men or removal
 // test: every slot in `defenders` is stepped, removed, pending or at 0 men.
-// Port bound: L18 inherits the ranged morale loop's bound (re/notes/combat.md, "48f14a..48f24b"): a
-// Range > 1 defender killed by the fire counts as broken in the port, so it is never L18 here, while the
-// original may roll it unbroken (00463f20 has no +0xbc read; 4641b4 returns 0 before any strength
-// term) and give it the +1, which the battle end writes to its org's f23.
+// A zero-men defender counts as broken in the port, so it cannot replace a standing opponent.
 void stepCombatCounters(BattleState& state, int attackerIdx, const std::vector<int>& defenders,
                         CombatDispatch dispatch, int rangedOpponentIdx, bool friendlyFire);
 

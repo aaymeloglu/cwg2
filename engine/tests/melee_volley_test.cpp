@@ -1848,3 +1848,34 @@ TEST_CASE("Short fire checks the full stack for rout before the first withdrawal
         else CHECK(checked.empty());
     }
 }
+
+TEST_CASE("The second long defender reads the first rout check before break awards", "[longpass67]") {
+    const CombatFixture t;
+    auto model = healthyCombatModel(t, {{1000, 0, 200, 9001, 505, 5000},
+                                        {2000, 1, kDefenderHex, 9001, 501, 1000},
+                                        {2001, 1, kDefenderHex, 9001, 501, 1000}});
+    auto& st = model.state;
+    for (auto& unit : st.units) standInLine(unit);
+    st.units[1].stat7 = st.units[1].stat8 = 10;
+    st.scenarioLevel = 2;
+    st.orgs.resize(1);
+    st.orgs[0].level = 2;
+    st.orgs[0].side = 1;
+    st.units[1].orgIdx = st.units[2].orgIdx = 0;
+    AttackTestSeam seam;
+    seam.noLeaderHit = true;
+    seam.attackerFirePower = {0};
+    AttackOptions opts;
+    opts.testSeam = &seam;
+    FixedRng rng(20);
+    const auto r = resolveAttack(st, 0, kDefenderHex,
+                                 {t.unitTypes, t.weapons, t.map, t.tileInfo, t.terrFx, t.transFx}, rng, nullptr, opts);
+    REQUIRE(r.ok);
+    REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kRout);
+    REQUIRE(r.defenderBreaks.size() == 1);
+    auto& second = st.units[2];
+    CHECK(second.historyStat == -10 - 8);
+    const int stored = second.stat9;
+    second.historyStat = -10;
+    CHECK(stored == refreshUnitMorale(st, 2, tablesOf(t)));
+}

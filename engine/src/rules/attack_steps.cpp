@@ -171,13 +171,8 @@ bool recordDefenderOutcome(AttackStepInputs& in, AttackResult& result, int unitI
 }
 
 CombatOutcomeKind resolveDefenderMorale(AttackStepInputs& in, AttackResult& result, int defenderIdx,
-                                        int attackerIdx, int awayFromHex, MoraleOutcome held,
-                                        bool routCheckRuns) {
+                                        int attackerIdx, int awayFromHex, MoraleOutcome outcome) {
     BattleState& state = in.state;
-    // Called once per defender from the ranged and short morale loop, after all forward fire and the flat
-    // -1 (#50). Port bound (WATCH S15-B3, ranged half): the defender's 00498be0 resolution runs here beside
-    // its check; the original runs every check first. The melee wrappers resolve their defenders in
-    // melee_resolution.cpp.
     if (state.units[size_t(defenderIdx)].men > 0) {
         // 0048e740's [0x4f9ef8]; 0048dee0 (kShortNoReturn) reads the last 0048e740's flag, taken as 0 there.
         // 0048dee0 lifts the attacker (004974c0, 48e440..48e454) before its defender loop and re-places it only
@@ -185,8 +180,8 @@ CombatOutcomeKind resolveDefenderMorale(AttackStepInputs& in, AttackResult& resu
         // flee flood or 00414e30. Its check (00463f20) sees it on its hex (DEVIATION #51). 0048e740 never lifts.
         const int lifted = result.dispatch == CombatDispatch::kShortNoReturn ? attackerIdx : -1;
         const MoraleOutcomeResult morale =
-            resolveMoraleOutcome(state, defenderIdx, attackerIdx, awayFromHex, in.tables, in.rolls, in.rng,
-                                 /*coverRearState=*/false, routCheckRuns, result.friendlyFire, lifted, held);
+            resolveCheckedDefender(state, defenderIdx, attackerIdx, awayFromHex, in.tables, in.rolls,
+                                   outcome, result.friendlyFire, lifted);
         recordDefenderOutcome(in, result, defenderIdx, &morale);
         return morale.kind;
     }

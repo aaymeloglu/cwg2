@@ -323,8 +323,7 @@ DefenderSlotResolution resolveDefenderSlotOutcome(BattleState& state, int unitId
     if (slotOutcome == 0) return out;
     // Defender rout sites 48b50e, 48ce9d, 48e4a7, 48f369 (the exchange-2 sites
     // 48c121/48dabc have no port pass): collapse before the search, on the found and
-    // the trapped branch alike (Q6). In the ranged port this still precedes the port's
-    // return round, which the original does not have: accepted, WATCH S15-B3.
+    // the trapped branch alike (Q6).
     if (slotOutcome == 2) collapseRoutedUnit(state.units[size_t(unitIdx)]);
     const RetreatResolution retreat = retreatOrDestroy(state, unitIdx, awayFromHex, targetHex, t, rolls, sameSide);
     out.morale.retreat = retreat;
@@ -375,6 +374,12 @@ MoraleOutcomeResult resolveMoraleOutcome(BattleState& state, int unitIdx, int op
                                          MoraleOutcome held) {
     const MoraleOutcome outcome = moraleCheckWithRoutStore(state, unitIdx, opponentIdx, t, rolls, rng, coverRearState,
                                                            held, routCheckRuns, RoutPass::kRangedDefender);
+    return resolveCheckedDefender(state, unitIdx, opponentIdx, awayFromHex, t, rolls, outcome, sameSide, liftedIdx);
+}
+
+MoraleOutcomeResult resolveCheckedDefender(BattleState& state, int unitIdx, int opponentIdx, int awayFromHex,
+                                           const RuleTables& t, const StatRollInputs& rolls, MoraleOutcome outcome,
+                                           bool sameSide, int liftedIdx) {
     // 48e4b8..48e511 / 48f39d..48f3d2. Friendly fire suppresses only
     // the shooter's win. The target still takes the break and kind 17.
     if (outcome != MoraleOutcome::kStandFast) {

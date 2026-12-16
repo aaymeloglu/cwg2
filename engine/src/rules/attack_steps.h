@@ -122,13 +122,8 @@ bool recordDefenderOutcome(AttackStepInputs& in, AttackResult& result, int unitI
 bool recordRoutFlight(AttackStepInputs& in, AttackResult& result, int unitIdx,
                       const std::optional<RoutFlightResult>& flight);
 
-// resolveAttack's per-defender morale step (moraleCheckWithRoutStore -> resolveDefenderSlotOutcome) folded
-// into the result: defenderRetreated / defenderDestroyed for every defender; the outcome kind, retreat hex
-// and trapped flag per break. A defender at 0 men is a destroy with no morale check. Returns this
-// defender's outcome kind (kNone: it stood). `routCheckRuns` false: 0048dee0 already handled its stack pass
-// at 48e387, so only a standing slot gets a retreat check.
+// Record a checked ranged slot, including zero-men destruction and short fire's lifted attacker.
 CombatOutcomeKind resolveDefenderMorale(AttackStepInputs& in, AttackResult& result, int defenderIdx,
-                                        int attackerIdx, int awayFromHex, MoraleOutcome held,
-                                        bool routCheckRuns);
+                                        int attackerIdx, int awayFromHex, MoraleOutcome outcome);
 
 }  // namespace cwg2
