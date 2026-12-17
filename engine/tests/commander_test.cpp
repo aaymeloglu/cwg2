@@ -10,6 +10,7 @@
 #include "rules/campaign_interlude.h"
 #include "rules/combat.h"
 #include "rules/org_chart.h"
+#include "rules/movement.h"
 #include "shell/battle_restore.h"
 
 using namespace cwg2;
@@ -270,4 +271,37 @@ TEST_CASE("Name Change follows the live commander on either panel", "[nameleader
     REQUIRE(renameBattleLeader(m, 0, "Jones"));
     CHECK(m.state.leaders.back().name == "Jones");
     CHECK_FALSE(renameBattleLeader(m, -1, "Unknown"));
+}
+
+TEST_CASE("Name Change edits the unit and its own org independently of move undo", "[nameunit149]") {
+    auto m = makeChart();
+    auto& unit = m.state.units[0];
+    auto& roster = m.set.roster;
+    std::swap(unit.rosterIndex, m.state.units[2].rosterIndex);
+    std::swap(roster.units[0], roster.units[2]);
+    roster.units[2].name = "Original";
+    const auto superior = m.state.orgs[2].name;
+    const auto sibling = roster.units[0].name;
+    CHECK(battleUnitName(m, 0) == "Original");
+    UndoStack undo;
+    undo.push({0, unit, {}});
+    m.state.moveUnit(0, 504);
+    REQUIRE(renameBattleUnit(m, 0, "First Brigade"));
+    REQUIRE(undo.undoLast(m.state));
+    CHECK(unit.hexId == 505);
+    CHECK(unit.nameEdit == "First Brigade");
+    CHECK(roster.units[2].name == "First Brigade");
+    CHECK(roster.units[0].name == sibling);
+    CHECK(roster.orgs[3].name == "First Brigade");
+    CHECK(m.state.orgs[3].name == "First Brigade");
+    CHECK(m.state.orgs[2].name == superior);
+    REQUIRE(renameBattleUnit(m, 0, ""));
+    CHECK(unit.nameEdit == "");
+    CHECK(battleUnitName(m, 0) == "");
+    unit.orgIdx = -1;
+    REQUIRE(renameBattleUnit(m, 0, std::string(31, 'u')));
+    CHECK(battleUnitName(m, 0) == std::string(29, 'u'));
+    unit.rosterIndex = -1;
+    CHECK_FALSE(renameBattleUnit(m, 0, "Unknown"));
+    CHECK_FALSE(battleUnitName(m, -1));
 }

@@ -313,6 +313,8 @@ bool UndoStack::undoLast(BattleState& state) {
     // hexId gets overwritten again with the same value moveUnit already set.
     if (state.units[size_t(entry.unitIdx)].hexId != entry.before.hexId)
         state.moveUnit(entry.unitIdx, entry.before.hexId);
+    // A later panel edit is independent of the move being undone.
+    entry.before.nameEdit = state.units[size_t(entry.unitIdx)].nameEdit;
     state.units[size_t(entry.unitIdx)] = entry.before;
     state.sortStacksByRoster();  // 4d1d84, including stacks untouched by this order
 
