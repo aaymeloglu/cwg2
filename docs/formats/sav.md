@@ -34,14 +34,14 @@ Both shipped `.CPS` files (`TUTOR1.CPS`, `TUTOR2.CPS`) are 0 bytes — an empty 
 
 ## Native port saves
 
-The engine currently writes a separate version-8 INI format. This is not an
+The engine currently writes a separate version-9 INI format. This is not an
 importer for original saves. `[save]` names the version, scenario stem and
 display name; `[session]`, numbered unit/reinforcement/leader/`[org N]` sections,
 `[vp]`, `[rng]`, `[stacks]`, `[map]` and optional AI sections hold the resumed state.
 The native format reuses session key names where useful without claiming binary
 or semantic equivalence for every original field.
 
-Versions 1 to 8 are supported. Any other version is an error. Unknown keys are
+Versions 1 to 9 are supported. Any other version is an error. Unknown keys are
 ignored and absent optional fields retain defaults; malformed known numbers, invalid
 sides/indices and inconsistent stack membership are errors. A future incompatible
 format needs an explicit migration. Version 2 removes the per-unit `leaderpoolidx=`
@@ -75,6 +75,13 @@ and its resume was not traced. A file older than 6, or a 6 without `[campaign]`,
 
 The optional `[vp]` key `orig_VP=` preserves the AI's starting points (#171).
 A file without the key takes the scenario's `VP=` pair on restore.
+
+Version 9 preserves battle panel edits. The optional unit key `nameedit=`
+holds a quoted name, including an intentional empty string. The last edit
+to a shared organization also sets its `name=`. For leaders, `renamed=1`
+marks an explicit edit to `name=`. Restore applies edits to the in-memory
+roster after checking unit and organization links. Older saves have no
+panel edits.
 
 Version 8 carries engineering changes in `[map]`. The optional keys
 `abatisbuilt=` and `ruinedforts=` use the same ascending, unique hex IDs

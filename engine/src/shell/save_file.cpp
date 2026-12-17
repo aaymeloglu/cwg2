@@ -12,6 +12,7 @@
 
 #include "assets/ini.h"
 #include "assets/parse_util.h"
+#include "battle/battle_names.h"
 #include "rules/rout_flight.h"
 
 namespace cwg2 {
@@ -258,10 +259,12 @@ void writeUnit(std::ostringstream& out, const std::string& header, const BattleU
         // as .udt f30 and f34 (00407be0 407ed8, 407ef8).
         << "fleemode=" << u.fleeMode << "\n"
         << "fleetarget=" << u.fleeTargetHexId << "\n";
+    if (u.nameEdit) out << "nameedit=" << quotedStr(*u.nameEdit) << "\n";
 }
 
 BattleUnit parseUnit(const IniDoc& sec) {
     BattleUnit u;
+    if (!sec.values("nameedit").empty()) u.nameEdit = readQuotedStr(sec, "nameedit");
     u.rosterIndex = readInt(sec, "rosterindex", u.rosterIndex);
     u.side = readInt(sec, "side", u.side);
     u.stat7 = readInt(sec, "stat7", u.stat7);
@@ -318,6 +321,7 @@ void writeLeader(std::ostringstream& out, const std::string& header, const Leade
         << "woundedthisbattle=" << boolStr(l.woundedThisBattle) << "\n"
         << "homeorgid=" << l.homeOrgId << "\n"
         << "name=" << quotedStr(l.name) << "\n"
+        << "renamed=" << boolStr(l.renamed) << "\n"
         << "portrait=" << l.portraitGfxId << "\n";
 }
 
@@ -337,6 +341,7 @@ LeaderState parseLeader(const IniDoc& sec) {
     l.woundedThisBattle = readBool(sec, "woundedthisbattle", l.woundedThisBattle);
     l.homeOrgId = readInt(sec, "homeorgid", l.homeOrgId);
     l.name = readQuotedStr(sec, "name");
+    l.renamed = readBool(sec, "renamed", false);
     l.portraitGfxId = readInt(sec, "portrait", l.portraitGfxId);
     return l;
 }
@@ -598,6 +603,10 @@ void validateSaveState(const SaveGame& save) {
     auto side = [](int value) { return value == 0 || value == 1; };
     const auto& state = save.state;
     require(supportedSaveVersion(save.version), "unsupported save version");
+    const auto validEdit = [&](const std::string& name, size_t limit) {
+        return save.version >= 9 && name.size() <= limit &&
+               std::none_of(name.begin(), name.end(), [](unsigned char c) { return c < 32 || c == 127; });
+    };
     // Transient (resolveAttack clears it before returning); never written or parsed.
     require(state.removalsPendingThisAttack.empty(), "save holds an attack in progress");
     require(isPlainName(save.scenarioStem), "invalid scenario name");
@@ -609,6 +618,7 @@ void validateSaveState(const SaveGame& save) {
             "selected unit is out of range");
     for (const auto& unit : state.rosterRecords()) {
         require(side(unit.side), "invalid unit side");
+        if (unit.nameEdit) require(validEdit(*unit.nameEdit, kUnitNameLimit), "invalid unit name edit");
         require(unit.men >= 0 && unit.origMen >= 0 && unit.supply >= 0 && unit.mp >= 0,
                 "negative unit strength, supply or movement points");
         require(unit.formation == 0 || unit.formation == 1, "invalid unit formation");
@@ -628,7 +638,10 @@ void validateSaveState(const SaveGame& save) {
                      unit.fleeTargetHexId == kNoFleeTarget),
                 "invalid unit flee state");
     }
-    for (const auto& leader : state.leaders) require(side(leader.side), "invalid leader side");
+    for (const auto& leader : state.leaders) {
+        require(side(leader.side), "invalid leader side");
+        if (leader.renamed) require(validEdit(leader.name, kLeaderNameLimit), "invalid leader name edit");
+    }
     auto leaderRef = [&](int idx) { return idx == -1 || (idx >= 0 && size_t(idx) < state.leaders.size()); };
     for (const auto& org : state.orgs) {
         require(side(org.side) && org.level >= 0 && org.level < kOrgLevels, "invalid org side or level");

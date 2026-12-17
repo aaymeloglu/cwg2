@@ -35,6 +35,10 @@ LeaderState withSavedMutables(LeaderState authored, const LeaderState& saved) {
     authored.outOfAction = saved.outOfAction;
     authored.woundedThisBattle = saved.woundedThisBattle;
     authored.homeOrgId = saved.homeOrgId;
+    if (saved.renamed) {
+        authored.renamed = true;
+        authored.name = saved.name;
+    }
     return authored;
 }
 
@@ -197,14 +201,39 @@ RestoredBattle restoreBattle(const SaveGame& save, ScenarioSet scenario, const T
     // The saved values stand wherever the file holds them: a homeOrgId a replacement wrote in battle
     // is not the scenario's.
     if (!save.leaderFieldsSaved) defaultStage40Fields(state, authored);
-    for (size_t i = 0; i < state.orgs.size(); ++i)
-        require(state.orgs[i] == withSavedMutables(authored.orgs[i], state.orgs[i]),
-                "save org does not match the scenario");
+
+    // 47be27..47be49. Multiple units can share an org. Its last edit must
+    // match one of those units, regardless of the roster's iteration order.
+    struct OrgEdit {
+        bool edited = false;
+        bool matched = false;
+    };
+    std::vector<OrgEdit> edits(state.orgs.size());
+    for (const auto& unit : state.rosterRecords()) {
+        const size_t row = size_t(unit.rosterIndex);
+        require(unit.orgIdx == orgOf[row], "save unit org does not match the scenario");
+        if (!unit.nameEdit) continue;
+        scenario.roster.units[row].name = *unit.nameEdit;
+        if (unit.orgIdx < 0) continue;
+        const size_t org = size_t(unit.orgIdx);
+        edits[org].edited = true;
+        if (state.orgs[org].name == *unit.nameEdit) edits[org].matched = true;
+    }
+    for (size_t i = 0; i < scenario.roster.leaders.size(); ++i)
+        if (state.leaders[i].renamed) scenario.roster.leaders[i].name = state.leaders[i].name;
+
+    for (size_t i = 0; i < state.orgs.size(); ++i) {
+        auto expected = withSavedMutables(authored.orgs[i], state.orgs[i]);
+        if (edits[i].edited) {
+            require(edits[i].matched, "save org name does not match a unit edit");
+            expected.name = state.orgs[i].name;
+            scenario.roster.orgs[i].name = expected.name;
+        }
+        require(state.orgs[i] == expected, "save org does not match the scenario");
+    }
     for (size_t i = 0; i < authored.leaders.size(); ++i)
         require(state.leaders[i] == withSavedMutables(authored.leaders[i], state.leaders[i]),
                 "save leader does not match the scenario");
-    for (const auto& unit : state.rosterRecords())
-        require(unit.orgIdx == orgOf[size_t(unit.rosterIndex)], "save unit org does not match the scenario");
     for (const auto& [hex, owner] : state.vpOwner) {
         (void)owner;
         require(hexAt(scenario.map, hex) != nullptr, "saved victory hex is outside the scenario map");
