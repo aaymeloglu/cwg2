@@ -223,8 +223,8 @@ int tier6Mint(BattleState& s, int orgIdx, Rng& rng) {
     // 4630a2..46314d: "<suffix> Leader #k" (BRANCH +0x2c + level*0x28, format 004f495c), k from 0
     // until 0041d5a0 finds no leader of the side with that exact name (41d60b..41d653; its
     // space-stripped empty-name test cannot fire on this format; its 41d614 skip of the row whose
-    // id equals the stack record's +0 reads an id not yet set here, so it is omitted). Port bound: a file leader's name
-    // lives in its army record, not LeaderState::name, so only mints' names are checked.
+    // id equals the stack record's +0 reads an id not yet set here, so it is omitted). Only mints and officers renamed in battle have a
+    // live name here. Other file names remain in the scenario records.
     for (int k = 0;; ++k) {
         std::string name = org.mintNameSuffix + " Leader #" + std::to_string(k);
         const bool inUse = std::any_of(s.leaders.begin(), s.leaders.end(), [&](const LeaderState& l) {

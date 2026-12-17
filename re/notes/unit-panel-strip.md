@@ -870,31 +870,32 @@ Entering no area blanks the bar, the map hint included (BattleScreen then
 recomputes its own map hint on the same move). The AI status write
 (`setStatusText`) drops the latched hint. Hover uses inclusive element bounds. Click zones remain half-open.
 
-### Leader-name click (#144, not ported)
+### Panel names (#149)
 
-Zone `0x288`, relative to the portrait element: (0xe,0x3b)..(0x68,0x45)
-(`0043d060`). The click (`00478560:91-98`) needs:
-- `g_EditorMode == 0`;
-- `FUN_004d6ba0() == 0`;
-- row 0 state == 1 (`DAT_005286c8 != 1` returns).
+One lane in six steps. Resolve and rename the live leader, then the
+unit and its own organization. Persist edits in native saves and
+check the campaign fold. Build dialog 124 with EditBox and wire both
+panel clicks. Use the existing row and window gates and the panel's
+last selection. Check Confirm, Cancel, Undo and a save round trip.
 
-It opens dialog 124 "Name Change" (an Edit control `0x417`, limit 0x14, plus
-Confirm and Cancel) with mode 0. `ui_NameChangeDlgProc` (`0047bbe0`) maps mode
-0 to leader = 1 and panel 0 (4/5 for the right panel). On Confirm,
-`ui_ApplyNameChange` (`0047bd90`) with leader = 1 writes
-`GetDlgItemTextA(0x417)` (at most 0x13 chars) to the **leader table**
-`g_LeaderTable + idx*0xa0 + 4`. idx is roster `+0x70` when the attached-org
-slot `+0xc0` is 99999, else the org table's `+0x68`.
-
-The roster `+0xc` / org-name write (0x1e chars, then copied to org `+4`) is
-the **unit**-name path: zone `0x364` (0x72,0x3b)..(0xcc,0x45), gate row 1
-state == 1, mode 1. #144's text conflates the two.
-
-The port's names come from the immutable scenario roster. `save_file.cpp`
-serialises no names, and `restoreBattle` rebuilds them from the scenario. So
-the rename needs mutable name storage, a save-format bump, and a battle
-modal hosting `ui/editbox.h` (the widget exists; only `load_save_screen`
-hosts it). Out of this stage.
+- `0043d060` registers name areas relative to the portrait on each
+  panel. Leader 0x288 runs from (14,59) to (104,69), unit 0x364 from
+  (114,59) to (204,69). Right and bottom edges are excluded.
+- `00478560` and `0044e000` call `input_CanHumanAct(1)` first.
+  Left modes 0/1 and right modes 4/5 require row 0/1 state 1
+  (`4787ed`, `44e275` for leaders). Editor mode and `004d6ba0`
+  refuse editing. The latter tests type 3 (hotseat) and 10..15
+  (legacy campaign loads, see campaign.md, “The vestige”).
+- `0047bbe0` picks the current selection on that side's turn and
+  the inspected unit on the other. `0047be60` prefills the edit.
+  Both it and `0047bd90` pick the attached commander at org +0x68
+  whenever roster +0xc0 is present (`47bdad..47bdd7`), even on
+  the opposing side. Otherwise use the unit's own officer.
+- The edit limit is 20. `GetDlgItemTextA` includes the terminator in
+  the buffer sizes 19 and 30 (`47bdde`, `47be04`), so a leader
+  keeps 18 bytes and a typed unit name keeps 20. The unit field at
+  +0xc is copied to its own org +4 (`47be27..47be49`). Cancel
+  and window close skip both writes.
 
 ## Stage 35 pins
 

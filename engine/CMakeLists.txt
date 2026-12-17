@@ -67,7 +67,7 @@ target_include_directories(cwg2_ui PUBLIC src)
 target_compile_options(cwg2_ui PRIVATE -Wall -Wextra)
 target_link_libraries(cwg2_ui PUBLIC cwg2_render)
 
-add_library(cwg2_battle src/battle/hex_geometry.cpp src/battle/camera.cpp src/battle/tile_set.cpp src/battle/modifier_cells.cpp src/battle/map_renderer.cpp src/battle/unit_sprites.cpp src/battle/map_bits.cpp)
+add_library(cwg2_battle src/battle/battle_names.cpp src/battle/hex_geometry.cpp src/battle/camera.cpp src/battle/tile_set.cpp src/battle/modifier_cells.cpp src/battle/map_renderer.cpp src/battle/unit_sprites.cpp src/battle/map_bits.cpp)
 target_sources(cwg2_battle PRIVATE src/battle/map_report_paint.cpp)
 target_include_directories(cwg2_battle PUBLIC src)
 target_compile_options(cwg2_battle PRIVATE -Wall -Wextra)
