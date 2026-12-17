@@ -906,6 +906,11 @@ last selection. Check Confirm, Cancel, Undo and a save round trip.
   painting and morale, while the dialog handlers above still open
   on a selected compact row and reveal its name.
 
+**Deviation #450.** The port checks the same visibility rule as the
+panel paint before reading either name. An indirect hit can still
+select a hidden defender. Clicking either name area on the blank
+panel does nothing until the defender becomes visible.
+
 ## Stage 35 pins
 
 Scope: the unit panel's terrain thumbnail. #141 covers the cell selector and #134

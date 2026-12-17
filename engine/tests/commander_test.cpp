@@ -382,15 +382,26 @@ TEST_CASE("Battle panel name clicks respect the window, compact row, visibility 
         state.aiControlled = {true, false};
         CHECK_FALSE(click(20, 428));
     }
-    SECTION("fog hides the paint and morale store but leaves the defender selected") {
-        REQUIRE(s.devSelectHex(1010));
+    SECTION("a hidden defender stays selected but neither name is available until spotted") {
         state.fogOfWar = true;
         state.units[1].spotted = false;
         state.units[1].stat9 = 0;
+        BattleScreenTestApi::input(s).noteCombatSelection(0, 1);
+        REQUIRE(s.hud().lastSelected(1) == 1);
+        CHECK_FALSE(click(353, 428));
+        CHECK_FALSE(click(453, 429));
+        CHECK(state.units[1].stat9 == 0);
+        CHECK(s.hud().lastSelected(1) == 1);
+
+        state.units[1].spotted = true;
         REQUIRE(click(353, 428));
         CHECK(BattleScreenTestApi::nameChangeModal(s)->text() == "Leader 1");
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));
+        REQUIRE(click(453, 429));
+        const auto name = BattleScreenTestApi::nameChangeModal(s)->text();
+        s.handleEvent(h.ctx, UiEvent::text('!'));
         s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
-        CHECK(state.units[1].stat9 == 0);
+        CHECK(battleUnitName(s.model(), 1) == name + "!");
     }
     SECTION("inclusive bounds and left button") {
         CHECK_FALSE(click(19, 428));
