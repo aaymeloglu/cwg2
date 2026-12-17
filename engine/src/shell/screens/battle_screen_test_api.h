@@ -132,6 +132,9 @@ struct BattleScreenTestApi {
     // ITS OWN purpose is the one currently open, nullptr otherwise (so e.g.
     // `confirmModal()` reads nullptr while a stack-choice or rally dialog is
     // up, exactly as if it were still a separate never-set member).
+    static const NameChangeModal* nameChangeModal(const BattleScreen& s) {
+        return isOpen(s, BattleScreen::ModalKind::kNameChange) ? &s.nameChange_->dialog : nullptr;
+    }
     static bool confirmModalOpen(const BattleScreen& s) { return isOpen(s, BattleScreen::ModalKind::kConfirm); }
     static const ConfirmModal* confirmModal(const BattleScreen& s) {
         return confirmSlot(s, BattleScreen::ModalKind::kConfirm);

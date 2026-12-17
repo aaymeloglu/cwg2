@@ -27,6 +27,8 @@ NameChangeModal::NameChangeModal(std::string initial) {
     field_->setText(std::move(initial));
     widgets_.add(std::make_unique<Button>(control(141, 49, 37, 15), "Confirm", [this] { choose(true); }));
     widgets_.add(std::make_unique<Button>(control(97, 49, 37, 15), "Cancel", [this] { choose(false); }));
+    // 47bbe0 handles the title bar close command like Cancel.
+    widgets_.add(std::make_unique<Button>(control(174, 2, 10, 10), "X", [this] { choose(false); }));
     widgets_.setFocus(field_);
 }
 

@@ -768,7 +768,7 @@ TEST_CASE("render fills the WHOLE bar height with real art -- strip flush with t
     }
 }
 
-TEST_CASE("left panel shows leader name and org name as two independent text draws", "[battle_hud]") {
+TEST_CASE("left panel shows leader name and unit name as two independent text draws", "[battle_hud]") {
     Harness h;
     BattleHud hud;
     hud.load(h.ctx.paths);
@@ -782,15 +782,15 @@ TEST_CASE("left panel shows leader name and org name as two independent text dra
     ldr.name = "Beauregard";
     OrgRecord org;
     org.id = 1;
-    org.name = "Potomac Army";
+    u.name = "Potomac Army";
     BattleModel m = makeModel(0, {u}, {ldr}, {org});
     hud.noteSelection(0, 0);
 
     IndexedFramebuffer fb;
     hud.render(h.ctx, fb, m, cam);
 
-    // Leader name / org name origins, CODE-EXACT (FUN_0049aa30, see
-    // battle_hud.cpp's kLeaderNameX/kOrgNameX citation): left panel's
+    // Leader name / unit name origins, CODE-EXACT (FUN_0049aa30, see
+    // battle_hud.cpp's kLeaderNameX/kUnitNameX citation): left panel's
     // (7,63)/(113,63) offset by panelRect(0)'s {0,365} -> (7,428)/(113,428).
     CHECK(rectHasIndex(fb, 7, 428, 20, 8, kFontInk));
     CHECK(rectHasIndex(fb, 113, 428, 20, 8, kFontInk));
@@ -3209,7 +3209,7 @@ TEST_CASE("expanded view: a click on an empty panel's stat rect turns the view o
     CHECK(fb.pixel(kStatX[0], kStatY) == kPlate2Fill[0]);
 }
 
-TEST_CASE("expanded view: the org-name slot shows the unit's commandStructure (.UDT field 3)",
+TEST_CASE("expanded view: the unit-name slot shows the unit's commandStructure (.UDT field 3)",
           "[battle_hud]") {
     Harness h;
     BattleHud hud;
@@ -3219,7 +3219,8 @@ TEST_CASE("expanded view: the org-name slot shows the unit's commandStructure (.
     u.commandStructure = "ABCDEFGH";  // 8 solid glyphs, 80px
     OrgRecord org;
     org.id = 1;
-    org.name = "A";  // 10px
+    u.name = "A";  // 10px
+    org.name = "Shared org";  // not the compact label
     BattleModel m = makeModel(0, {u}, {}, {org});
 
     const IndexedFramebuffer compact = renderPanel(h, hud, m, 0);

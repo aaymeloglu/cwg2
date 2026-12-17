@@ -35,6 +35,12 @@ TEST_CASE("Dialog 124 can clear or cancel a name with keys and buttons", "[named
     AppContext ctx{};
     test::installMenuFont(ctx);
     IndexedFramebuffer fb;
+    NameChangeModal close("Unit");
+    close.render(ctx, fb, ctx.dialogStyle(), 0);
+    close.handleEvent(UiEvent::mouseDown(535, 182));
+    close.handleEvent(UiEvent::mouseUp(535, 182));
+    REQUIRE(close.dismissed());
+    CHECK_FALSE(close.confirmed());
     for (int x : {375, 486}) {
         NameChangeModal modal("Unit");
         modal.render(ctx, fb, ctx.dialogStyle(), 0);
