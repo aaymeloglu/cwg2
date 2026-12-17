@@ -124,6 +124,9 @@ struct BattleUnit {
     int historyStat = 0;
     bool spotted = true;  // +0xf4, seen by the opposing side (00434300).
 
+    // 47be04, roster +0xc. A blank edit differs from keeping the authored name.
+    std::optional<std::string> nameEdit;
+
     bool operator==(const BattleUnit&) const = default;
 };
 
