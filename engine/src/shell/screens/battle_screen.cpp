@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "assets/lbm.h"
+#include "battle/battle_names.h"
 #include "battle/hex_geometry.h"
 #include "battle/map_report_paint.h"
 #include "gamedata/aiprefs.h"
@@ -1887,6 +1888,28 @@ void BattleScreen::openResupplyModal(std::unique_ptr<ResupplyModal> modal) {
     openModal_ = ModalKind::kResupply;
 }
 
+void BattleScreen::openNameChange(BattleHud::NameTarget target) {
+    // 478560 / 44e000 check the row and selection even when fog suppresses
+    // the panel paint after an indirect hit (48e740, 4b79b0).
+    const auto name = target.leader ? battleLeaderName(model_, target.unitIdx) : battleUnitName(model_, target.unitIdx);
+    if (!name) return;
+    nameChange_ = std::make_unique<PendingNameChange>(target, *name);
+    openModal_ = ModalKind::kNameChange;
+}
+
+void BattleScreen::onNameChangeDismissed() {
+    if (nameChange_->dialog.confirmed()) {
+        const auto [idx, leader] = nameChange_->target;
+        const auto& text = nameChange_->dialog.text();
+        if (leader) renameBattleLeader(model_, idx, text);
+        else renameBattleUnit(model_, idx, text);
+        // Confirm invalidates just this panel (47b610). Its visible paint
+        // refreshes morale (49d31b / 49c6e3) without changing selection.
+        if (model_.state.unitVisible(idx)) refreshUnitMorale(model_.state, idx, input_.ruleTables());
+    }
+    closeModal();
+}
+
 void BattleScreen::openConfirmModal(ModalKind kind, std::unique_ptr<ConfirmModal> modal) {
     confirmModal_ = std::move(modal);
     confirmModal_->setStyle(&turnModalStyle_, turnModalStyle_.bodyTextInk());
@@ -1899,6 +1922,7 @@ void BattleScreen::closeModal() {
             noticeSecondsLeft_ = 0;
             turnModal_.reset();
             break;
+        case ModalKind::kNameChange: nameChange_.reset(); break;
         case ModalKind::kResupply: resupplyModal_.reset(); break;
         case ModalKind::kConfirm:
         case ModalKind::kStackChoice:
@@ -1919,6 +1943,9 @@ void BattleScreen::renderOpenModal(AppContext& ctx, IndexedFramebuffer& fb) {
     switch (openModal_) {
         case ModalKind::kTurn:
             if (turnModal_) turnModal_->render(ctx, fb);
+            break;
+        case ModalKind::kNameChange:
+            nameChange_->dialog.render(ctx, fb, turnModalStyle_, turnModalStyle_.bodyTextInk());
             break;
         case ModalKind::kResupply:
             if (resupplyModal_) resupplyModal_->render(ctx, fb);
@@ -2676,6 +2703,10 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
     }
 
     switch (openModal_) {
+        case ModalKind::kNameChange:
+            nameChange_->dialog.handleEvent(e);
+            if (nameChange_->dialog.dismissed()) onNameChangeDismissed();
+            return;
         case ModalKind::kTurn:
             turnModal_->handleEvent(ctx, e);
             if (turnModal_->dismissed()) onTurnModalDismissed(ctx);
@@ -2856,6 +2887,13 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
     // windows and pass here; the button bars carry their own gates below.
     if (e.type == UiEvent::MouseDown && !e.rightButton && panelClicksRefused() && hud_.panelWindowAt(e.x, e.y))
         return;
+    // 478560 / 44e000, zones 0x288 and 0x364. 4d6ba0 excludes hotseat.
+    if (e.type == UiEvent::MouseDown && !e.rightButton && !hotseat()) {
+        if (const auto target = hud_.nameTargetAt(e.x, e.y)) {
+            openNameChange(*target);
+            return;
+        }
+    }
     // Task 11: minimap drag/click-recenter and button hover all need a live
     // camera (viewport-rect math, click-to-recenter) -- forwarded before the
     // MouseMove early-return below so hud_ sees every mouse event this

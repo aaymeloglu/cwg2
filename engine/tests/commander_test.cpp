@@ -305,3 +305,124 @@ TEST_CASE("Name Change edits the unit and its own org independently of move undo
     CHECK_FALSE(renameBattleUnit(m, 0, "Unknown"));
     CHECK_FALSE(battleUnitName(m, -1));
 }
+
+TEST_CASE("Battle panel name clicks edit the displayed unit on either side", "[namepanel149]") {
+    test::Harness h;
+    test::installMenuFont(h.ctx);
+    auto m = makeChart();
+    m.state.aiControlled = {false, true};
+    m.set.roster.units[1].name = "Right";
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    const auto send = [&](UiEvent e) { s.handleEvent(h.ctx, e); };
+    const auto dialog = [&] { return BattleScreenTestApi::nameChangeModal(s); };
+    send(UiEvent::key(UiKey::Enter));
+    REQUIRE(s.devSelectHex(505));
+    REQUIRE(s.devSelectHex(1010));
+    REQUIRE(s.hud().lastSelected(0) == 0);
+    REQUIRE(s.hud().lastSelected(1) == 1);
+    IndexedFramebuffer before, after;
+    s.render(h.ctx, before);
+    send(UiEvent::mouseDown(20, 428));
+    REQUIRE(dialog());
+    CHECK(dialog()->text() == "Leader 2");
+    s.render(h.ctx, after);
+    int changed = 0;
+    for (int y = 180; y < 300; ++y)
+        for (int x = 100; x < 540; ++x)
+            if (before.pixel(x, y) != after.pixel(x, y)) ++changed;
+    CHECK(changed > 100);
+    send(UiEvent::key(UiKey::Backspace));
+    send(UiEvent::text('N'));  // also the Next Unit accelerator
+    CHECK(s.model().selectedUnit == 1);
+    CHECK(battleLeaderName(s.model(), 0) == "Leader 2");
+    BattleScreenTestApi::modelForTest(s).state.units[0].stat9 = 0;
+    const int morale = BattleScreenTestApi::refreshedStat9ForTest(s, 0);
+    REQUIRE(morale != 0);
+    send(UiEvent::key(UiKey::Enter));
+    CHECK_FALSE(dialog());
+    CHECK(battleLeaderName(s.model(), 0) == "Leader N");
+    CHECK(s.model().state.units[0].stat9 == morale);
+    CHECK(s.model().set.roster.leaders[3].name == "Leader 3");
+    send(UiEvent::mouseDown(353, 428));
+    REQUIRE(dialog());
+    CHECK(dialog()->text() == "Leader 1");
+    send(UiEvent::text('X'));
+    send(UiEvent::key(UiKey::Escape));
+    CHECK_FALSE(dialog());
+    CHECK(battleLeaderName(s.model(), 1) == "Leader 1");
+    send(UiEvent::mouseDown(542, 437));
+    REQUIRE(dialog());
+    CHECK(dialog()->text() == "Right");
+    send(UiEvent::text('!'));
+    send(UiEvent::key(UiKey::Enter));
+    CHECK(battleUnitName(s.model(), 1) == "Right!");
+    CHECK(s.model().set.roster.orgs[1].name == "Right!");
+}
+
+TEST_CASE("Battle panel name clicks respect the window, compact row, visibility and play mode", "[namepanel149]") {
+    test::Harness h;
+    auto m = makeChart();
+    m.state.aiControlled = {false, true};
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(s.devSelectHex(505));
+    const auto click = [&](int x, int y, bool right = false) {
+        s.handleEvent(h.ctx, UiEvent::mouseDown(x, y, right));
+        return BattleScreenTestApi::nameChangeModal(s) != nullptr;
+    };
+    auto& state = BattleScreenTestApi::modelForTest(s).state;
+    SECTION("hotseat") {
+        state.aiControlled = {false, false};
+        CHECK_FALSE(click(120, 429));
+        CHECK_FALSE(click(20, 428));
+    }
+    SECTION("AI turn") {
+        state.aiControlled = {true, false};
+        CHECK_FALSE(click(20, 428));
+    }
+    SECTION("fog hides the paint and morale store but leaves the defender selected") {
+        REQUIRE(s.devSelectHex(1010));
+        state.fogOfWar = true;
+        state.units[1].spotted = false;
+        state.units[1].stat9 = 0;
+        REQUIRE(click(353, 428));
+        CHECK(BattleScreenTestApi::nameChangeModal(s)->text() == "Leader 1");
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        CHECK(state.units[1].stat9 == 0);
+    }
+    SECTION("inclusive bounds and left button") {
+        CHECK_FALSE(click(19, 428));
+        CHECK_FALSE(click(111, 429));
+        CHECK_FALSE(click(209, 439));
+        CHECK_FALSE(click(211, 429));
+        CHECK_FALSE(click(20, 428, true));
+        CHECK(click(110, 438));
+    }
+    SECTION("bottom right unit corner") {
+        CHECK(click(210, 438));
+    }
+    SECTION("stat row wins the overlap") {
+        CHECK_FALSE(click(120, 428));
+        CHECK(s.hud().expandedView(0));
+    }
+    SECTION("floating minimap above the name") {
+        const Rect map = s.hud().minimapRect();
+        CHECK_FALSE(click(map.x + 5, map.y + 2));
+        s.handleEvent(h.ctx, UiEvent::mouseMove(25, 416));
+        s.handleEvent(h.ctx, UiEvent::mouseUp(25, 416));
+        REQUIRE(s.hud().minimapRect().contains(25, 430));
+        CHECK_FALSE(click(25, 430));
+    }
+    SECTION("leader row expanded") {
+        CHECK_FALSE(click(30, 390));
+        CHECK_FALSE(click(20, 428));
+        CHECK(click(120, 429));
+    }
+    SECTION("unit row expanded") {
+        CHECK_FALSE(click(150, 398));
+        CHECK_FALSE(click(120, 429));
+        CHECK(click(20, 428));
+    }
+}

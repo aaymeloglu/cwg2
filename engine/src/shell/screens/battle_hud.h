@@ -173,10 +173,10 @@ TerrainDataText terrainDataText(const BattleUnit& unit, const MapHex& hex, const
 // corrects BattleScreen's Task 10 placeholder, which blitted PANEL.LBM as a
 // best-effort guess.
 //
-// Leader name and org name are two INDEPENDENT text draws, not one
+// Leader name and unit name are two INDEPENDENT text draws, not one
 // concatenated field -- FUN_0049aa30 (called once per repaint from
 // FUN_00478950, a separate pass from FUN_0049afd0's sub-element loop), see
-// battle_hud.cpp's kLeaderNameX/kOrgNameX citation. The 4th sub-element rect
+// battle_hud.cpp's kLeaderNameX/kUnitNameX citation. The 4th sub-element rect
 // FUN_0049afd0 dispatches (id 0x35b/0x35c) is a MODE/ORDERS icon
 // (FUN_0049af00, sprite_PutSprite over an unpinned frame table), not text --
 // an earlier reading of this task mistook it for the name/org rect; corrected
@@ -360,6 +360,11 @@ public:
     bool panelWindowAt(int x, int y) const {
         return !minimapRect().contains(x, y) && (panelRect(0).contains(x, y) || panelRect(1).contains(x, y));
     }
+    struct NameTarget {
+        int unitIdx;
+        bool leader;
+    };
+    std::optional<NameTarget> nameTargetAt(int x, int y) const;
     static Rect messageRect();
     // Left-to-right on screen: 0-2 = ButtonBar1 (dig-in/rest/formations),
     // 3-4 = ButtonBar2 (command tent/menu), 5 = the flag plate (no hint,

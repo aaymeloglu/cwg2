@@ -207,8 +207,8 @@ constexpr PanelLayout kLeftLayout{{6, 4, 69, 58}, {77, 3, 145, 60}, {226, 4, 75,
 constexpr PanelLayout kRightLayout{{19, 4, 69, 58}, {90, 3, 145, 60}, {239, 4, 75, 34}, {241, 38, 74, 25}};
 
 // 0043d060 registration order. The inner rectangles are relative to the stat
-// element and the two names to the portrait. All bounds are inclusive.
-enum class PanelHoverKind { kStatInner, kStat, kLeader, kName, kTerrain, kMode };
+// element and the two names to the portrait. Hover and name clicks include both edges (44e960).
+enum class PanelHoverKind { kStatInner, kStat, kLeader, kLeaderName, kUnitName, kTerrain, kMode };
 struct PanelHoverArea {
     PanelHoverKind kind;
     const char* hint;
@@ -224,14 +224,14 @@ constexpr PanelHoverArea kPanelHoverAreas[] = {
     {PanelHoverKind::kStatInner, "Unit's Firepower", 3, 0x26, 0x1f, 0x38},
     {PanelHoverKind::kStat, "Toggle Unit Data"},
     {PanelHoverKind::kLeader, "Toggle Leader Data"},
-    {PanelHoverKind::kName, "Change Leader's Name", 0xe, 0x3b, 0x68, 0x45},
-    {PanelHoverKind::kName, "Change Unit's Name", 0x72, 0x3b, 0xcc, 0x45},
+    {PanelHoverKind::kLeaderName, "Change Leader's Name", 14, 59, 104, 69},
+    {PanelHoverKind::kUnitName, "Change Unit's Name", 114, 59, 204, 69},
     {PanelHoverKind::kTerrain, "Toggle Terrain Data"},
     {PanelHoverKind::kMode, ""},  // 0042aef0 resolves the selected unit's mode
 };
 constexpr int kPanelHoverAreaCount = int(std::size(kPanelHoverAreas));
 
-// Leader name / org name text ORIGINS (not rects -- FUN_004d5760, the
+// Leader name / unit name text ORIGINS (not rects -- FUN_004d5760, the
 // preserve-ink text draw, takes no width). CODE-EXACT, FUN_0049aa30 (called
 // once per repaint from FUN_00478950, separately from FUN_0049afd0's
 // sub-element loop above -- a distinct draw pass, which is why id 0x35b/
@@ -242,14 +242,14 @@ constexpr int kPanelHoverAreaCount = int(std::size(kPanelHoverAreas));
 // the second at (local_cc,0x3f)=(113,63)/(126,63), drawing
 // `g_UnitDataTable[unitIdx].unk_0x4 + 8` (or +0x30, .UDT field 3
 // commandStructure, when the unit-data toggle is on -- expandedView(), Stage
-// 32) -- the unit's own org name. Two
+// 32) -- the unit's own name. Two
 // INDEPENDENT strings at two INDEPENDENT origins, not one concatenated
 // field: the earlier "P.G.T. BeauregardPotomac Army" reading (zero
 // separator) was an artifact of that specific pair's leader name being long
-// enough to visually reach the org text's own x origin -- 17-battle-two-
+// enough to visually reach the unit text's own x origin -- 17-battle-two-
 // panels-vpflag.png shows "Nathan Evans" / "Evans' Brigade" with a real gap.
 constexpr int kLeaderNameX[2] = {7, 20};
-constexpr int kOrgNameX[2] = {113, 126};
+constexpr int kUnitNameX[2] = {113, 126};
 constexpr int kNameY = 63;
 
 Rect offsetBy(const Rect& r, int dx, int dy) { return {r.x + dx, r.y + dy, r.w, r.h}; }
@@ -749,6 +749,20 @@ std::string BattleHud::messageText() const {
     return mapHint_;
 }
 
+std::optional<BattleHud::NameTarget> BattleHud::nameTargetAt(int x, int y) const {
+    // 43d060 registers the stat row first. The same ordering and inclusive
+    // bounds as hover give it the overlap with the names at y=428.
+    const int area = panelHoverAreaAt(x, y);
+    if (area < 0) return std::nullopt;
+    const int side = area / kPanelHoverAreaCount;
+    const auto unit = lastSelected(side);
+    if (!unit) return std::nullopt;
+    const auto kind = kPanelHoverAreas[area % kPanelHoverAreaCount].kind;
+    if (kind == PanelHoverKind::kLeaderName && !rowExpanded(side, PanelRow::kLeader)) return NameTarget{*unit, true};
+    if (kind == PanelHoverKind::kUnitName && !expandedView(side)) return NameTarget{*unit, false};
+    return std::nullopt;
+}
+
 int BattleHud::panelHoverAreaAt(int x, int y) const {
     if (!panelWindowAt(x, y)) return -1;
     for (int side = 0; side < 2; ++side) {
@@ -764,8 +778,9 @@ int BattleHud::panelHoverAreaAt(int x, int y) const {
             bool hit = false;
             switch (a.kind) {
                 case PanelHoverKind::kStatInner:
-                case PanelHoverKind::kName: {
-                    const Rect origin = a.kind == PanelHoverKind::kName ? layout.portrait : layout.stat;
+                case PanelHoverKind::kLeaderName:
+                case PanelHoverKind::kUnitName: {
+                    const Rect origin = a.kind == PanelHoverKind::kStatInner ? layout.stat : layout.portrait;
                     hit = inside({origin.x + a.x0, origin.y + a.y0, a.x1 - a.x0, a.y1 - a.y0});
                     break;
                 }
@@ -785,7 +800,7 @@ std::string BattleHud::panelHoverHint(int area, const BattleModel* model) const 
     if (area < 0) return "";
     const PanelHoverArea& a = kPanelHoverAreas[area % kPanelHoverAreaCount];
     // 0042a150 bypasses 0042ae30 for the names and for both mode icons.
-    if (a.kind == PanelHoverKind::kName) return a.hint;
+    if (a.kind == PanelHoverKind::kLeaderName || a.kind == PanelHoverKind::kUnitName) return a.hint;
     if (a.kind == PanelHoverKind::kMode) {
         if (!model || !unitTypes_ || !model->selectedUnit) return "";
         switch (selectedUnitMode(model->state, *model->selectedUnit, *unitTypes_)) {
@@ -855,7 +870,9 @@ bool BattleHud::handleEvent(const UiEvent& e, Camera& cam, const BattleModel* mo
                     {layout.stat, PanelRow::kStat},
                     {layout.terrainThumb, PanelRow::kTerrain}};
                 for (const auto& z : zones) {
-                    if (offsetBy(z.rect, panel.x, panel.y).contains(e.x, e.y)) {
+                    Rect zone = offsetBy(z.rect, panel.x, panel.y);
+                    if (z.row == PanelRow::kStat) ++zone.h;  // includes the top of the name strip
+                    if (zone.contains(e.x, e.y)) {
                         toggleRow(side, z.row);
                         // Only the left stat zone (0x350, 478721-478727)
                         // also resets the message bar; the right one (0x351,
@@ -1046,21 +1063,21 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
     const PanelLayout& layout = side == 0 ? kLeftLayout : kRightLayout;
     const Rect panel = panelRect(side);
     // `idx` indexes model.state.units; `u` (its roster record) is only read
-    // for the org name, everything else comes off `bu`.
+    // for the unit name, everything else comes off `bu`.
     // An empty panel draws nothing here: FUN_0049afd0 returns before any blit.
     const int idx = lastSelected_[size_t(side)].value_or(-1);
     if (!model.state.unitVisible(idx)) return;
     if (!font) return;
     const BattleUnit& bu = model.state.units[size_t(idx)];
     const Roster& roster = model.set.roster;
-    // nullptr on a stale/out-of-range rosterIndex: only the org-name draw below
+    // nullptr on a stale/out-of-range rosterIndex: only the unit-name draw below
     // needs `u`; every other read in this method comes off `bu`.
     const UnitRecord* u = unitRecordOf(bu, roster);
     const LeaderBoxStats box = leaderBoxStats(model.state, bu);
     const auto leader = leaderDisplay(model.state, &roster.leaders, box.leaderIdx);
 
-    // Leader name and org name: two INDEPENDENT text draws at their own
-    // pinned origins (FUN_0049aa30 -- see kLeaderNameX/kOrgNameX's citation
+    // Leader name and unit name: two INDEPENDENT text draws at their own
+    // pinned origins (FUN_0049aa30 -- see kLeaderNameX/kUnitNameX's citation
     // above), not one concatenated field. Gold ink (nameFont -- see
     // drawBottomBar's own nameFont citation above), not black.
     if (nameFont) {
@@ -1077,15 +1094,10 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
         } else if (leader) {
             nameFont->drawTextPreserve(fb, panel.x + kLeaderNameX[side], panel.y + kNameY, leader->name);
         }
-        // FUN_0049aa30: with the unit-data toggle on, the org slot shows roster
-        // +0x34, .UDT field 3 (commandStructure).
-        if (expandedView(side)) {
-            if (u)
-                nameFont->drawTextPreserve(fb, panel.x + kOrgNameX[side], panel.y + kNameY, u->commandStructure);
-        } else if (const int orgIdx = u ? roster.orgIndex(*u) : -1; orgIdx >= 0) {
-            nameFont->drawTextPreserve(fb, panel.x + kOrgNameX[side], panel.y + kNameY,
-                                       roster.orgs[size_t(orgIdx)].name);
-        }
+        // 49aea4 reads roster +0xc, even if another unit shares the org.
+        if (u)
+            nameFont->drawTextPreserve(fb, panel.x + kUnitNameX[side], panel.y + kNameY,
+                                       expandedView(side) ? u->commandStructure : u->name);
     }
 
     // The stat sub-rect: ui_DrawUnitStatBlock (0049d120), in its paint order

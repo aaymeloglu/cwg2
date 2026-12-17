@@ -33,6 +33,7 @@
 #include "rules/rng.h"
 #include "rules/turn.h"
 #include "shell/confirm_modal.h"
+#include "shell/name_change_modal.h"
 #include "shell/notice.h"
 #include "shell/prefs.h"  // MusicMode -- battleMusicList's own arm selector
 #include "shell/resupply_modal.h"
@@ -662,29 +663,11 @@ private:
     bool handleManualRallyClick(AppContext& ctx);
 
     // ---- Stage 11 Task 5a: one modal-owner fold (ledger S10-5) -------------
-    // Before this fold, a BattleScreen modal had FOUR non-compiler-enforced
-    // touch points -- its own unique_ptr member, the anyModalOpen()/update()
-    // gate list, a dedicated `if (xModal_) {...}` block in handleEvent, and a
-    // line in render() -- and Stage 10 Task 12 missed the render() one; only
-    // the owner's own playtest caught the frozen screen (QUALITY-LEDGER.md
-    // S10-5). Now there is ONE owner: `openModal_` says WHICH purpose is open
-    // (kTurn/kResupply/kConfirm/kStackChoice/kRally), and the open widget
-    // lives in whichever of the three widget-typed slots its purpose uses
-    // (turnModal_/resupplyModal_/confirmModal_, declared further down,
-    // beside their WoodStyle -- confirmModal_ is shared by kConfirm/
-    // kStackChoice/kRally, which is safe because at most one modal is ever
-    // open at a time: every prior opener already ran only when the others
-    // were structurally unreachable, per handleEvent's own dispatch order).
-    // A new modal now needs exactly ONE new ModalKind case (handleEvent's
-    // switch below, dispatched to a named onXDismissed handler) + one case in
-    // renderOpenModal() -- not four independent sites a future Task 12 could
-    // half-do again. kCharge (Stage 11 Task 5) is the first modal to go
-    // THROUGH this fold rather than being folded IN by it -- see
-    // openChargeModal()/onChargeModalDismissed() below; kIndirectFire (Stage
-    // 14 #10) is the second.
+    // openModal_ gates input and updates. Each purpose has a routeEvent,
+    // renderOpenModal and closeModal case. Confirm-shaped prompts share one slot.
     enum class ModalKind {
         kNone, kTurn, kResupply, kConfirm, kStackChoice, kRally, kCharge, kIndirectFire, kArtilleryWithdrawal, kFlankWarning,
-        kWithdrawal, kBoardExit, kCampaignSave
+        kWithdrawal, kBoardExit, kCampaignSave, kNameChange
     };
     // Sets the slot AND openModal_ together (and applies the shared
     // turnModalStyle_/resupplyModalStyle_ styling each caller used to repeat)
@@ -694,6 +677,8 @@ private:
     // handling differs).
     void openTurnModal(std::unique_ptr<NoticeBox> modal);
     void openResupplyModal(std::unique_ptr<ResupplyModal> modal);
+    void openNameChange(BattleHud::NameTarget target);
+    void onNameChangeDismissed();
     void openConfirmModal(ModalKind kind, std::unique_ptr<ConfirmModal> modal);
     // Resets whichever slot openModal_ currently names (a no-op if kNone) and
     // sets openModal_ back to kNone -- the single place that must know the
@@ -1120,6 +1105,12 @@ private:
     // All three are wood-styled via turnModalStyle_ (openConfirmModal's own
     // setStyle call), same borrowed-pointer lifetime contract as turnModal_.
     std::unique_ptr<ConfirmModal> confirmModal_;
+    struct PendingNameChange {
+        BattleHud::NameTarget target;
+        NameChangeModal dialog;
+        PendingNameChange(BattleHud::NameTarget t, const std::string& name) : target(t), dialog(name) {}
+    };
+    std::unique_ptr<PendingNameChange> nameChange_;
     // Which menu command (menu_cmd::kNew/kExit/kLoadGame) opened confirmModal_
     // for its kConfirm purpose, so the Yes branch can route New->menu vs
     // Exit->quit vs LoadGame->overlay. Meaningless while openModal_ is

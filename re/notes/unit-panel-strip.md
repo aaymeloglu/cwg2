@@ -193,14 +193,14 @@ pinned here.
 
 ### Name strip text swaps (`FUN_0049aa30`, DRL path)
 
-Positions unchanged (leader name (7|0x14, 0x3f), org name (0x71|0x7e, 0x3f),
+Positions unchanged (leader name (7|0x14, 0x3f), unit name (0x71|0x7e, 0x3f),
 font `DAT_005f28d4`).
 
 - Leader slot: if row 0 state == 2, `g_RankTable[leader+0x64]*0x2c + 4`, the
   rank name (leader +0x64 = resolved RANK.TXT index, `00408b70`); else
   `leader + 4`, the name. `leader` = `FUN_0044b7a0(unit)` (below).
   Oracle 48: "Brigadier Gen" = rank 1008 of P.G.T. Beauregard (BULL1.LDR).
-- Org slot: if row 1 state == 2, roster `+0x34` = .UDT field 3
+- Unit slot: if row 1 state == 2, roster `+0x34` = .UDT field 3
   `commandStructure` (`00405ff0`: field 2 -> `+0xc`, field 3 -> `+0x34`); else
   `+0xc`, field 2 `name`. Oracle 48: "1st Corps" = BULL1.UDT unit 1003
   "Potomac Army", field 3.
@@ -868,7 +868,7 @@ writes the bar directly, so the last write wins over a latched hint (audit).
 computed from the first-match table. A left stat-row click clears the hint; a right one doesn't.
 Entering no area blanks the bar, the map hint included (BattleScreen then
 recomputes its own map hint on the same move). The AI status write
-(`setStatusText`) drops the latched hint. Hover uses inclusive element bounds. Click zones remain half-open.
+(`setStatusText`) drops the latched hint. Hover and name clicks include the last pixel.
 
 ### Panel names (#149)
 
@@ -880,7 +880,11 @@ last selection. Check Confirm, Cancel, Undo and a save round trip.
 
 - `0043d060` registers name areas relative to the portrait on each
   panel. Leader 0x288 runs from (14,59) to (104,69), unit 0x364 from
-  (114,59) to (204,69). Right and bottom edges are excluded.
+  (114,59) to (204,69). `0044e3d0` stores both
+  bounds and `0044e960` includes both ends, first match wins. The
+  stat row registered first reaches y=428 (`0043cae0`), so the
+  overlapping top pixel toggles unit data. The compact unit label
+  at `0049aea4` reads roster +0xc even for a shared org.
 - `00478560` and `0044e000` call `input_CanHumanAct(1)` first.
   Left modes 0/1 and right modes 4/5 require row 0/1 state 1
   (`4787ed`, `44e275` for leaders). Editor mode and `004d6ba0`
@@ -895,7 +899,12 @@ last selection. Check Confirm, Cancel, Undo and a save round trip.
   the buffer sizes 19 and 30 (`47bdde`, `47be04`), so a leader
   keeps 18 bytes and a typed unit name keeps 20. The unit field at
   +0xc is copied to its own org +4 (`47be27..47be49`). Cancel
-  and window close skip both writes.
+  and window close skip both writes. Confirm invalidates one panel
+  (`0047b610`), refreshing visible unit morale as for #103.
+- A hidden defender selected by an indirect impact (`0048e740`)
+  retains its row state (`0047b510`, `0047b590`). `004b79b0` gates
+  painting and morale, while the dialog handlers above still open
+  on a selected compact row and reveal its name.
 
 ## Stage 35 pins
 
