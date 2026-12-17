@@ -6,6 +6,7 @@
 #include <iterator>
 
 #include "battle_screen_test_util.h"
+#include "battle/battle_names.h"
 #include "rules/campaign_interlude.h"
 #include "rules/combat.h"
 #include "rules/org_chart.h"
@@ -246,4 +247,27 @@ TEST_CASE("Reassignment prompts, filters orders, cancels and holds the selected 
     const auto restored = restoreBattle(*parsed, m.set, {});
     CHECK(restored.model.state.units[0].attachedOrgIdx == -1);
     CHECK(restored.model.state.units[2].attachedOrgIdx == 2);
+}
+
+TEST_CASE("Name Change follows the live commander on either panel", "[nameleader149]") {
+    auto m = makeChart();
+    m.state.currentSide = 1;
+    REQUIRE(battleLeaderName(m, 0) == "Leader 2");
+    REQUIRE(renameBattleLeader(m, 0, "01234567890123456789"));
+    CHECK(m.set.roster.leaders[2].name == "012345678901234567");
+    CHECK(m.state.leaders[2].renamed);
+    CHECK(m.state.leaders[2].name == m.set.roster.leaders[2].name);
+    CHECK(m.set.roster.leaders[3].name == "Leader 3");
+    REQUIRE(renameBattleLeader(m, 2, ""));
+    CHECK(battleLeaderName(m, 2) == "");
+    CHECK(m.state.leaders[4].renamed);
+    m.state.orgs[2].commanderIdx = -1;
+    CHECK_FALSE(battleLeaderName(m, 0));
+    CHECK_FALSE(renameBattleLeader(m, 0, "Vacant"));
+    m.state.orgs[2].commanderIdx = 5;
+    m.state.leaders.emplace_back().name = "New officer";
+    REQUIRE(battleLeaderName(m, 0) == "New officer");
+    REQUIRE(renameBattleLeader(m, 0, "Jones"));
+    CHECK(m.state.leaders.back().name == "Jones");
+    CHECK_FALSE(renameBattleLeader(m, -1, "Unknown"));
 }
