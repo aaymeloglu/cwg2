@@ -43,7 +43,7 @@ std::vector<OrgState> postsAsBuilt(const CampaignArmy& army) {
     return built;
 }
 
-// Every LeaderState field with a record column. A file leader's name is its record's; a mint's is
+// Every LeaderState field with a record column. Panel edits and minted names live in
 // LeaderState::name. `homeOrgId` is +0x84, which the .LDR loads from f12 and 00408b70 then sets to
 // the last naming org's id (408d58, 408d80, 408dac); nothing resets it once no org names him
 // (pins-writeback finding 9). The reload's first resolve (4aa937) runs before its fill (4aa93f), so
@@ -64,7 +64,7 @@ void writeLeader(LeaderRecord& r, const LeaderState& l) {
     r.minted = l.minted;
     r.woundedThisBattle = l.woundedThisBattle;
     r.commandId = l.homeOrgId;
-    if (!l.name.empty()) r.name = l.name;
+    if (l.renamed || !l.name.empty()) r.name = l.name;
     if (l.minted) r.portraitGfxId = l.portraitGfxId;  // +0x7c, 00462f90's draw
 }
 
@@ -106,7 +106,7 @@ void foldBattleIntoArmy(CampaignArmy& army, const BattleState& state) {
         post(r.u18, b.u18LeaderIdx, o.u18LeaderIdx);
         for (size_t k = 0; k < r.leaderPool.size() && k < o.poolIdx.size(); ++k)
             post(r.leaderPool[k], b.poolIdx[k], o.poolIdx[k]);
-        r.name = o.name;  // the 640 rename
+        r.name = o.name;  // panel edits and the 640 rename
     }
     for (size_t i = 0; i < army.leaders.size(); ++i) writeLeader(army.leaders[i], state.leaders[i]);
     // The battle's, the pass's and the fill's mints (00462f90 appends to g_LeaderTable): the mint's

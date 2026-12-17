@@ -17,6 +17,9 @@
 #include "gamedata/roster.h"
 #include "rules/battle_state.h"
 #include "rules/campaign_interlude.h"
+#include "rules/campaign_writeback.h"
+#include "battle/battle_names.h"
+#include "battle/battle_model.h"
 #include "rules/leader_replacement.h"
 #include "rules_test_util.h"
 #include "spread_fixture_text.h"
@@ -830,5 +833,25 @@ TEST_CASE("corpus: the 640 rename and 004ac990 promotion predicates match interl
         }
         CHECK(renames == c.renameCandidates);
         CHECK(promotions == c.promotionCandidates);
+    }
+}
+
+TEST_CASE("Panel edits reach the hospital report and the next campaign army", "[namecampaign149]") {
+    for (const std::string& name : {std::string("Edwards"), std::string()}) {
+        CAPTURE(name);
+        Army a;
+        a.leader(5121).health = 99;
+        Pass p = build(a);
+        p.L(5121).outOfAction = true;
+        BattleModel model(p.set, p.st);
+        REQUIRE(renameBattleLeader(model, 1, name));
+        REQUIRE(renameBattleUnit(model, 1, "Edited Regiment"));
+        ScriptedRng rng({});
+        const auto report = runHospitalPass(model.state, p.army, p.in, rng);
+        CHECK(report.text[0] == kHealthHeader + name + "\t99\tFully Recovered\n");
+        foldBattleIntoArmy(p.army, model.state);
+        CHECK(p.army.leaders[size_t(p.leader(5121))].name == name);
+        CHECK(p.army.leaders[size_t(p.leader(5120))].name == "Evander Law");
+        CHECK(p.army.orgs[kRegiment].name == "Edited Regiment");
     }
 }

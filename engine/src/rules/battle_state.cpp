@@ -331,7 +331,7 @@ BattleState buildBattleState(const ScenarioSet& set) {
         s.homeOrgId = l.commandId;  // .LDR f12 -> +0x84; deriveHomeOrgIds below overwrites named leaders
         // A carried mint's name is the one 00462f90 built, kept in its army record; a file
         // leader's name stays its record's (LeaderRecord::name), so s.name stays empty for it.
-        // Port bound: the mint's uniqueness check (0041d5a0) therefore sees only mints' names.
+        // The uniqueness check (0041d5a0) sees mints and names edited during this battle.
         if (l.minted) {
             s.name = l.name;
             s.portraitGfxId = l.portraitGfxId;
