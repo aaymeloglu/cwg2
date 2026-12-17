@@ -148,10 +148,10 @@ private:
         return leaderDeltas_[size_t(i)];
     }
 
-    // Leader +0x04: a mint's built name, else its army record's.
+    // Leader +0x04: a panel edit (including blank), a mint's built name or the army record.
     std::string name(int i) const {
         const LeaderState& l = s_.leaders[size_t(i)];
-        if (!l.name.empty() || size_t(i) >= army_.leaders.size()) return l.name;
+        if (l.renamed || !l.name.empty() || size_t(i) >= army_.leaders.size()) return l.name;
         return army_.leaders[size_t(i)].name;
     }
     // RANK +0x04 of the leader's rank index (+0x64). The original's name keeps the line's trailing

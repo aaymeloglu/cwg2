@@ -69,7 +69,7 @@ std::string genericOrgName(const std::string& leaderName, const BranchTable& bra
 // 004ab480 on the ended battle (pins-interlude §2): heal rolls, the Name/Health/Condition table,
 // promotions, returns to duty, temporary commands, deaths and retirements, new hospitalisations,
 // then +0x94 cleared. Runs after vacateStandIns and before foldBattleIntoArmy. A leader's name is
-// LeaderState::name when set (a mint's), else its army record's (army index == state index).
+// LeaderState::name for mints and panel edits, else its army record's (army index == state index).
 // Draws from `rng` in the original's order, count and modulus (§5 items 1-3).
 InterludeReport runHospitalPass(BattleState& state, const CampaignArmy& army, const InterludeInputs& inputs,
                                 Rng& rng);
