@@ -45,7 +45,8 @@ namespace cwg2 {
 // Limited visibility adds fogofwar=, lineofsight= and each unit's spotted=. Older saves
 // use Full Visibility. Mid-half discoveries survive a save even beyond current spotting range.
 // Version 8 carries engineered abatis and ruined forts. Versions 1 to 7 have neither.
-inline constexpr int kSaveFormatVersion = 8;
+// Version 9 distinguishes panel edits (including blank names) from scenario defaults.
+inline constexpr int kSaveFormatVersion = 9;
 inline constexpr int kFirstArmySaveVersion = 7;
 inline constexpr int kFirstSaveFormatVersion = 1;
 
