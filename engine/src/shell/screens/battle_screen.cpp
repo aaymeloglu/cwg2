@@ -1889,8 +1889,9 @@ void BattleScreen::openResupplyModal(std::unique_ptr<ResupplyModal> modal) {
 }
 
 void BattleScreen::openNameChange(BattleHud::NameTarget target) {
-    // 478560 / 44e000 check the row and selection even when fog suppresses
-    // the panel paint after an indirect hit (48e740, 4b79b0).
+    // DEVIATION (#450): an indirect hit can select a hidden defender (48e740).
+    // Apply the panel's visibility check (4b79b0) before reading either name.
+    if (!model_.state.unitVisible(target.unitIdx)) return;
     const auto name = target.leader ? battleLeaderName(model_, target.unitIdx) : battleUnitName(model_, target.unitIdx);
     if (!name) return;
     nameChange_ = std::make_unique<PendingNameChange>(target, *name);
