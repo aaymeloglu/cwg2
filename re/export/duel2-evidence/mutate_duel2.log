@@ -1,0 +1,16 @@
+== 2026-12-19 20:33 at fffa19c: every mutant
+baseline [duel456],[duel11],[fire-terms],[extraction],[exchange2]: 40 test cases pass
+baseline [duel308],[human11]: 8 test cases pass
+formation-test-dropped: killed by combat_firepower_context_test.cpp, combat_firepower_test.cpp, counter_battery_test.cpp, melee_oracle_test.cpp, melee_volley_test.cpp
+formation-test-inverted: killed by combat_firepower_context_test.cpp, combat_firepower_test.cpp, counter_battery_test.cpp, melee_extraction_test.cpp, melee_oracle_test.cpp, melee_volley_test.cpp
+range-factor-dropped: killed by combat_firepower_context_test.cpp, counter_battery_test.cpp
+class-factor-dropped: killed by combat_firepower_context_test.cpp, melee_extraction_test.cpp, melee_oracle_test.cpp
+duel-flag-off: killed by counter_battery_test.cpp
+no-counter-pair: killed by battle_screen_test.cpp, indirect_fire_screen_test.cpp, map_zoom_test.cpp
+counter-pair-always: killed by battle_screen_test.cpp, indirect_fire_screen_test.cpp
+counter-pair-aimed-hex: killed by battle_screen_test.cpp
+counter-pair-reversed: killed by battle_screen_test.cpp, map_zoom_test.cpp
+counter-pair-unflagged: killed by battle_screen_test.cpp, map_zoom_test.cpp
+counter-flag-not-kept: killed by battle_screen_test.cpp, map_zoom_test.cpp
+muzzle-not-mirrored: killed by map_zoom_test.cpp
+12/12 killed

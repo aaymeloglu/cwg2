@@ -320,7 +320,10 @@ TEST_CASE("[corpus] Stage 8 W3 ACCEPTANCE: HARDEE1's Hall's Bde (2021) breaks in
     // since g_HthcfMode has no toggle to model") -- either lands comfortably
     // inside the bounded band below, which is the actual assertion.
     // `--grind-attacks 60` (well past either break point) with the SAME
-    // seed=1 the CLI defaults to.
+    // seed=1 the CLI defaults to. The attacker is Govan's Bde (1010), the
+    // capture's a2/a4 attacker: the auto-picked 1015 never attacked there, and
+    // since Hall's line volley lost its x1/3 (4656c0, #456) 1015 wears out
+    // before Hall breaks.
     ScenarioSet set = loadScenarioSet(paths, paths.scenarioDir() / "HARDEE1.NSC");
     BattleModel model(std::move(set));
     const CorpusRuleTables tables = loadCorpusRuleTables(paths);
@@ -328,7 +331,7 @@ TEST_CASE("[corpus] Stage 8 W3 ACCEPTANCE: HARDEE1's Hall's Bde (2021) breaks in
     const GrindRunResult result =
         runAttackGrind(std::move(model), tables.unitTypes, tables.weapons, tables.terrFx, tables.transFx,
                        tables.tileInfo,
-                       GrindRequest{.defenderRosterId = 2021, .attackerRosterId = std::nullopt, .attacks = 60,
+                       GrindRequest{.defenderRosterId = 2021, .attackerRosterId = 1010, .attacks = 60,
                                     .seed = 1});
     REQUIRE(result.ok);
 
@@ -357,10 +360,10 @@ TEST_CASE("[corpus] Stage 8 W3 ACCEPTANCE: HARDEE1's Hall's Bde (2021) breaks in
     CHECK(stat7Seen.size() > 1);
     CHECK(stat8Seen.size() > 1);
 
-    // Seed 1. The first four holds add two history points each (#42).
-    // The resulting morale feeds the next exchange. Hall retreats on attack five.
+    // Seed 1. The first three holds add two history points each (#42).
+    // The resulting morale feeds the next exchange. Hall retreats on attack four.
     std::vector<std::pair<int, int>> trajectory;
     for (const std::string& line : grind)
         trajectory.emplace_back(intAfter(defSegment(line), "stat7="), intAfter(defSegment(line), "stat8="));
-    CHECK(trajectory == std::vector<std::pair<int, int>>{{76, 70}, {69, 58}, {62, 46}, {55, 33}, {46, 16}});
+    CHECK(trajectory == std::vector<std::pair<int, int>>{{76, 65}, {68, 49}, {60, 33}, {51, 14}});
 }

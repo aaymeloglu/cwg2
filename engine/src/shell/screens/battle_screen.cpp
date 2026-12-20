@@ -1505,23 +1505,23 @@ CombatPresentationInput BattleScreen::buildCombatPresentationInput(AppContext& c
     return input;
 }
 
-void BattleScreen::startRangedShot(int unitIdx, int from, int target) {
+void BattleScreen::startRangedShot(int unitIdx, int from, int target, bool counterFire) {
     endMoveAnimation();
-    rangedShot_.emplace(RangedShot{unitIdx, from, target});
-    centerCameraOnHex(from);  // 00460370 -> 004b7660
-    input_.playUnitVoice(unitIdx, SoundFxAction::kAttack);  // 4909b5
+    rangedShot_.emplace(RangedShot{unitIdx, from, target, counterFire});
+    centerCameraOnHex(from);  // 00460370 -> 004b7660 (490e79 for the counter-battery pair)
+    input_.playUnitVoice(unitIdx, SoundFxAction::kAttack);  // 4909b5, 490f9b
 }
 
 void BattleScreen::advanceRangedShot(AppContext& ctx, double dtSeconds) {
     auto& shot = *rangedShot_;
     shot.elapsed += dtSeconds;
-    constexpr double delay = .300;  // 00485680 at 490a24 and 490bc1
+    constexpr double delay = .300;  // 00485680 at 490a24 and 490bc1 (49100a and 4911c7)
     if (shot.elapsed < delay) return;
     if (!shot.impact) {
         shot.impact = true;
         shot.elapsed -= delay;
-        centerCameraOnHex(shot.target);  // 490a39
-        input_.playUnitVoice(shot.unitIdx, SoundFxAction::kArtyShellImpact);  // 490b84
+        centerCameraOnHex(shot.target);  // 490a39, 491023
+        input_.playUnitVoice(shot.unitIdx, SoundFxAction::kArtyShellImpact);  // 490b84, 49118a
         return;
     }
     rangedShot_.reset();
@@ -1548,7 +1548,8 @@ void BattleScreen::drawRangedShot(IndexedFramebuffer& fb) const {
     } else if (const auto* sheet = hud_.buttonSheet()) {
         // 00454bb0 cuts both directions from MOUSE01. 490aee..490b3e shifts
         // the muzzle toward the side the unit faces, independent of the target.
-        const bool unionSide = model_.state.units[size_t(shot.unitIdx)].side == 1;
+        // The counter-battery pair mirrors it (4910f4..49114a).
+        const bool unionSide = (model_.state.units[size_t(shot.unitIdx)].side == 1) != shot.counterFire;
         const int x = half ? (unionSide ? 206 : 170) : (unionSide ? 86 : 16);
         pos.x += (unionSide ? -1 : 1) * (half ? 18 : 45);
         blitImageRect(fb, *sheet, x, half ? 399 : 386, half ? 27 : 55, half ? 32 : 67, pos.x, pos.y, true);
@@ -1651,11 +1652,21 @@ void BattleScreen::showAttackResult(AppContext& ctx, const AttackResult& result)
         return;
     }
 
-    // The stack and withdrawal answers resume the shot already shown at impact.
-    if (result.dispatch == CombatDispatch::kRangedMutual && !firedBeforeChoice) {
-        const int target = result.indirect ? result.indirect->finalHexId : result.defenderHexIdAtStart;
-        modalQueue_.emplace_back([this, unit = result.attackerIdx, from = result.attackerHexIdAtStart, target]
-                                 (AppContext&) { startRangedShot(unit, from, target); });
+    if (result.dispatch == CombatDispatch::kRangedMutual) {
+        const int finalHex = result.indirect ? result.indirect->finalHexId : result.defenderHexIdAtStart;
+        const int attackerHex = result.attackerHexIdAtStart;
+        // The stack and withdrawal answers resume the shot already shown at impact.
+        if (!firedBeforeChoice)
+            modalQueue_.emplace_back([this, unit = result.attackerIdx, attackerHex, finalHex](AppContext&) {
+                startRangedShot(unit, attackerHex, finalHex);
+            });
+        // 490e57..4911c7: after a counter-battery Yes the gun answers before 0048e740 runs: its muzzle on the
+        // final hex, the attacker's Attack voice, 300 ms, the burst on the attack-from hex ([0x4f9ed4]) with
+        // ArtyShellImpact, 300 ms. The combat's walks and clips follow.
+        if (result.counterBatteryFired())
+            modalQueue_.emplace_back([this, unit = result.attackerIdx, attackerHex, finalHex](AppContext&) {
+                startRangedShot(unit, finalHex, attackerHex, /*counterFire=*/true);
+            });
     }
     queueAttackRetreats(result);
     if (ctx.playClip)

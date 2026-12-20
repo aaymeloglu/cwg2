@@ -705,7 +705,8 @@ TEST_CASE("Stage 16 T2c: resolveAttack threads opts.eligibility.difficulty to bo
     // difficulty 0 the attacker's shot over the defender's own is over .5 (unsupported: 00464330 and the
     // morale check rout it); at difficulty 1 it is under .5 (supported: it stands). Stage 16 T5: the
     // defenders fire first (0048aba0), a routing defender at x1/6, and the attacker answers from what is
-    // left. Pinned values come from the port; each assertion fails if one of resolveAttack's difficulty
+    // left. The defender stands in line, so its volley skips the x1/3 scale-down (4656c0 needs formation 0,
+    // #456). Pinned values come from the port; each assertion fails if one of resolveAttack's difficulty
     // paths reads 0 instead (00464330, the morale check, the defender's and the attacker's shots).
     const auto run = [](int difficulty) {
         FireTermFixture f;
@@ -729,15 +730,14 @@ TEST_CASE("Stage 16 T2c: resolveAttack threads opts.eligibility.difficulty to bo
     };
     const AttackResult beginner = run(kBeginner);
     REQUIRE(beginner.ok);
-    CHECK(beginner.defenderCasualties == 27);
+    CHECK(beginner.defenderCasualties == 26);
     CHECK(beginner.defenderOutcomeKind == CombatOutcomeKind::kRout);
-    CHECK(beginner.attackerCasualties == 4);
+    CHECK(beginner.attackerCasualties == 10);
 
     const AttackResult intermediate = run(1);
     REQUIRE(intermediate.ok);
-    // The standing defender's volley (0048aba0 computes it after CR 1) at its setup stat9 43: term1 2.42. It
-    // was 22 at the hand-set stat9 99 (term1 2.98) before #99.
-    CHECK(intermediate.attackerCasualties == 18);
+    // The standing defender's volley (0048aba0 computes it after CR 1) at its setup stat9 43: term1 2.42.
+    CHECK(intermediate.attackerCasualties == 45);
     // The attacker routs in this run, so its answer is a routed attacker's shot at term1 0.77.
     CHECK(intermediate.attackerOutcomeKind == CombatOutcomeKind::kRout);
     CHECK(intermediate.defenderCasualties == 2);

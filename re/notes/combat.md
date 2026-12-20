@@ -9770,8 +9770,8 @@ only, and a destroyed or supply-0 defender still fires (its
 1. Clip `00403650(D[i], e70, 0)` (`48ee06`).
 2. `DF = 004654d0(D[i], A0, [0x4f9ee4], 1, 1, 0)` (`48ee24`, one
    draw, stored `48ee2e`). Its scale-down block needs the shooter in
-   formation 0 for both factors (`465699`, `4656c0`), unlike
-   `firePowerCore`'s flag.
+   formation 0 for both factors (`465699`, `4656c0`; see "Scale-down
+   formation test (#456)").
 3. ×0.25 / ×1/6 for DO[i] = 1 / 2, each rounded (`48ee31..48ee77`).
 4. For each attacker slot j < `[0x519e7c]` (`48ee9b`):
    ×0.5 when `[0x519e40+4j]` ≠ 0 (`48eecb`; the defender outcome
@@ -9816,8 +9816,9 @@ gun's counter-fire clip from that gun's own unit type, followed by the
 attacker's leaderkilled clip when that gun's shots hit the leader (#459).
 In a gun-and-infantry hex the gun sits in slot 1 (`495f9d..495fc0`), so
 the clip does not use the primary defender. The 0x6b answer is not kept
-for a later melee, and the second animation pair (`490f9b..4911c7`,
-#308) is not drawn. `--grind-unit` asks neither artillery question, so
+for a later melee (see "A1 and `[0x4f9ee4]` persistence" below). The
+screen draws the second animation pair (`490e6c..4911c7`, #308; av.md
+"Ranged fire and impact"). `--grind-unit` asks neither artillery question, so
 a ranged grind attacker takes no counter-battery fire.
 
 Port bounds:
@@ -9828,6 +9829,83 @@ Port bounds:
 - Computer against computer: the original appears to show the
   audience-2 boxes on every computer half. The port instead rolls the
   computer answer for the defending seat, as it has since #445.
+
+#### A1 and `[0x4f9ee4]` persistence (pinned, not ported)
+
+Deferred by ruling C (2026-12-19); the options are posted on #11.
+
+1. **The flag outlives the order.** `[0x4f9ee4]` (the 0x6b answer) is a
+   process global. Writers:
+   - `416c5e` zeroes it, with `[0x4f9ee0]`, `[0x4f9ee8]` and
+     `[0x4f9ef0]`, at `416c58..416c79`. This happens only when the selected
+     unit's Range ≥ 2, for every side including the AI (`47743f`), and
+     before `00490430`, so a refused ranged order also clears it.
+   - `490d34` zeroes it when the guns did not withdraw.
+   - `490e4d` sets it on a Yes.
+   - `44d3de` restores it from the order's command record (the same value).
+   
+   Melee and short orders never write it. Its 12 direct references lie
+   in `00416c10`, `0044d2b0`, `0048e740`, `00490430`, `00495ea0` and
+   `00496490`, and none of them is save or load code. A block copy that
+   spans `0x4f9ee0` was not searched for. So it holds the last ranged order's answer through any number of
+   melee and short attacks and across turns. In the original it also
+   survives into the next battle of a session and across a load in the
+   same session.
+2. **Setup seeds A1 for every wrapper.** At `49601e..4960b8`, when
+   `[0x4f9ee4] != 0` and the attacker's hex holds two units, the other
+   occupant becomes A1. Setup sets `[0x519e3c]` to that unit and
+   `[0x519e4c]` to its `+0xac`, and zeroes `0x519e5c`, `0x519e6c` and
+   `0x519e8c`. It also sets `[0x519e7c]` to 2. This applies to the melee,
+   short and long wrappers alike.
+3. **Stale cells A1 reads:**
+   - `0x519e3c` (A1's unit): the one-slot CR 0x1c at `48f0fa` refreshes
+     it, so it holds the last A1, or unit 0 from program start.
+   - `0x519e4c` (A1's outcome): read by melee's `48cd74` one-defender
+     store and by the D1 volley's victim outcome. This is Stage 16
+     ruling 3's bound, which the port stores and reads as 0.
+   - `0x519e44` (DO[1]): the duel's ×0.5 for slot A1 reads it (`48eecb`
+     indexes DO by attacker slot). Each wrapper's prediction loop writes
+     DO only up to `[0x519e78]` (`48adf0`, `48c720`, `48e0ae`, `48e9cc`,
+     each `mov [reg-4]` bounded by `cmp [0x519e78]`). Setup only reads
+     `0x519e44`: `4960e9` is the class-3 collapse copy into `0x519e40`. So
+     against a lone gun it holds DO[1] from the last two-defender attack,
+     in any wrapper, as that attack's resolution left it.
+   - With two slots, `48f0fa` refreshes `[0x519e38 + 8]` = `0x519e40`,
+     which is DO[0]'s value (0, 1 or 2) used as a unit number: CR 0x1c on
+     roster unit 0, 1 or 2.
+4. **Readers of A1 outside `0048e740`:**
+   - `00495ea0`: the stat9 refresh and Firepower-before sums at `496201`
+     and `49627c`;
+   - `00462190`: A1's casualty ratio and outcome weight;
+   - `0048f7a0`: the after-report Firepower and Casualties;
+   - `00498be0`: the trap marking at `498e58` and `498e75`;
+   - `0048e740`'s tail: two attacker-slot loops, each deleting a slot whose
+     `+0xac` matches (`48f618`/`48f622` bounded at `48f640`, and
+     `48f6ad`/`48f6b7` bounded at `48f6c5`, through `0046c670`). The
+     `0x519e7c` references at `48f8ab` and `48f94a` are `0048f7a0`'s
+     report loops listed above.
+   
+   Inside `0048e740`, A1 takes the duel fire with the ×1.25 / ×0.25 stack
+   terms. Slot 1 starts from slot 0's rounded amount, because `48efde`
+   overwrites ebx. A1 also gets its own check (`48f25b`), resolution and
+   relocation through `00498990(1)` (`48f41e`), break awards and history,
+   and the `48f51b` strip. In the port, `AttackResult` and the shell assume
+   one attacker (outcome, retreat hex, walks, notices, clips), so an A1
+   break needs presentation work too.
+5. **Network copy.** `00496490`'s second pair (`49694d`) runs only when
+   `g_NetPlayerCount >= 2`.
+
+Example in player terms: your battery and an infantry regiment share a
+hex. The battery shells an enemy battery, and the enemy answers Yes to
+counterfire. In the original both of your units are hit: the battery at
+×1.25 and the infantry at ×0.25. Each checks morale and can retreat. The
+infantry's ×0.5 depends on whether the second defender of some earlier
+two-unit attack, anyone's and at any time, was left retreating. Then,
+until any player makes another ranged attack, even next turn, every melee
+or short attack from a two-unit hex treats the attacker's stack mate as a
+second attacker. Its morale is refreshed, it counts in the morale and VP
+totals and the after-combat report, and a one-defender melee stores its
+outcome instead of 0.
 
 **#67 closure.** Every ranged-wrapper item of #67 is now ported:
 
@@ -9842,3 +9920,24 @@ Port bounds:
 | 7. Notice (490817) before `0x69` | cab6a4b (#402) |
 | Lone-artillery x1.5 (`48eb50`) | f9a61ea (#411) |
 | Shared forward roll (`48e21e`, Stage 29 lead) | 2e2aa91 (#428) |
+
+### Scale-down formation test (#456)
+
+`004654d0` enters its scale-down block when arg 4 is non-zero (`465685`), then tests the shooter's live
+`+0xb0` for each factor: ×0.1 (`4ea1c8`) for Range > 1 only when `465699 cmp [unit+0xb0],0; jne`, and
+×1/3 (`4ea350`) for class 1 or 2 only when `4656c0` passes the same test. `00465830` does the same under
+its arg 3 (`465986`/`465990`, `4659a8..4659c5`; decomp lines 40-47). Call sites, from `--xref`:
+
+| Function | Flag set (F arg 4 / H arg 3 = 1) | Flag 0 |
+|---|---|---|
+| `004654d0` (F) | `48adc4`, `48c7cd`, `48ca8c` (melee volleys), `48ee24` (counter-battery) | `4641cc`, `4645fc`, `46490f` (morale estimates), `46549c` (`00465420`, called from `4641ea`, `46461a`, `46492d`, all 0), `48b053`, `48e129`, `48e9a3`, `48ea16` |
+| `00465830` (H) | `48b94a`, `48d385`, `48d6a5` | `48bbe4` |
+
+`48e9a3`, `48ea16` and `48ee24` pass `[0x4f9ee4]` as arg 3; the flag is the literal arg 4.
+
+Oracle check (HARDEE1 a2-a5, `re/extracted/dyntrace-oracle-w3/`): the defender, Hall's Bde, is class 1 in
+formation 1. Its dumped DF0 (`[0x519e60]`, taken at `48adc4`) divided by the port's deterministic amount is
+0.92, 1.14, 1.01 and 0.91, all inside the `(rand() % 40 + 80) * 0.01` term of `00466490`. With the x1/3 the
+ratios would be 2.8 to 3.5. `melee_oracle_test.cpp` asserts this ("#456"). Port: `firePowerCore` applies each factor
+only while the shooter's formation is 0, read when the shot is computed, and every call site passes its
+literal flag (the counter-battery call passes true).

@@ -83,6 +83,7 @@ TEST_CASE("resolveAttack: the attacker's shot takes the scale-down flag in 0048c
     const RuleTables tables = tablesOf(t);
     const auto setUp = [&](MeleeDispatchReason reason) {
         BattleModel model = meleePair(t, 9001, 501, 2000, 509, 2000);
+        model.state.units[0].formation = 0;  // the scale-down needs a formation-0 shooter (4656c0, #456)
         if (reason == MeleeDispatchReason::kRear) makeRear(model.state);
         if (reason == MeleeDispatchReason::kSurprise) model.state.units[1].formation = 0;  // 4639b1
         return model;

@@ -225,7 +225,9 @@ enum class MeleeDispatchReason { kOrdinary = 0, kRear = 1, kSurprise = 2 };
 //
 // `scaleDownFlag` is F's fourth / H's third argument, a literal per call site in
 // the original: the scale-down block (004654d0:51-59, 00465830:40-47), x0.1 for a
-// Range > 1 shooter and x1/3 for class 1 or 2.
+// Range > 1 shooter and x1/3 for class 1 or 2, each only for a shooter in
+// formation 0 (465699, 4656c0; firePowerCore tests it). Set at 48adc4, 48c7cd,
+// 48ca8c, 48ee24 (F) and 48b94a, 48d385, 48d6a5 (H); every other call passes 0.
 //
 // Original FUN_004654d0 sixth argument: 0 or 1; FUN_00465830 fixes mode 1.
 enum class FirePowerCoverMode { kPreparedOrNatural, kNaturalForMelee };

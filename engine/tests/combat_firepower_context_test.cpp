@@ -162,6 +162,29 @@ TEST_CASE("HandtoHand fixes cover mode one regardless of supplied context mode")
     CHECK(coverFirepower(coverState(), makeUniformTerrFx(), context) == Catch::Approx(2.184));
 }
 
+TEST_CASE("the scale-down block needs the shooter in formation 0, in both formulas (465699, 4656c0; #456)",
+          "[fire-terms][duel456]") {
+    // Class-1 shooter: x1/3 under the flag; with the Range-5 weapon 505 also x0.1. Each factor tests the
+    // shooter's live formation, so a line shooter keeps its full fire under the flag.
+    for (const FirePowerFormula formula : {FirePowerFormula::kForward, FirePowerFormula::kHandToHand}) {
+        for (const int weapon : {501, 505}) {
+            CAPTURE(int(formula), weapon);
+            const double expected = weapon == 505 ? 0.1 / 3.0 : 1.0 / 3.0;
+            for (const int formation : {0, 1}) {
+                CAPTURE(formation);
+                const BattleState state = coverState(9001, weapon, formation);
+                FirePowerContext context;
+                context.formula = formula;
+                const double plain = coverFirepower(state, makeUniformTerrFx(), context);
+                context.scaleDownFlag = true;
+                const double flagged = coverFirepower(state, makeUniformTerrFx(), context);
+                REQUIRE(plain > 0.0);
+                CHECK(flagged / plain == Catch::Approx(formation == 0 ? expected : 1.0));
+            }
+        }
+    }
+}
+
 TEST_CASE("live firepower mode one rounds after one formula RNG draw") {
     const BattleState state = coverState();
     ScriptedRng rng({20});  // the noise term's rand() % 40 draw

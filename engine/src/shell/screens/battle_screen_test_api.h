@@ -116,6 +116,17 @@ struct BattleScreenTestApi {
     static int devUnitVoiceCount(const BattleScreen& s, SoundFxAction action) {
         return s.input_.unitVoiceCountForTest(action);
     }
+    // The fire/impact pair on screen (00490430): its voice unit, from and target hexes, and whether it is the
+    // counter-battery pair (490f9b..4911c7).
+    struct RangedShotView {
+        int unitIdx, from, target;
+        bool counterFire, impact;
+    };
+    static std::optional<RangedShotView> rangedShot(const BattleScreen& s) {
+        if (!s.rangedShot_) return std::nullopt;
+        const auto& shot = *s.rangedShot_;
+        return RangedShotView{shot.unitIdx, shot.from, shot.target, shot.counterFire, shot.impact};
+    }
     // How many walk voices have been ended (BattleScreenInput::stopWalkVoice; 004af080, #262).
     static int devWalkVoiceStopCount(const BattleScreen& s) { return s.input_.walkVoiceStopCountForTest(); }
     static std::optional<std::pair<std::string, double>> devLastWalkVoice(const BattleScreen& s) {

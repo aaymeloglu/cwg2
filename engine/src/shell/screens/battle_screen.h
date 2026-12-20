@@ -804,14 +804,17 @@ private:
     void playCombatClips(AppContext& ctx, const CombatPresentationInput& input);
 
     // 00490430: fire, 300 ms, impact on the final hex, 300 ms, then the stack question or result.
+    // `unitIdx` is the attacker: both pairs play its voices ([0x5e1730]). `counterFire` is the counter-battery
+    // pair (490f9b..4911c7): from the final hex to the attack-from hex, its muzzle mirrored.
     struct RangedShot {
         int unitIdx, from, target;
+        bool counterFire = false;
         bool impact = false;
         double elapsed = 0;
     };
     std::optional<RangedShot> rangedShot_;
     bool firedBeforeQuestion_ = false;
-    void startRangedShot(int unitIdx, int from, int target);
+    void startRangedShot(int unitIdx, int from, int target, bool counterFire = false);
     void advanceRangedShot(AppContext& ctx, double dtSeconds);
     void drawRangedShot(IndexedFramebuffer& fb) const;
 

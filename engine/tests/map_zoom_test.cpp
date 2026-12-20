@@ -20,6 +20,59 @@ void installHalfArt(test::Harness& h) {
 }
 }  // namespace
 
+TEST_CASE("#308: the counter-battery pair draws the gun's mirrored muzzle on the final hex, then the burst on the "
+          "attacker's hex (4910f4..49114a, 491178)", "[map-zoom][duel308]") {
+    test::Harness h;
+    installHalfArt(h);
+    const auto pics = test::bundledGamePaths().picsDir();
+    for (const char* file : {"MOUSE01.LBM", "MAPBITS.LBM", "HALFBITS.LBM"})
+        std::filesystem::copy_file(pics / file, h.dir / "PICS" / file, std::filesystem::copy_options::overwrite_existing);
+    for (bool half : {false, true}) for (int side : {0, 1}) {
+        CAPTURE(half, side);
+        BattleScreen s(test::makeTestModel());
+        s.enter(h.ctx);
+        test::pressEnter(s, h.ctx);
+        if (half) s.handleEvent(h.ctx, UiEvent::text('z'));
+        REQUIRE(s.camera()->halfZoom() == half);
+        AttackResult r;
+        r.ok = true;
+        r.dispatch = CombatDispatch::kRangedMutual;
+        r.counterBatteryShots = {{.gunIdx = 1 - side}};
+        r.attackerIdx = side;
+        r.defenderIdx = 1 - side;
+        r.attackerHexIdAtStart = s.model().state.units[side].hexId;
+        r.defenderHexIdAtStart = s.model().state.units[1 - side].hexId;
+        const auto checkCut = [&](const char* file, Rect cut, int hex, int offset) {
+            IndexedFramebuffer fb;
+            s.render(h.ctx, fb);
+            const auto pos = hexToScreen(*s.camera(), hex / 100, hex % 100);
+            const auto sheet = loadLbm(pics / file);
+            int ink = 0, matched = 0;
+            for (int y = 0; y < cut.h; ++y) for (int x = 0; x < cut.w; ++x) {
+                const auto pixel = sheet.pixels[(cut.y + y) * sheet.width + cut.x + x];
+                if (!pixel) continue;
+                ++ink;
+                if (fb.pixel(pos.x + offset + x, pos.y + y) == pixel) ++matched;
+            }
+            CHECK(ink > 0);
+            CHECK(matched == ink);
+        };
+        s.presentAttackResult(h.ctx, r);
+        s.update(h.ctx, .300);
+        s.update(h.ctx, .300);  // the attacker's pair is done; the gun's starts
+        REQUIRE(s.shellAnimating());
+        // The current player's mirror: side 0 draws the side-1 cut shifted left, side 1 the side-0 cut right.
+        const int mirrored = 1 - side;
+        checkCut("MOUSE01.LBM", half ? Rect{mirrored ? 206 : 170, 399, 27, 32} : Rect{mirrored ? 86 : 16, 386, 55, 67},
+                 r.defenderHexIdAtStart, (mirrored ? -1 : 1) * (half ? 18 : 45));
+        s.update(h.ctx, .300);
+        checkCut(half ? "HALFBITS.LBM" : "MAPBITS.LBM", half ? Rect{140, 180, 35, 30} : Rect{280, 360, 70, 60},
+                 r.attackerHexIdAtStart, 0);
+        s.update(h.ctx, .300);
+        CHECK_FALSE(s.shellAnimating());
+    }
+}
+
 TEST_CASE("#308: firing and impact draw the keyed cuts at both scales and wait 300 ms each", "[map-zoom]") {
     test::Harness h;
     installHalfArt(h);
