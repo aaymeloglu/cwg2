@@ -244,7 +244,14 @@ SupplyTier unitResupplyDefault(const std::array<SupplyTierOption, 5>& ladder, in
 // undoable). The recovery is 00466b80's fixed f(N, p) (stat_roller.h): no stream draws.
 // `rolls`: the player's difficulty and the turn's day-phase boost (no log: rest
 // and dig-in print no DEC| line).
-OrderResult applyDigIn(BattleState& state, int unitIdx, const SpreadTable& unitTypes, ScenarioMap& map,
+// A human Engineer's bridge (004bc390 case 0) consumes it: after the build and the MP zero, 0046c670
+// deletes it (BattleState::deleteFromRoster), and its tail ends the battle when that empties the side
+// (sideEliminated; DEVIATION #83 as for the board exit, the deleted unit's own side is tested).
+struct DigInResult : OrderResult {
+    bool engineerConsumed = false;
+    bool sideEliminated = false;
+};
+DigInResult applyDigIn(BattleState& state, int unitIdx, const SpreadTable& unitTypes, ScenarioMap& map,
                        const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
                        const SpreadTable& weapons, SupplyTier tier, const StatRollInputs& rolls, UndoStack* undo);
 // 004bad20 uses 004bbbc0/004bbf30 for an Engineer button. The command

@@ -429,14 +429,16 @@ OrderResult BattleScreenInput::issueRest(SupplyTier tier, const std::function<vo
     return result;
 }
 
-OrderResult BattleScreenInput::issueDigIn(SupplyTier tier, const std::function<void(double)>& holdAudio) {
+DigInResult BattleScreenInput::issueDigIn(SupplyTier tier, const std::function<void(double)>& holdAudio) {
     const std::optional<int> selected = ownSideSelection();
-    if (!selected) return {false, ""};
+    if (!selected) return {};
     const int unitIdx = *selected;
+    // 0044cda0 voices the unit before the order (44cdcd..44cdf0), so before a bridge deletes it.
+    const bool visible = model_.state.unitVisible(unitIdx);
 
     // Stage 9 Task 11: the real Prefs::difficulty + turn-schedule day-phase
     // boost (statRollInputsForRules), not literal-0 defaults.
-    const OrderResult result = applyDigIn(model_.state, unitIdx, unitTypes_, model_.set.map, tileInfo_,
+    const DigInResult result = applyDigIn(model_.state, unitIdx, unitTypes_, model_.set.map, tileInfo_,
                                           terrFx_, transFx_, weapons_, tier, statRollInputsForRules(), &undo_);
     if (!result.ok) {
         // A submitted Engineer order can fail 004bb9d0 after passing
@@ -452,10 +454,14 @@ OrderResult BattleScreenInput::issueDigIn(SupplyTier tier, const std::function<v
 
     hud_.setUndoEnabled(!undo_.empty());  // orders.h: applyDigIn CLEARS undo_ on success
     resetCharge(model_.state.currentSide);  // 0044cda0:25 -> input_SelectUnitAndSync -> 0042af20
+    if (result.engineerConsumed) {
+        if (visible) playUnitVoice(unitIdx, SoundFxAction::kDigin);
+        return result;
+    }
     model_.selectedUnit = unitIdx;  // input_SelectUnitAndSync returns to the acting unit (#131)
     recomputeMoveRange();  // MP just zeroed -> everything shades
     // 0044cda0 tests visibility (004b79b0) on both seats, including computer orders.
-    if (model_.state.unitVisible(unitIdx)) {
+    if (visible) {
         refreshUnitMorale(model_.state, unitIdx, ruleTables());  // 44ce48, after the Dig In credit
         playUnitVoice(unitIdx, SoundFxAction::kDigin);
         if (holdAudio) holdAudio(0.300);  // 44ce55, after the select and before the order tail

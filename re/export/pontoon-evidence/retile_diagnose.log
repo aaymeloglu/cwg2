@@ -1,0 +1,35 @@
+# #333 PR A corpus retile: every non-identical overlay hex (4321 of 207007; 202686 identical), grouped by
+# outcome and by the selector tests each authored overlay's own TILEINFO row fails on the authored cell.
+# 'passes' = the authored row passes but is not what came back. Input: CWG2_RETILE_LOG of the [corpus]
+# test 'corpus: 004995a0 on every overlay hex...'; run: retile_diagnose.py <log> <TRANSFX.TXT>
+   10  base tile changed    base 223 Trees: fails 00411660, 3 chosen   e.g. MCDL4H 1008 base tile changed
+    5  base tile changed    base 221 Trees: fails 00411660, 1 chosen   e.g. CHICK3H 1512 base tile changed
+    5  base tile changed    base 247 Trees: fails 00411660, 28 chosen   e.g. MCDL4H 516 base tile changed
+    5  base tile changed    base 244 Trees: fails 00411660, 25 chosen   e.g. MCDL4H 517 base tile changed
+    5  base tile changed    0x8000 Tree Overlay: base; base 5 Grass: fails 00411660, 4 chosen   e.g. MCDL4H 909 base tile changed
+    5  base tile changed    0x20 Stream: base; 0x8000 Tree Overlay: base; base 5 Grass: fails 00411660, 4 chosen   e.g. MCDL4H 1209 base tile changed
+    5  base tile changed    base 259 Trees: fails 00411660, 40 chosen   e.g. WINC2H 1721 base tile changed
+  338  failed               0x80 Coast: pattern   e.g. 2VICKS1 1109 failed
+   94  failed               0x20 Stream: coast; 0x80 Coast/Delta: passes   e.g. 2VICKS1 2223 failed
+   48  failed               0x80 Coast: pattern,coastcol   e.g. 2VICKS1 810 failed
+   25  failed               0x80 Coast: road; 0x100 Road: coast   e.g. CHAT2H 2752 failed
+   25  failed               0x100 Road: coast   e.g. HARP2H 2677 failed
+   20  failed               0x100 Special Road: trans,roadcol; 0x200 Major Road: trans; 0x400 Rail: trans   e.g. CHEAT4H 4152 failed
+   20  failed               0x100 Special Road: trans,roadcol; 0x200 Major Road: trans   e.g. CHEAT4H 4654 failed
+   18  failed               0x80 Coast: road; 0x200 Major Road: coast   e.g. SHILOH4H 5622 failed
+   10  failed               0x80 Coast/Delta: pattern   e.g. CROSS2H 5655 failed
+   10  failed               0x200 Major Road: stream4990e0   e.g. WINC2H 1307 failed
+    9  failed               0x100 Road/Bridge: coast   e.g. SHILOH4H 5841 failed
+    9  failed               0x20 Stream: coast; 0x80 Coast: passes   e.g. SHILOH4H 5851 failed
+    7  failed               0x400 Rail: coast   e.g. HARP2H 4849 failed
+    6  failed               0x100 Special Road: roadcol,coast   e.g. WASH1 1340 failed
+    6  failed               0x80 Coast: road; 0x100 Special Road: roadcol,coast   e.g. WASH1 1442 failed
+    6  failed               0x200 Major Road: coast   e.g. WASH1 4844 failed
+ 2956  no case (Rocky Knoll, Tree/Swamp) 0x40000 Tree/Swamp: no case   e.g. 2VICKS1 1030 no case (Rocky Knoll, Tree/Swamp)
+  390  no case (Rocky Knoll, Tree/Swamp) 0x10000 Rocky Knoll: no case   e.g. CHAT2H 2584 no case (Rocky Knoll, Tree/Swamp)
+  192  variant              0x80 Coast: coastcol   e.g. 2VICKS1 432 variant
+   35  variant              0x20 Stream: base   e.g. MCDL4H 1014 variant
+   30  variant              0x100 Road: base   e.g. MCDL4H 1205 variant
+   25  variant              0x40 River: base   e.g. MCDL4H 306 variant
+    1  variant              0x200 Major Road: stream4990e0   e.g. TUTORIAL 522 variant
+    1  variant              0x200 Major Road: passes   e.g. TUTORIAL 2608 variant

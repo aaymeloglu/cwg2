@@ -5,7 +5,7 @@
 #include <unordered_set>
 
 #include "gamedata/roster.h"
-#include "rules/abatis_strip.h"  // kAbatisTerrFxBit
+#include "rules/terrain_bits.h"  // terrain::kAbatis
 #include "rules/combat.h"        // hexDistance, withinWeaponReach; unitClassOf, weaponIntCol via combat_basics.h
 #include "rules/fire_estimate.h"
 #include "rules/los.h"            // losHexToHex -- 00437f10's fire-richness LOS filter
@@ -730,10 +730,10 @@ int scoreEngineerHex(const BattleState& state, int unitIdx, int hexId, int globa
     const int dist = hexDistance(u.hexId, hexId);
     int score = 10 / (dist + 1);
     if (globalStrategy == 0) {  // Attack [RE, PINNED polarity]
-        if (structureTargetPresent && hasDirectStruct && (mask & kAbatisTerrFxBit) != 0 && hexEmpty) score += 0x96;
+        if (structureTargetPresent && hasDirectStruct && (mask & terrain::kAbatis) != 0 && hexEmpty) score += 0x96;
         if (structureTargetPresent && (mask & 0x40) != 0 && hexEmpty) return score + 300;
     } else {  // Defend
-        if (structureTargetPresent && hasDirectStruct && (mask & kAbatisTerrFxBit) == 0 && hexEmpty) score += 0x96;
+        if (structureTargetPresent && hasDirectStruct && (mask & terrain::kAbatis) == 0 && hexEmpty) score += 0x96;
     }
     return score;
 }

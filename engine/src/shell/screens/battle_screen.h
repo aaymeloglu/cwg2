@@ -218,10 +218,14 @@ public:
     const std::unordered_set<int>* devAttackRangePtr() const { return input_.attackRangePtr(); }
     // Stage 6 Task 8.5 dev/test seams, same class of flag as devIssueMove.
     OrderResult devIssueFormationToggle() { return input_.issueFormationToggle(); }
-    // The AI's Dig In: 00476e60 case 4 submits tier 0x411 (Full) with no ladder (476f22).
+    // The AI's Dig In: 00476e60 case 4 submits tier 0x411 (Full) with no ladder (476f22). The original's
+    // computer can also send works (476f7c..476fb0, via the unported 00439a90 redirect, #17); the port's
+    // never does (applyDigIn), so this skips the bridge tail. A human order goes through the overload.
     OrderResult devIssueDigIn(const std::function<void(double)>& holdAudio = {}) {
         return input_.issueDigIn(SupplyTier::kFull, holdAudio);
     }
+    // The human's Dig In at Full tier, with a bridge's selection and queue tail (main.cpp's --digin).
+    OrderResult devIssueDigIn(AppContext& ctx) { return issueDigInOrder(ctx, SupplyTier::kFull); }
     void devOpenRestModal(AppContext& ctx) { openUnitResupplyModal(ctx, PendingResupply::kRest); }
     // Selects `hexId`'s first occupant directly (bypassing pixelToHex) --
     // main.cpp's --select dev flag has hex coordinates, not screen pixels,
@@ -636,6 +640,8 @@ private:
     // The order itself at `tier`: Dig In through input_.issueDigIn, Rest through input_.issueRest. A refused
     // Rest (only an unaffordable tier: the button pre-checked) shows its hint.
     void applyResupplyOrder(AppContext& ctx, PendingResupply order, SupplyTier tier);
+    // Dig In through input_.issueDigIn, and finishBridge when a human Engineer's bridge deleted it.
+    DigInResult issueDigInOrder(AppContext& ctx, SupplyTier tier);
     // The ladder for `order`: input_.prepareRestModal() validates the selection and computes the
     // pool/ladder; this wraps them in the shared ResupplyModal widget (also endTurn's bulk ladder).
     // No-op if no own-side unit is selected.
@@ -754,6 +760,9 @@ private:
     void openBoardExitModal();
     void onBoardExitModalDismissed(AppContext& ctx);
     void finishBoardExit(AppContext& ctx, bool yes);
+    // 004bc390 case 0 and 0044cda0's tail after a human Engineer's bridge has deleted it. `next` is the
+    // queue pick taken before the delete (4bc5e6).
+    void finishBridge(AppContext& ctx, int engineer, std::optional<int> next, bool sideEliminated);
     void presentAfterApproach(AppContext& ctx, const AttackResult& attack);
     // Stage 39 B1: the campaign battle-end save prompt, modal 0x66 -- 00483e50(0x66, 3, 4, "", string
     // 651), empty title, Yes/No. Yes opens Save As, and the panel's close (a save, a cancel, a failed

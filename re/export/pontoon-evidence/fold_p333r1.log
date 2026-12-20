@@ -1,0 +1,10 @@
+# P333-R1 fold check (2026-12-19): every non-river hex of every CD scenario (601,118), the probe, the
+# work and a hash of the seven cells after it, with FortPatch on its own row loop and u2 ORs (before) and
+# on overlay::placeFort with 00412950's rebuild (after). Rows: count, kind (2 build abatis, 3 clear, 4 ruin fort), probe, work.
+before sha256 a6ea3293ff5a57784dfe30e47e81175f57c61c09b4146df05cb8669bec08d420
+after  sha256 a6ea3293ff5a57784dfe30e47e81175f57c61c09b4146df05cb8669bec08d420
+237993 2 0 0
+358071 2 1 1
+3795 3 1 1
+1259 4 1 1
+# Rechecked after the fix round (FortPatch drops its fort slots with overlay::drop, shared terrain bits): the dump is again identical to 'before'.

@@ -18,9 +18,10 @@ namespace cwg2 {
 inline constexpr int kOutcomeActive = 0;
 inline constexpr int kOutcomeRouted = 2;
 inline constexpr int kOutcomeRemoved = 5;  // trapped and removed (00498be0 498e1f)
-// Port-only: the unit left the board through its supply hex ('E', 0044cfa0; rules/board_exit.h). The
-// original deletes the record (0046c670 at 44d075); the port keeps the slot with this outcome and
-// men 0. Not a casualty. Negative because +0xac can hold any count >= 0: besides 0..5, 0048c510's
+// Port-only: the record was deleted outside an attack (BattleState::deleteFromRoster): the unit left the
+// board through its supply hex ('E', 0044cfa0; rules/board_exit.h) or became a pontoon bridge (004bc390,
+// rules/river_works.h). The original deletes the record (0046c670); the port keeps the slot with this
+// outcome and men 0. Not a casualty. Negative because +0xac can hold any count >= 0: besides 0..5, 0048c510's
 // 48cd74 quirk stores a defender's men lost there (melee_resolution.cpp applyAttackerOutcome).
 inline constexpr int kOutcomeExited = -1;
 
@@ -349,6 +350,10 @@ struct BattleState {
     std::vector<int> abatisStrippedHexes;
     std::vector<int> abatisBuiltHexes;
     std::vector<int> ruinedFortHexes;
+    // Every river hex an Engineer bridged or unbridged (004bc390 cases 0 and 1, rules/river_works.h), in
+    // order, repeats kept: each entry toggles that hex's pontoon. The retile is not undone by its
+    // reverse, so the edits replay in order rather than as a net set.
+    std::vector<int> pontoonEdits;
 
     static bool occupiesBoard(const BattleUnit& unit) {
         return unit.men > 0 && unit.arrivalTurn == 0 && unit.hexId >= 0 && unit.hexId < 10000;
@@ -370,6 +375,11 @@ struct BattleState {
     int meleeVpCountAt(const ScenarioMap& map, int hexId) const;
     void setMeleeVpCount(int hexId, int n) { meleeVpCounts[hexId] = n; }
     std::optional<int> stateIndexForRoster(int rosterIndex) const;
+    // The roster index of the record that follows `rosterIndex` in the original's roster: the next index
+    // 0046c670 has not deleted (removedFromRoster). A pending reinforcement or an other-side unit is
+    // still a record. A row off the board at start (hex 99999, no arrival turn) is dropped by
+    // buildBattleState and would count as a record too; no shipped .UDT has one.
+    int nextRosterRecordAfter(int rosterIndex) const;
     // A unit whose outcome is 5 is gone from the original's roster: every combat wrapper tests
     // +0xac == 5 after the attack and calls 0046c670 (48b7da/48b7e4 and the matching sites in each
     // wrapper). The port keeps the slot (kOutcomeRemoved). A unit destroyed by casualties alone (men 0,
@@ -414,6 +424,10 @@ struct BattleState {
     // Original removal clears the hex (00498be0 -> 004974c0). The port keeps
     // its stable slot/last hex for reports but excludes it from occupancy.
     void evictUnit(int unitIdx);
+    // 0046c670 outside an attack (the 'E' exit, the Engineer's bridge): the port keeps the slot as
+    // kOutcomeExited with men 0, evicted from its hex, and keeps the men for the org write-back that
+    // 004ae1d0 makes at the delete (menAtRemoval). The cells re-sort by roster (46c7d0 -> 00412b90).
+    void deleteFromRoster(int unitIdx);
 
     // 00412b90 visits every cell after roster deletion, Undo and load.
     // Membership is already current, so only stacked hexes need work.

@@ -596,20 +596,33 @@ OrderResult checkRest(const BattleState& state, int unitIdx, const SpreadTable& 
     return {true, ""};
 }
 
-OrderResult applyDigIn(BattleState& state, int unitIdx, const SpreadTable& unitTypes, ScenarioMap& map,
+DigInResult applyDigIn(BattleState& state, int unitIdx, const SpreadTable& unitTypes, ScenarioMap& map,
                        const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
                        const SpreadTable& weapons, SupplyTier tier, const StatRollInputs& rolls, UndoStack* undo) {
-    const OrderResult legal = checkDigIn(state, unitIdx, unitTypes, map, tileInfo, terrFx, transFx);
-    if (!legal.ok) return legal;
+    DigInResult result;
+    if (const OrderResult legal = checkDigIn(state, unitIdx, unitTypes, map, tileInfo, terrFx, transFx); !legal.ok) {
+        static_cast<OrderResult&>(result) = legal;
+        return result;
+    }
     BattleUnit& unit = state.units[size_t(unitIdx)];
+    result.ok = true;
 
-    // 004bad20 submits works for a human engineer. The computer's
-    // action 4 passes the same probe but sends an ordinary D (476f22).
+    // 004bad20 submits works for a human engineer. The computer's action 4 sends an ordinary D (476f22)
+    // when 004bb9d0 passes; the original also sends works (476f7c..476fb0) for a dug-in Engineer reached
+    // through ai_DrlRedirectEngineer (00439a90), which the port does not have (#17).
     if (unitClassOf(unit, unitTypes) == 2 && !state.aiControlled[size_t(unit.side)]) {
-        if (!engineerWorkAt(state, map, tileInfo, transFx, unit.hexId)) return {false, "Cannot change terrain"};
-        unit.mp = 0;
+        const MapHex* hex = hexAt(map, unit.hexId);
+        const bool bridge = hex && engineerWorkCase(*hex) == EngineerWork::kBuildPontoon;
+        if (!engineerWorkAt(state, map, tileInfo, transFx, unit.hexId)) return {{false, "Cannot change terrain"}};
+        unit.mp = 0;  // 4bc5d9
+        if (bridge) {
+            // 4bc5f5: 0046c670 deletes the Engineer.
+            state.deleteFromRoster(unitIdx);
+            result.engineerConsumed = true;
+            result.sideEliminated = !sideHasLivingUnits(state, unit.side);
+        }
         if (undo) undo->clear();
-        return {true, ""};
+        return result;
     }
 
     // 004bc690 consumes supply before applying the stat buff.
@@ -625,7 +638,7 @@ OrderResult applyDigIn(BattleState& state, int unitIdx, const SpreadTable& unitT
     unit.mp = 0;
 
     if (undo) undo->clear();
-    return {true, ""};
+    return result;
 }
 
 OrderResult applyRest(BattleState& state, int unitIdx, const SpreadTable& unitTypes, const ScenarioMap& map,
@@ -738,24 +751,6 @@ IdleAutoRestResult sweepIdleUnitsForAutoRest(BattleState& state, int side, const
     return result;
 }
 
-namespace {
-
-// The roster index of the record that follows `rosterIndex` in the original's roster: the next index
-// 0046c670 has not deleted (BattleState::removedFromRoster). A pending reinforcement or an other-side
-// unit is still a record. A row off the board at start (hex 99999, no arrival turn) is dropped by
-// buildBattleState and would count as a record too; no shipped .UDT has one.
-int nextRosterRecordAfter(const BattleState& state, int rosterIndex) {
-    if (rosterIndex < 0) return -1;
-    int next = rosterIndex + 1;
-    for (;;) {
-        const std::optional<int> idx = state.stateIndexForRoster(next);
-        if (!idx || !state.removedFromRoster(state.units[size_t(*idx)])) return next;
-        ++next;
-    }
-}
-
-}  // namespace
-
 RoutedRallyResult sweepRoutedUnitsForRally(BattleState& state, int side, const SpreadTable& unitTypes,
                                            const SpreadTable& weapons, const ScenarioMap& map,
                                            const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
@@ -828,7 +823,7 @@ RoutedRallyResult sweepRoutedUnitsForRally(BattleState& state, int side, const S
                 // #84: a deleted unit shifts every later record down one slot, and the loop still steps
                 // `add esi, 0xf8; inc ebx` (497fdd..497fe3), so the next record is never visited:
                 // no settle, no rally roll, none of its draws.
-                skipRoster = nextRosterRecordAfter(state, state.units[i].rosterIndex);
+                skipRoster = state.nextRosterRecordAfter(state.units[i].rosterIndex);
                 // #83: 0046c670's tail ends the battle when the side has no unit left (004c08b0,
                 // 46c810). DEVIATION: the original reads +0xb4 of the record now at the deleted
                 // slot (46c7e4..46c7fb, after the shift), the next record's side, so an emptied

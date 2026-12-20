@@ -1,0 +1,63 @@
+# #333 sweep attribution (2026-12-19), fix/pontoon 702b242 rebased on main fc3b6f5, against a sweep of main
+# fc3b6f5 built in a scratch worktree. Temporary stderr lines in checkDigIn (removed before commit) print
+# every class-2 probe on a river hex (u2 & 0x40): works = canWorkAt, terrain = Dig In? for the unit's
+# formation, mp = untouched MP. A probe with all three 1 is a Dig In the computer may now make.
+#
+# Per campaign: same/DIFF against main, whether the instrumented run equals the clean sweep, and the
+# count of allowed river Dig Ins.
+same 62_EAST_0 clean-equal allowed 0 probes 0
+same 62_EAST_1 clean-equal allowed 0 probes 0
+same 63_TENN_0 clean-equal allowed 0 probes 0
+same 63_TENN_1 clean-equal allowed 0 probes 0
+same ALL_WAR_0 clean-equal allowed 0 probes 0
+same ALL_WAR_1 clean-equal allowed 0 probes 0
+same ALLEAST_0 clean-equal allowed 0 probes 0
+same ALLEAST_1 clean-equal allowed 0 probes 0
+same ALLWEST_0 clean-equal allowed 0 probes 0
+same ALLWEST_1 clean-equal allowed 0 probes 0
+same ATLANTA_0 clean-equal allowed 0 probes 0
+same ATLANTA_1 clean-equal allowed 0 probes 0
+DIFF BIGEAST_0 clean-equal allowed 2 probes 4
+DIFF BIGEAST_1 clean-equal allowed 2 probes 4
+DIFF BIGWAR_0 clean-equal allowed 2 probes 4
+DIFF BIGWAR_1 clean-equal allowed 2 probes 4
+same BIGWEST_0 clean-equal allowed 0 probes 0
+same BIGWEST_1 clean-equal allowed 0 probes 0
+same BULLRUN_0 clean-equal allowed 0 probes 0
+same BULLRUN_1 clean-equal allowed 0 probes 0
+same LEES1ST_0 clean-equal allowed 0 probes 0
+same LEES1ST_1 clean-equal allowed 0 probes 0
+same LEES2ND_0 clean-equal allowed 0 probes 0
+same LEES2ND_1 clean-equal allowed 0 probes 0
+same PENINSU_0 clean-equal allowed 0 probes 0
+same PENINSU_1 clean-equal allowed 0 probes 0
+same SHILOH_0 clean-equal allowed 0 probes 0
+same SHILOH_1 clean-equal allowed 0 probes 0
+same VALLEY_0 clean-equal allowed 0 probes 0
+same VALLEY_1 clean-equal allowed 0 probes 0
+same VICKS_0 clean-equal allowed 0 probes 0
+same VICKS_1 clean-equal allowed 0 probes 0
+same WILDERN_0 clean-equal allowed 0 probes 0
+same WILDERN_1 clean-equal allowed 0 probes 0
+#
+# Every river probe in the differing campaigns:
+== BIGEAST_0
+RIVER-PROBE turn 14 side 0 unit roster 27 hex 4229 u2 0x8041 form 0 works 1 terrain 0 mp 1
+RIVER-PROBE turn 15 side 0 unit roster 27 hex 4229 u2 0x8041 form 1 works 1 terrain 1 mp 1
+RIVER-PROBE turn 30 side 0 unit roster 27 hex 4332 u2 0x8041 form 0 works 1 terrain 0 mp 1
+RIVER-PROBE turn 31 side 0 unit roster 27 hex 4332 u2 0x8041 form 1 works 1 terrain 1 mp 1
+== BIGEAST_1
+RIVER-PROBE turn 14 side 0 unit roster 27 hex 4229 u2 0x8041 form 0 works 1 terrain 0 mp 1
+RIVER-PROBE turn 15 side 0 unit roster 27 hex 4229 u2 0x8041 form 1 works 1 terrain 1 mp 1
+RIVER-PROBE turn 30 side 0 unit roster 27 hex 4332 u2 0x8041 form 0 works 1 terrain 0 mp 1
+RIVER-PROBE turn 31 side 0 unit roster 27 hex 4332 u2 0x8041 form 1 works 1 terrain 1 mp 1
+== BIGWAR_0
+RIVER-PROBE turn 14 side 0 unit roster 27 hex 4229 u2 0x8041 form 0 works 1 terrain 0 mp 1
+RIVER-PROBE turn 15 side 0 unit roster 27 hex 4229 u2 0x8041 form 1 works 1 terrain 1 mp 1
+RIVER-PROBE turn 30 side 0 unit roster 27 hex 4332 u2 0x8041 form 0 works 1 terrain 0 mp 1
+RIVER-PROBE turn 31 side 0 unit roster 27 hex 4332 u2 0x8041 form 1 works 1 terrain 1 mp 1
+== BIGWAR_1
+RIVER-PROBE turn 14 side 0 unit roster 27 hex 4229 u2 0x8041 form 0 works 1 terrain 0 mp 1
+RIVER-PROBE turn 15 side 0 unit roster 27 hex 4229 u2 0x8041 form 1 works 1 terrain 1 mp 1
+RIVER-PROBE turn 30 side 0 unit roster 27 hex 4332 u2 0x8041 form 0 works 1 terrain 0 mp 1
+RIVER-PROBE turn 31 side 0 unit roster 27 hex 4332 u2 0x8041 form 1 works 1 terrain 1 mp 1

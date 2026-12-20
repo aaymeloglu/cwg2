@@ -76,6 +76,12 @@ and its resume was not traced. A file older than 6, or a 6 without `[campaign]`,
 The optional `[vp]` key `orig_VP=` preserves the AI's starting points (#171).
 A file without the key takes the scenario's `VP=` pair on restore.
 
+Version 10 carries river works in `[map]`. The optional key
+`pontoonedits=` lists every bridge built or taken down, as hex IDs in the
+order they happened; a hex repeats when it is built and later taken down.
+Restore replays them on the fresh scenario map after the abatis and fort
+edits. Earlier versions have no river works.
+
 Version 9 preserves battle panel edits. The optional unit key `nameedit=`
 holds a quoted name, including an intentional empty string. The last edit
 to a shared organization also sets its `name=`. For leaders, `renamed=1`

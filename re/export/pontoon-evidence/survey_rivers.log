@@ -1,0 +1,3 @@
+river hexes: {'river': 14344, 'no pontoon tile': 1836, 'buildable': 11494, 'pontoon already': 62, 'no TRANSFX row': 952}
+scenarios with rivers: 162 of 213
+overlay masks on river hexes: {'0x40': 14344, '0x8000': 1676, '0x100': 387, '0x200': 339, '0x80': 150, '0x400': 90, '0x1000': 80, '0x2000': 62, '0x800': 25}

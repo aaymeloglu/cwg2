@@ -624,7 +624,7 @@ int runScreenshotMode(const GameDataPaths& paths, BattleModel model, const std::
     }
     if (digin) {
         if (auto* battle = dynamic_cast<BattleScreen*>(screens.current())) {
-            const OrderResult r = battle->devIssueDigIn();
+            const OrderResult r = battle->devIssueDigIn(ctx);
             std::fprintf(stderr, "--digin: %s%s%s\n", r.ok ? "ok" : "rejected",
                         r.reason.empty() ? "" : " -- ", r.reason.c_str());
         }

@@ -308,7 +308,8 @@ RestoredSave restoreSave(const GameDataPaths& paths, const std::filesystem::path
                                ? loadCarriedCampaignBattle(paths, manifest, campaign->army)
                                : loadScenarioSet(paths, manifest);
     TransFxTable trans;
-    if (!save.state.abatisBuiltHexes.empty() || !save.state.ruinedFortHexes.empty())
+    if (!save.state.abatisBuiltHexes.empty() || !save.state.ruinedFortHexes.empty() ||
+        !save.state.pontoonEdits.empty())
         trans = loadTransFx(paths.spreadDir() / "TRANSFX.TXT");
     RestoredBattle battle = restoreBattle(save, std::move(scenario),
                                           loadTileInfo(paths.spreadDir() / "TILEINFO.TXT"), trans);
