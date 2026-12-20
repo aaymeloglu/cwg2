@@ -58,9 +58,10 @@ enum class GamePhase {
     // FUN_00449030(...)`) and shows the briefing INSIDE g_CurrentPhase
     // 0x3e0/0x3e2. The briefing's OWN start button is a second, separate
     // click inside that overlay (FUN_00449030's WM_COMMAND wParam==3
-    // handler): it calls FUN_004ddca0, which synchronously cascades into
-    // FUN_0042c4a0 -> save_ReadScnFile + state_ChangePhase(0x3a0)=Battle,
-    // all in one call -- not a further phase-gated step.
+    // handler): in 0x3e2, the shipped scenarios, it submits command G type 7,
+    // which loads the .NSC (00449ba0 -> 00405080 -> 004bf710(0)); the 0x3e0
+    // branch's FUN_004ddca0 -> FUN_0042c4a0 serves the unshipped .scn family.
+    // Neither is a further phase-gated step.
     // (An earlier guess pinned g_CurrentPhase 0x3dd here -- WRONG: that phase
     // is ui_GeneralsWndProc 0042c8b0, a mid-battle "Reinforcements Report"
     // panel with side-by-side portraits at (0x1e6,0x96)/(0x21a,0x96) and its

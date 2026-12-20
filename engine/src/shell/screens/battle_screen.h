@@ -398,6 +398,8 @@ private:
     // modem, net and binary-save-load code write that side, so in single-player
     // it stays 0 and the original refuses only side 1's AI half. The port refuses
     // every AI half. With both sides AI, side 0's half passes, as in the original.
+    // A mouse click on the strip never gets this far on a computer half: the frame
+    // is disabled (#405, routeEvent). Menu commands and accelerators still use it.
     bool panelClicksRefused() const {
         const auto& ai = model_.state.aiControlled;
         if (!aiControlsCurrentSide()) return false;
@@ -760,6 +762,8 @@ private:
     // handleEvent's MouseMove branch) rather than re-testing the same rects
     // here -- one source of truth for "is (x,y) HUD chrome", not two.
     void updateCursor(AppContext&, bool overChrome) const;
+    // Scrolls the camera while the pointer sits on a screen edge (004d2eb0); update()'s tail.
+    void edgeScroll(AppContext&, double dtSeconds);
 
     // Recenters the camera on `hexId` (the same FUN_004b7660-equivalent
     // formula centerCameraOnFirstPlayerUnit already uses) iff `hexId` falls

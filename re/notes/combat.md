@@ -9223,8 +9223,8 @@ Raw bytes (`004756e0..475733`, `004665b6..4665fb`); constants from the PE: `[0x4
   `004d03b0`'s case 0x9cab, which only stores `g_GameType = 3` and writes no net count. So the count is > 1
   only inside a modem/network/PBM session. Every single-machine game type (0–3, 10–12) runs
   004756e0's side test.
-- **`[0x5f4e58]`** (g_AiAutoPlay), single-machine writers: `0042c4a0` (scenario load), `004bf710` /
-  `004c4050` (per half; ai.md "Seat encoding"), and the resets in `004c0800` (battle end), `00458d30`
+- **`[0x5f4e58]`** (g_AiAutoPlay), single-machine writers: `0042c4a0` (the unshipped `.scn` start), `004bf710` /
+  `004c4050` (per half, and the opening half through `00405080`; ai.md "Seat encoding"), and the resets in `004c0800` (battle end), `00458d30`
   (campaign finish), `0049f370` (a reset to 0; not identified, callers `0041a250`/`0041f0b0`) and
   `0044de40` (quit to menu, reached from 0044d0e0's abort path). The rest (`0041ea90`, `00456870`,
   `00456930` at `456d78`, `00457200`, `00457da0`, `004a1780`) are classified as modem/net code from their

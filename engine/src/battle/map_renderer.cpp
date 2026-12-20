@@ -585,7 +585,7 @@ void MapRenderer::drawOccupant(IndexedFramebuffer& fb, const BattleModel& model,
     // 004d9180: marker follows the live attachment. Only reassignment
     // enlarges it, including the hold on the new carrier after the order.
     // The viewer follows hotseat handovers and stays fixed during an AI
-    // turn. The other gate (leader +0x8c) is zero in shipped data (#368).
+    // turn. The other gate (leader +0x8c) is 0 in shipped data and never set in a battle (#368).
     if (bu.attachedOrgIdx >= 0 && bu.side == model.state.viewerSide()) {
         const auto marker = model.placingCommanderOrg == bu.attachedOrgIdx
                                 ? mapBits_->orgMarkerSelected()

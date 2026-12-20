@@ -6252,11 +6252,12 @@ TEST_CASE("#249: ButtonBar2 refuses the menu toggle before feedback on a blocked
             CHECK(s.menuBar().barVisible() == (visible != allowed));
         }
     };
+    // Every computer half disables the frame, so the click never reaches 004869b0 (#405).
     for (int side : {0, 1}) {
         check({false, false}, side, true);
         check({false, true}, side, side == 0);
-        check({true, false}, side, side == 1);  // deviation 30 (#252)
-        check({true, true}, side, side == 0);
+        check({true, false}, side, side == 1);
+        check({true, true}, side, false);
     }
 }
 
@@ -6280,7 +6281,7 @@ TEST_CASE("Task 14: the menu bar opens the Command Tent directly") {
 // 004869b0(1) passes (004d03b0, 4d0a7e..4d0a9b); the HUD button (0048a110, zone 0x35a) tests
 // 004869b0(1) alone, which the port reads as panelClicksRefused(). The tent shows the current
 // player's side (004caeb0:62). The button on the Confederate AI's half while the human plays the
-// Union is refused by deviation 30 (#252); the original would open it.
+// Union is refused because the frame is disabled on every computer half (#405), as in the original.
 namespace {
 struct TentOpen {
     bool menu = false, button = false, ctrlC = false;
@@ -6395,12 +6396,12 @@ TEST_CASE("#246: in hotseat the tent opens on either half, showing the current p
     }
 }
 
-TEST_CASE("#246: with both sides AI the button passes on side 0's half; the menu also needs the picked side",
+TEST_CASE("#246: with both sides AI the menu opens on the picked side 0's half; the button never does",
           "[battle_screen]") {
     CHECK(tentOpens({true, true}, 0, 0).menu);
-    CHECK(tentOpens({true, true}, 0, 0).button);
+    CHECK_FALSE(tentOpens({true, true}, 0, 0).button);  // the frame is disabled on every computer half (#405)
     CHECK_FALSE(tentOpens({true, true}, 1, 0).menu);  // g_CampaignSideFlag 1 != g_CurrentPlayer 0
-    CHECK(tentOpens({true, true}, 1, 0).button);
+    CHECK_FALSE(tentOpens({true, true}, 1, 0).button);
     CHECK_FALSE(tentOpens({true, true}, 1, 1).menu);  // 004869b0(1): g_LocalPlayerSide stays 0
     CHECK_FALSE(tentOpens({true, true}, 1, 1).button);
 }
@@ -6523,6 +6524,204 @@ TEST_CASE("#283: HUD End Turn and Undo cannot interfere with a computer opening 
     }
 }
 
+// #405: 004bf710 disables the frame [005f417c] on every computer half, the opening one included
+// (00405080 -> 004bf710(0)), so neither the frame (its menu bar) nor any child window (the strip, the
+// map) takes a click. The human's half is a positive control.
+TEST_CASE("#405: no strip control, map right-click or menu bar click works on a computer opening or handover",
+          "[hud405]") {
+    using Row = BattleHud::PanelRow;
+    constexpr int leftStatX = 149, rightStatX = 320 + 160, statY = 398;  // the stat rows (Stage 34 #137)
+    for (int computerSide : {0, 1}) {
+        CAPTURE(computerSide);
+        Harness h;
+        installMenuFont(h.ctx);
+        BattleModel m = makeTestModel(1 - computerSide);
+        m.state.aiControlled[computerSide] = true;
+        BattleScreen s(std::move(m));
+        enterPastOpeningModal(s, h);
+        if (computerSide == 1) {
+            // The human's half first: the strip is live.
+            REQUIRE(s.model().state.currentSide == 0);
+            const int sounds = butpresses(s);
+            CHECK(pressHudButton(s, h.ctx, BattleHud::kZoomButtonIndex));
+            CHECK(butpresses(s) == sounds + 1);
+            s.handleEvent(h.ctx, UiEvent::mouseDown(leftStatX, statY));
+            CHECK(s.hud().rowExpanded(0, Row::kStat));
+            s.handleEvent(h.ctx, UiEvent::mouseDown(leftStatX, statY));
+            REQUIRE_FALSE(s.hud().rowExpanded(0, Row::kStat));
+            s.handleEvent(h.ctx, rightClickHex(*s.camera(), 10, 10));  // the Union unit
+            CHECK(s.hud().lastSelected(1) == 1);
+            s.devShowMenuBar();
+            s.handleEvent(h.ctx, clickHeaderOf(s.menuBar(), 1));
+            CHECK(s.menuBar().menuOpen());
+            s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));
+            REQUIRE(pressHudButton(s, h.ctx, BattleHud::kMenuButtonIndex));  // hide it again
+            REQUIRE_FALSE(s.menuBar().barVisible());
+            s.devFinishEndTurn(h.ctx);
+            drainAllModals(h, s);
+        }
+        REQUIRE(s.model().state.currentSide == computerSide);
+        REQUIRE(s.aiSelectUnit(computerSide));
+        REQUIRE(s.devIssueFormationToggle().ok);  // a pending order, so Undo has something to take
+        const BattleState before = s.model().state;
+        const int sounds = butpresses(s);
+        for (int index : {BattleHud::kDigInButtonIndex, BattleHud::kRestButtonIndex,
+                          BattleHud::kFormationButtonIndex, BattleHud::kTentButtonIndex,
+                          BattleHud::kMenuButtonIndex, BattleHud::kUndoButtonIndex, BattleHud::kZoomButtonIndex,
+                          BattleHud::kEndTurnButtonIndex}) {
+            CAPTURE(index);
+            CHECK_FALSE(pressHudButton(s, h.ctx, index));
+        }
+        for (int side : {0, 1}) {
+            const Rect icon = BattleHud::modeIconRect(side);
+            s.handleEvent(h.ctx, UiEvent::mouseDown(icon.x + icon.w / 2, icon.y + icon.h / 2));
+        }
+        for (const auto& [x, y] : {std::pair{leftStatX, statY}, std::pair{rightStatX, statY},
+                                   std::pair{40, statY}, std::pair{20, 428}}) {
+            s.handleEvent(h.ctx, UiEvent::mouseDown(x, y));
+            s.handleEvent(h.ctx, UiEvent::mouseUp(x, y));
+        }
+        CHECK(butpresses(s) == sounds);
+        CHECK_FALSE(s.menuBar().barVisible());
+
+        // The map: a right-click on the other side's unit inspects nothing.
+        const std::optional<int> selected = s.model().selectedUnit;
+        const int otherUnit = 1 - computerSide;  // unit 0 (Confederate) at 5,5; unit 1 (Union) at 10,10
+        const std::optional<int> otherLast = s.hud().lastSelected(otherUnit);  // its side's panel
+        s.handleEvent(h.ctx, computerSide == 0 ? rightClickHex(*s.camera(), 10, 10) : rightClickHex(*s.camera(), 5, 5));
+        CHECK(s.model().selectedUnit == selected);
+        CHECK(s.hud().lastSelected(otherUnit) == otherLast);
+
+        // The menu bar, already shown: its headers do not open.
+        s.devShowMenuBar();
+        s.handleEvent(h.ctx, clickHeaderOf(s.menuBar(), 1));
+        CHECK_FALSE(s.menuBar().menuOpen());
+
+        CHECK_FALSE(s.overlayOpen());
+        CHECK_FALSE(s.resupplyModalOpen());
+        CHECK(BattleScreenTestApi::nameChangeModal(s) == nullptr);
+        CHECK_FALSE(s.undoEmpty());
+        for (int side : {0, 1}) {
+            CHECK_FALSE(s.hud().rowExpanded(side, Row::kStat));
+            CHECK_FALSE(s.hud().rowExpanded(side, Row::kLeader));
+        }
+        CHECK(s.model().state == before);
+    }
+}
+
+// #405: edge scroll keeps running while the computer plays. 004d2eb0 reads GetCursorPos, not a window
+// message, from main_IdleTick on every half, and 00434a80 SendMessageA's the direction to the map, which
+// the disabled frame does not stop.
+TEST_CASE("#405: edge scroll works on a computer half", "[hud405]") {
+    for (const bool computerHalf : {false, true}) {
+        CAPTURE(computerHalf);
+        Harness h;
+        BattleModel m = makeTestModel(computerHalf ? 1 : 0);
+        m.state.aiControlled[computerHalf ? 0 : 1] = true;
+        BattleScreen s(std::move(m));
+        enterPastOpeningModal(s, h);
+        REQUIRE(s.model().state.currentSide == 0);
+        REQUIRE(s.aiControlled(0) == computerHalf);
+        const int col = s.camera()->scrollCol(), row = s.camera()->scrollRow();
+        s.handleEvent(h.ctx, UiEvent::mouseMove(639, 400));  // the right edge, over the strip
+        s.update(h.ctx, .001);
+        CHECK(s.camera()->scrollCol() == col + 1);
+        CHECK(s.camera()->scrollRow() == row);
+    }
+}
+
+// #405: the Overview is a popup above the frame and its children. Dragged over End Turn, a press on it
+// recentres (00432230) and never reaches the button beneath, on the human's half or the computer's.
+TEST_CASE("#405: a press on the Overview over End Turn recentres and does not end the half", "[hud405]") {
+    for (const bool computerHalf : {false, true}) {
+        CAPTURE(computerHalf);
+        Harness h;
+        BattleModel m = makeTestModel(computerHalf ? 1 : 0);
+        m.state.aiControlled[computerHalf ? 0 : 1] = true;
+        BattleScreen s(std::move(m));
+        enterPastOpeningModal(s, h);
+        REQUIRE(s.model().state.currentSide == 0);
+        const Rect endTurn = BattleHud::buttonRect(BattleHud::kEndTurnButtonIndex, 0);
+        // Drag the Overview by its caption so its content covers End Turn's centre.
+        const Rect mm = s.hud().minimapRect();
+        const int cx = endTurn.x + endTurn.w / 2, cy = endTurn.y + endTurn.h / 2;
+        s.handleEvent(h.ctx, UiEvent::mouseDown(mm.x + 5, mm.y + 2));
+        s.handleEvent(h.ctx, UiEvent::mouseMove(cx - 20 + 5, cy - 20 + 2));
+        s.handleEvent(h.ctx, UiEvent::mouseUp(cx - 20 + 5, cy - 20 + 2));
+        REQUIRE(s.hud().minimapContentRect().contains(cx, cy));
+        // Hovering there shows no button hint either.
+        s.handleEvent(h.ctx, UiEvent::mouseMove(cx, cy));
+        CHECK(s.hud().messageText() != BattleHud::buttonHint(BattleHud::kEndTurnButtonIndex));
+        const int col = s.camera()->scrollCol(), row = s.camera()->scrollRow();
+        const int sounds = butpresses(s);
+        s.handleEvent(h.ctx, UiEvent::mouseDown(cx, cy));
+        CHECK_FALSE(BattleScreenTestApi::finishButtonPress(s, h.ctx));
+        drainAllModals(h, s);
+        CHECK(butpresses(s) == sounds);
+        CHECK(s.model().state.currentSide == 0);
+        CHECK((s.camera()->scrollCol() != col || s.camera()->scrollRow() != row));
+    }
+}
+
+// #405: the Overview, an owned popup, sits above the frame's menu bar. Dragged over a menu header, a
+// press on it stays the Overview's on either half; no dropdown opens.
+TEST_CASE("#405: a press on the Overview over a menu header opens no dropdown", "[hud405]") {
+    for (const bool computerHalf : {false, true}) {
+        CAPTURE(computerHalf);
+        Harness h;
+        installMenuFont(h.ctx);
+        BattleModel m = makeTestModel(computerHalf ? 1 : 0);
+        m.state.aiControlled[computerHalf ? 0 : 1] = true;
+        BattleScreen s(std::move(m));
+        enterPastOpeningModal(s, h);
+        REQUIRE(s.model().state.currentSide == 0);
+        s.devShowMenuBar();
+        const Rect head = s.menuBar().headerRect(1);
+        const int hx = head.x + head.w / 2, hy = head.y + head.h / 2;
+        const Rect mm = s.hud().minimapRect();
+        s.handleEvent(h.ctx, UiEvent::mouseDown(mm.x + 5, mm.y + 2));  // its caption
+        s.handleEvent(h.ctx, UiEvent::mouseMove(hx + 5, 2));
+        s.handleEvent(h.ctx, UiEvent::mouseUp(hx + 5, 2));
+        REQUIRE(s.hud().minimapRect().contains(hx, hy));
+        s.handleEvent(h.ctx, UiEvent::mouseDown(hx, hy));
+        CHECK_FALSE(s.menuBar().menuOpen());
+        s.handleEvent(h.ctx, UiEvent::mouseUp(hx, hy));
+    }
+}
+
+// #405: EnableWindow(FALSE) at a computer handover sends WM_CANCELMODE, which closes an open dropdown.
+TEST_CASE("#405: a dropdown open when the human's half ends closes for the computer half", "[hud405]") {
+    Harness h;
+    installMenuFont(h.ctx);
+    BattleModel m = makeTestModel(0);
+    m.state.aiControlled[1] = true;
+    BattleScreen s(std::move(m));
+    enterPastOpeningModal(s, h);
+    s.devShowMenuBar(1);
+    REQUIRE(s.menuBar().menuOpen());
+    s.devFinishEndTurn(h.ctx);
+    REQUIRE(s.model().state.currentSide == 1);
+    CHECK_FALSE(s.menuBar().menuOpen());
+}
+
+// #405: the strip gets no WM_MOUSEMOVE on a computer half, so a button hint left from the human's half
+// gives way to the computer's status text.
+TEST_CASE("#405: a button hint from the human's half does not outlast the handover", "[hud405]") {
+    Harness h;
+    BattleModel m = makeTestModel(0);
+    m.state.aiControlled[1] = true;
+    BattleScreen s(std::move(m));
+    enterPastOpeningModal(s, h);
+    const Rect endTurn = BattleHud::buttonRect(BattleHud::kEndTurnButtonIndex, 0);
+    s.handleEvent(h.ctx, UiEvent::mouseMove(endTurn.x + 2, endTurn.y + 2));
+    REQUIRE(s.hud().messageText() == BattleHud::buttonHint(BattleHud::kEndTurnButtonIndex));
+    s.devFinishEndTurn(h.ctx);
+    drainAllModals(h, s);
+    REQUIRE(s.model().state.currentSide == 1);
+    s.update(h.ctx, .001);
+    CHECK(s.hud().messageText().rfind("Opponent", 0) == 0);
+}
+
 // --- Stage 7 Task 15 fix round wave 2: review-caught census gap -------------
 // The menu bar's own "Game Controls > End Turn" command reaches endTurn()
 // through dispatchMenuCommand(), a code path entirely separate from the HUD
@@ -6551,15 +6750,12 @@ TEST_CASE("Task 15 fix round wave 2: the menu bar's End Turn command is greyed "
     REQUIRE(entry >= 0);
     s.handleEvent(h.ctx, clickEntryOf(s.menuBar(), 1, entry));  // the exploit click
 
-    // Inert: MenuBar itself refuses to dispatch a greyed entry ("Greyed item
-    // ... consume, stay open" -- menu_bar.cpp's own handleEvent citation),
-    // and dispatchMenuCommand's own kEndTurn case is ALSO gated as a second
-    // line of defense. Either way: no resupply modal, no half advance.
-    CHECK(s.menuBar().menuOpen());            // the dropdown stayed open (inert click)
+    // Inert: the frame, menu bar included, takes no mouse input on a computer half (#405), so the
+    // header does not even open. The greyed entry and dispatchMenuCommand's own kEndTurn gate stand
+    // behind that for the accelerator. Either way: no resupply modal, no half advance.
+    CHECK_FALSE(s.menuBar().menuOpen());
     CHECK_FALSE(s.resupplyModalOpen());
     CHECK(s.model().state.currentSide == 0);  // still the AI's half
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // close the dropdown (menu_bar.cpp's own Escape branch)
-    REQUIRE_FALSE(s.menuBar().menuOpen());
 
     // --- Positive control: end the AI's half through its own real tail
     // (devFinishEndTurn -- the driver's own half-end path; no order needs to
@@ -7984,8 +8180,7 @@ TEST_CASE("Stage 34 #137: hotseat and the human's own half of a vs-AI battle are
     }
 }
 
-TEST_CASE("Stage 34 #137 [RE 004869b0: g_LocalPlayerSide, never written in computer-vs-computer]: with "
-          "both sides AI, side 0's half passes and side 1's is refused",
+TEST_CASE("#405: with both sides AI neither half takes a panel click: the frame is disabled on both",
           "[battle_screen]") {
     using Row = BattleHud::PanelRow;
     for (const int side : {0, 1}) {
@@ -8000,11 +8195,11 @@ TEST_CASE("Stage 34 #137 [RE 004869b0: g_LocalPlayerSide, never written in compu
         REQUIRE_FALSE(s.turnModalOpen());
         REQUIRE(s.model().state.currentSide == side);
         s.handleEvent(h.ctx, UiEvent::mouseDown(kLeftStatX, kStatY));
-        CHECK(s.hud().rowExpanded(0, Row::kStat) == (side == 0));
+        CHECK_FALSE(s.hud().rowExpanded(0, Row::kStat));
     }
 }
 
-TEST_CASE("Stage 34 #137: during an AI half the minimap still recenters and hover still reaches the HUD",
+TEST_CASE("#405: during an AI half the minimap still recenters and drags, but the strip gets no hover",
           "[battle_screen]") {
     Harness h;
     BattleModel m = makeTestModel(/*side=*/1);
@@ -8021,14 +8216,14 @@ TEST_CASE("Stage 34 #137: during an AI half the minimap still recenters and hove
     s.handleEvent(h.ctx, UiEvent::mouseDown(content.x + content.w - 2, content.y + content.h - 2));
     CHECK((s.camera()->scrollCol() != col0 || s.camera()->scrollRow() != row0));
 
-    // Button hover is a MouseMove through the same forwarding site.
+    // The strip's windows are children of the disabled frame: no hover hint from a button or a panel.
+    const std::string bar = s.hud().messageText();
     const Rect undo = BattleHud::buttonRect(BattleHud::kUndoButtonIndex, 0);
     s.handleEvent(h.ctx, UiEvent::mouseMove(undo.x + 2, undo.y + 2));
-    CHECK(s.hud().messageText() == "Undo");
-
-    // Panel hover is not gated either (#144): the portrait's hint shows.
+    CHECK(s.hud().messageText() == bar);
     s.handleEvent(h.ctx, UiEvent::mouseMove(40, 398));
-    CHECK(s.hud().messageText() == "Toggle Leader Data");
+    CHECK(s.hud().messageText() == bar);
+    CHECK(bar != "Undo");
 
     // The minimap floats above the panels: dragged down over the left panel, a
     // click on its content there still reaches it.

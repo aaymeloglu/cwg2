@@ -360,6 +360,20 @@ public:
     bool panelWindowAt(int x, int y) const {
         return !minimapRect().contains(x, y) && (panelRect(0).contains(x, y) || panelRect(1).contains(x, y));
     }
+    // #405: true iff the floating Overview takes a mouse event at (x,y): the point is on it, or it is
+    // being dragged. It is a popup the frame [005f417c] owns (0x68, style 0x80c04000, 00440270), so it
+    // stays enabled when the frame is disabled. Everything else on screen is the frame (its menu bar
+    // and client area) or a WS_CHILD of it: the map 0x67, the unit panels 0x74/0x75, ButtonBar1 0x346,
+    // ButtonBar2 0x347, the message bar 0x348 and the Turn Display 0x349 (created by 0043c8d0).
+    bool overviewTakesMouse(int x, int y) const { return minimapDragging_ || minimapRect().contains(x, y); }
+    // #405: forgets the pointer, as when it leaves every hover area (0044fa80 blanks the bar on -1).
+    // Every computer-half tick calls it: the disabled strip gets no WM_MOUSEMOVE, so no button or panel
+    // hint may stay ahead of the computer's status text (messageText's order).
+    void clearHover() {
+        hoverX_ = hoverY_ = -1;
+        panelHoverArea_ = -1;
+        panelHint_.clear();
+    }
     struct NameTarget {
         int unitIdx;
         bool leader;
