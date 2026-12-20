@@ -603,3 +603,10 @@ players' pumps; S7-4 stays WATCH (neither `play()` changed).
   rebuilds the seven words with `overlay::rebuildTerrainWord` (`00412950`), as `buildAbatis` does; the
   hand-written u2 ORs are gone. Every CD work gives the same cells as before
   (`re/export/pontoon-evidence/fold_p333r1.log`).
+- P333-R2: in `rules/overlay_retile.cpp`, `placeRiver`, `placeUnbuiltRail`, `placeWall` and `placeRoad`
+  share one skeleton: the TRANSFX test, the no-sides branch that drops the overlay (or falls back to a
+  base tile), the trees-alone flag, the first-row loop over their own pattern columns, then `place` and
+  the code write-back. Fold them onto one helper that takes the bit, the code field and a row predicate.
+- P333-R3: `placeStream` and `placeRail` are the same shape (TRANSFX test, no-sides drop with the bit
+  cleared, row loop, `place`, code write-back, trees retile) and differ only in the bit, the code field
+  and the row tests. Fold them together, or onto P333-R2's helper.

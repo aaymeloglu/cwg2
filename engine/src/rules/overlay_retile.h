@@ -10,6 +10,7 @@
 #include "gamedata/game_set.h"
 #include "gamedata/terrfx.h"
 #include "gamedata/tileinfo.h"
+#include "rules/terrain_bits.h"
 
 namespace cwg2 {
 

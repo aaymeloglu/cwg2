@@ -85,14 +85,14 @@ TEST_CASE("corpus: building or dismantling a pontoon on every river hex of every
     for (const auto& entry : listScenarios(paths).entries) {
         ScenarioSet set = loadScenarioMap(paths, entry.manifestPath);
         for (const MapHex& authored : std::vector<MapHex>(set.map.hexes)) {
-            if (!(unsigned(authored.u2) & kRiverTerrFxBit)) continue;
+            if (!(unsigned(authored.u2) & terrain::kRiver)) continue;
             const int id = authored.hexId;
-            const bool bridged = unsigned(authored.u2) & kPontoonTerrFxBit;
+            const bool bridged = unsigned(authored.u2) & terrain::kPontoon;
             MapHex probe = authored;
             std::string kind;
-            if (!bridged && !trans.find(unsigned(authored.u2) | kPontoonTerrFxBit)) {
+            if (!bridged && !trans.find(unsigned(authored.u2) | terrain::kPontoon)) {
                 kind = "build: no TRANSFX row";
-            } else if (!bridged && (probe.u2 |= int(kPontoonTerrFxBit), !overlay::placePontoon(probe, tiles))) {
+            } else if (!bridged && (probe.u2 |= int(terrain::kPontoon), !overlay::placePontoon(probe, tiles))) {
                 kind = "build: no pontoon tile";
             } else {
                 const bool probed = canWorkAt(set.map, tiles, trans, id);
@@ -101,7 +101,7 @@ TEST_CASE("corpus: building or dismantling a pontoon on every river hex of every
                 for (int cell : cells) before.push_back(*hexAt(set.map, cell));
                 const bool worked = workRiver(nullptr, set.map, tiles, trans, id);
                 REQUIRE(probed == worked);
-                for (size_t i = 1; i < cells.size(); ++i)  // the neighbours' terrain words rebuild to themselves
+                for (size_t i = 1; i < cells.size(); ++i)  // the work leaves the neighbours alone
                     REQUIRE(sameCell(*hexAt(set.map, cells[i]), before[i]));
                 if (!worked) {
                     REQUIRE(sameCell(*hexAt(set.map, id), authored));  // a refusal leaves the cells as they were
@@ -128,8 +128,8 @@ TEST_CASE("corpus: building or dismantling a pontoon on every river hex of every
                                                 {"dismantled, reverse restores the cell", 62}});
 }
 
-// The bridge rebuilds its six neighbours' words with 00412950, so a neighbour edited by the port's other
-// works must already hold its rebuild: the Abatis and fort paths keep u2 by hand (abatis_strip.cpp).
+// Every cell the Abatis and fort works change holds its 00412950 rebuild: the Abatis build and the fort
+// ruin run it (abatis_strip.cpp), and the Abatis clear's hand-cleared bit (004102b0) agrees with it.
 TEST_CASE("corpus: after an Abatis build, an Abatis clear or a fort ruin, every changed cell's word is its "
           "00412950 rebuild [RE 00412950, 004102b0, 0040d150]",
           "[corpus][stage333]") {

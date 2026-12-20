@@ -98,12 +98,13 @@ Ported in `rules/river_works.cpp` (`buildPontoon`, `dismantlePontoon`,
   rivers with road, major road or rail). It copies the seven cells, sets
   0x2000 in u2, and places a tile through `00410980`. It then retiles the
   hex with `004995a0`. On either failure it restores the cells and returns
-  0. With `rebuild` it re-runs `00412950` on all seven cells.
+  0. With `rebuild` it runs `00412950` on the centre only; see "Terrain
+  word" below.
 - **Tile choice, `00410980`.** The first TILEINFO row with 0x2000 whose
   BasePat starts with 0 or holds the cell's +0x34 byte (`u5 & 255`, as
   `baseMatches`), and whose Stream column passes `004990e0` against u13
   (+0x7c) and u2. That row goes in through `00499b40` (the port's
-  `placeOverlay`). TILEINFO has nine Pontoon rows (1168..1232). Each has
+  `place`). TILEINFO has nine Pontoon rows (1168..1232). Each has
   BasePat 0 and a Stream pattern with lead digit 2 (river).
 - **`004990e0(pats[4], code, u2)`.** It takes the first pattern whose digits
   1..6 match the code (9 is a wildcard on either side). It then tries all
@@ -113,15 +114,24 @@ Ported in `rules/river_works.cpp` (`buildPontoon`, `dismantlePontoon`,
   returns 0. Without either it tries lead digit 0.
 - **Dismantle, `00410760`.** Needs 0x2000. It clears the bit (`00474140`),
   drops every overlay with 0x2000 (`00499a90`, then `00499bf0` sort),
-  retiles with `004995a0`, and restores on failure.
+  retiles with `004995a0`, and restores on failure. Its rebuild loop is the
+  build's, with the same one-cell bound (41090f..410968).
 - **Retile, `004995a0(cell)`.** Ported; see "Overlay retile" below.
 - **Terrain word, `00412950`** (4129cc..412a5f). Walks TILEINFO in file
   order. Every row whose id is the cell's base tile sets u2 to its mask (a
   Trees mask ORs instead). Once the base is seen and slot 0 is empty the
   walk stops (412a04..412a15). An overlay-class row whose id is in a slot
   ORs its mask in. It reproduces the .MHX word on all 615,462 shipped hexes.
-  The build and dismantle run it on the cell and its on-map neighbours, then
-  re-sort each cell's stack by roster.
+  The build and dismantle run it on the centre cell only, which also puts
+  its stack in roster order. Their loops (4106f5..41074e, 41090f..410968)
+  step over the seven snapshots, 0xa8 bytes apart from frame+0x18, so the
+  shape suggests all seven were intended. But the bound is taken as
+  `lea ecx,[esp+0xd4]` with 0x14 bytes of arguments still pushed, which is
+  frame+0xc0, the second snapshot, so each loop runs once. The fort path
+  `0040d710` bounds its loop at frame+0x4e8 and rebuilds all seven. A
+  harmless quirk, ported (coordinator ruling, run 2026-12-19): a neighbour's
+  word cannot change, and the build's Engineer delete re-sorts every cell
+  (`00412b90`).
 - **The command, `004bc390`.** After the operation it zeroes MP (4bc5d9).
   On a build (case 0 only) it takes the next queued unit (`0044a3e0`,
   4bc5e6), deletes the Engineer with `0046c670` (4bc5f5), and takes the
@@ -132,6 +142,13 @@ Ported in `rules/river_works.cpp` (`buildPontoon`, `dismantlePontoon`,
   queue (deviations.md row 27). The new selection is selected without
   centring (4bc660), and `0044cda0` then holds 300 ms (44ce55). Dismantling
   keeps the Engineer.
+- **`004bc390`'s own tail.** Between the second pick and its end, case 0
+  calls `0044a670` on the stale (deleted) index and, when it returns 0,
+  `0044a630` on it (4bc616..4bc627), before `0044cda0`'s tail repeats the
+  same test below. The port's one `closeUnitOrder` covers both, since the
+  done flag is idempotent. Every Engineer case then sleeps 300 ms
+  (`Sleep(0x12c)`, 4bc64d) before the select at 4bc660, on top of
+  `0044cda0`'s hold. Not ported; filed separately by the coordinator.
 - **`0044cda0`'s tail** (44ce5d..44ceb4) re-reads the command's unit index.
   After the delete that index names the next roster record, of either side.
   When `0044a670` says it cannot act, its MP is set to 0 and its queue entry

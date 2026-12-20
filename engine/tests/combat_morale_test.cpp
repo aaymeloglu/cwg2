@@ -2894,7 +2894,7 @@ void withAbatis(RangedDuel& f, std::initializer_list<int> hexes) {
     f.transFx = abatisTransFx();
     for (int hex : hexes) placeAbatis(f.map, hex);
 }
-bool hasAbatis(ScenarioMap& map, int hexId) { return (uint32_t(hexRef(map, hexId).u2) & kAbatisTerrFxBit) != 0; }
+bool hasAbatis(ScenarioMap& map, int hexId) { return (uint32_t(hexRef(map, hexId).u2) & terrain::kAbatis) != 0; }
 
 // The [rout-store] pair: a strong attacker and a defender that breaks.
 void breakingDefender(RangedDuel& f) {

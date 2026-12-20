@@ -2470,11 +2470,12 @@ void BattleScreen::finishBridge(AppContext& ctx, int engineer, std::optional<int
         model_.selectedUnit.reset();
         input_.recomputeMoveRange();
     }
-    // 0044cda0's tail (44ce5d..44ceb4) reads the command's unit index again. After the delete that slot
-    // holds the next roster record, of either side: when it cannot act, its MP is zeroed, its queue
-    // entry is flagged done, and Auto-Select sends Skip, which flags the new selection done and moves
-    // on. With no record after the Engineer the slot is stale with MP 0, so only the Skip follows. A
-    // pending reinforcement in that slot is taken the same way (port bound: its record is not modelled).
+    // 004bc390 (4bc616..4bc627) and then 0044cda0's tail (44ce5d..44ceb4) read the command's unit index
+    // again. After the delete that slot holds the next roster record, of either side: when it cannot act,
+    // both flag its queue entry done, the tail zeroes its MP, and Auto-Select sends Skip, which flags the
+    // new selection done and moves on. With no record after the Engineer the slot is stale with MP 0, so
+    // only the Skip follows. A pending reinforcement in that slot is taken the same way (port bound: its
+    // record is not modelled).
     const int successorRoster = model_.state.nextRosterRecordAfter(model_.state.units[size_t(engineer)].rosterIndex);
     const std::optional<int> successor = model_.state.stateIndexForRoster(successorRoster);
     if (successor && !closeUnitOrder(model_.state, *successor, input_.ruleTables())) return;

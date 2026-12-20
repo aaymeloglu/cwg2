@@ -6,15 +6,18 @@
 
 namespace cwg2 {
 namespace overlay {
+using namespace terrain;
+
 namespace {
 
-constexpr unsigned kCity = 0x2, kSwamp = 0x8, kFort = 0x10, kStream = 0x20, kRiver = 0x40, kCoast = 0x80,
-                   kRoad = 0x100, kMajorRoad = 0x200, kRail = 0x400, kUnbuiltRail = 0x800, kWall = 0x1000,
-                   kPontoon = 0x2000, kSunkenRoad = 0x4000, kTrees = 0x8000, kRuin = 0x20000,
-                   kSwampTrees = 0x40000, kAbatis = 0x80000;
 constexpr unsigned kRoads = kRoad | kMajorRoad | kSunkenRoad;  // 004a2c50, 004a2d30, 00499570, 00499b00
 // The overlays that keep trees as an overlay rather than the base tile (00411380, 00411660).
 constexpr unsigned kTreeNeighbours = kRoads | kStream | kRail | kRiver | kUnbuiltRail | kWall;
+
+void sortSlots(MapHex& hex, const TileInfoTable& tiles) {  // 00499bf0
+    const auto key = [&](int id) { return id == kNoOverlayId ? 9999999u : maskOf(id, tiles); };
+    std::sort(hex.list3.begin(), hex.list3.end(), [&](int a, int b) { return key(a) < key(b); });
+}
 
 unsigned bits(const MapHex& hex) { return unsigned(hex.u2); }
 void clearBits(MapHex& hex, unsigned mask) { hex.u2 = int(bits(hex) & ~mask); }  // 00474140
@@ -26,6 +29,17 @@ bool noSides(const Digits& d) { return std::all_of(d.begin() + 1, d.end(), [](in
 // The trees test after the bit clear: trees as the hex's only remaining overlay or none.
 bool treesAlone(const MapHex& hex) { return (bits(hex) & kTrees) && count(hex) < 2; }
 
+// The tails of 00411660 and 00411a40: the first grass row (mask bit 1) whose BasePat holds the cell's
+// byte, or any row once the cell has a ground pattern, that fits the ground and coast codes.
+void grassBase(MapHex& hex, const TileInfoTable& tiles) {
+    for (const auto& tile : tiles.rows)
+        if ((baseListed(tile, hex) || hex.u4 != 0) && matches(tile.pattern, hex.u4) &&
+            matches(tile.coastPattern, hex.u12) && (tile.terrFx & 0x1)) {
+            hex.tileId = tile.id;
+            return;
+        }
+}
+
 // 00411a40(.., 0): the swamp-trees base tile when the hex has no overlay; otherwise the swamp-trees
 // overlays go.
 void swampTreeBase(MapHex& hex, const TileInfoTable& tiles) {
@@ -34,12 +48,7 @@ void swampTreeBase(MapHex& hex, const TileInfoTable& tiles) {
         return;
     }
     if (!(bits(hex) & kSwampTrees)) return;
-    for (const auto& tile : tiles.rows)
-        if ((baseListed(tile, hex) || hex.u4 != 0) && matches(tile.pattern, hex.u4) &&
-            matches(tile.coastPattern, hex.u12) && (tile.terrFx & 0x1)) {
-            hex.tileId = tile.id;
-            return;
-        }
+    grassBase(hex, tiles);
 }
 
 // The tail of the code selectors when trees were alone: 00411660 then 00411380, both with 0.
@@ -58,13 +67,6 @@ unsigned maskOf(int tileId, const TileInfoTable& tiles) {
 int count(const MapHex& hex) {
     return int(std::count_if(hex.list3.begin(), hex.list3.end(), [](int id) { return id != kNoOverlayId; }));
 }
-
-namespace {
-void sortSlots(MapHex& hex, const TileInfoTable& tiles) {  // 00499bf0
-    const auto key = [&](int id) { return id == kNoOverlayId ? 9999999u : maskOf(id, tiles); };
-    std::sort(hex.list3.begin(), hex.list3.end(), [&](int a, int b) { return key(a) < key(b); });
-}
-}  // namespace
 
 bool place(MapHex& hex, const TileInfoRow& tile, const TileInfoTable& tiles) {
     if (hex.list3.size() > 4) return false;
@@ -373,12 +375,7 @@ void treeBase(MapHex& hex, const TileInfoTable& tiles) {
     if (bits(hex) & kSwampTrees) return swampTreeBase(hex, tiles);
     if ((bits(hex) & kTreeNeighbours) && count(hex) > 1) drop(hex, kTrees, tiles);
     if (!(bits(hex) & kTrees)) return;
-    for (const auto& tile : tiles.rows)
-        if ((baseListed(tile, hex) || hex.u4 != 0) && matches(tile.pattern, hex.u4) &&
-            matches(tile.coastPattern, hex.u12) && (tile.terrFx & 0x1)) {
-            hex.tileId = tile.id;
-            return;
-        }
+    grassBase(hex, tiles);
 }
 
 bool placeFort(MapHex& hex, const TileInfoTable& tiles, const TransFxTable& trans, const Digits& d, unsigned bit) {
@@ -424,11 +421,10 @@ bool retileOverlays(ScenarioMap& map, const TileInfoTable& tiles, const TransFxT
 
 bool retileOverlays(const ScenarioMap& map, MapHex& cell, const TileInfoTable& tiles, const TransFxTable& trans) {
     using namespace overlay;
-    MapHex* hex = &cell;
-    const int overlays = count(*hex);
+    const int overlays = count(cell);
     if (overlays < 1) return true;
-    const MapHex before = *hex;  // the selectors' codes come from this copy
-    hex->list3.assign(4, kNoOverlayId);  // 00499550
+    const MapHex before = cell;  // the selectors' codes come from this copy
+    cell.list3.assign(4, kNoOverlayId);  // 00499550
     bool cityRoad = false;  // set by the first road tile whose first road pattern leads with 5; never reset
     for (int slot = 0; slot < overlays && slot < int(before.list3.size()); ++slot) {
         // The original reads the slot's cached row (+0x20); an empty or unknown slot has none.
@@ -439,34 +435,34 @@ bool retileOverlays(const ScenarioMap& map, MapHex& cell, const TileInfoTable& t
         switch (tile.terrFx) {
         case kStream: {
             auto d = mhxCodeDigits(before.u13);
-            if (bits(*hex) & kCity) d[0] = 5;
-            placed = placeStream(*hex, tiles, trans, d);
+            if (bits(cell) & kCity) d[0] = 5;
+            placed = placeStream(cell, tiles, trans, d);
             break;
         }
-        case kFort: placed = placeFort(*hex, tiles, trans, mhxCodeDigits(before.u17), kFort); break;
-        case kCoast: placed = placeCoast(*hex, tiles, trans, mhxCodeDigits(before.u12)); break;
-        case kRiver: placed = placeRiver(*hex, tiles, trans, mhxCodeDigits(before.u13)); break;
+        case kFort: placed = placeFort(cell, tiles, trans, mhxCodeDigits(before.u17), kFort); break;
+        case kCoast: placed = placeCoast(cell, tiles, trans, mhxCodeDigits(before.u12)); break;
+        case kRiver: placed = placeRiver(cell, tiles, trans, mhxCodeDigits(before.u13)); break;
         case kRoad:
         case kMajorRoad:
         case kSunkenRoad: {
             if (mhxCodeDigits(tile.roadPatterns[0])[0] == 5) cityRoad = true;
             const auto d = mhxCodeDigits(before.roadCode);
-            placed = cityRoad && tile.terrFx == kRoad ? placeCityRoad(map, *hex, tiles, d)
-                                                      : placeRoad(*hex, tiles, trans, d);
+            placed = cityRoad && tile.terrFx == kRoad ? placeCityRoad(map, cell, tiles, d)
+                                                      : placeRoad(cell, tiles, trans, d);
             break;
         }
-        case kUnbuiltRail: placed = placeUnbuiltRail(*hex, tiles, trans, mhxCodeDigits(before.railCode)); break;
+        case kUnbuiltRail: placed = placeUnbuiltRail(cell, tiles, trans, mhxCodeDigits(before.railCode)); break;
         case kRail: {
             auto d = mhxCodeDigits(before.railCode);
-            if (bits(*hex) & kCity) d[0] = 3;
-            placed = placeRail(*hex, tiles, trans, d);
+            if (bits(cell) & kCity) d[0] = 3;
+            placed = placeRail(cell, tiles, trans, d);
             break;
         }
-        case kPontoon: placed = placePontoon(*hex, tiles); break;
-        case kWall: placed = placeWall(*hex, tiles, trans, mhxCodeDigits(before.u15)); break;
-        case kTrees: placed = placeTrees(*hex, tiles, trans); break;
-        case kRuin: placed = placeFort(*hex, tiles, trans, mhxCodeDigits(before.u17), kRuin); break;
-        case kAbatis: placed = placeAbatis(*hex, tiles); break;
+        case kPontoon: placed = placePontoon(cell, tiles); break;
+        case kWall: placed = placeWall(cell, tiles, trans, mhxCodeDigits(before.u15)); break;
+        case kTrees: placed = placeTrees(cell, tiles, trans); break;
+        case kRuin: placed = placeFort(cell, tiles, trans, mhxCodeDigits(before.u17), kRuin); break;
+        case kAbatis: placed = placeAbatis(cell, tiles); break;
         default: break;  // Rocky Knoll, swamp trees and base classes have no case: the overlay is not put back
         }
         if (!placed) return false;

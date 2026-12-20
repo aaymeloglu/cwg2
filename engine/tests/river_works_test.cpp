@@ -166,20 +166,20 @@ TEST_CASE("00410550 bridges a river hex: the probe leaves the map alone, the bui
     CHECK(r.st.pontoonEdits == std::vector<int>{22, 22});
 }
 
-TEST_CASE("A bridge rebuilds the terrain word of the cell and its six neighbours from their tiles, and no "
-          "other cell's [RE 00410550 4106f9..41074e, 00412950]",
+TEST_CASE("A bridge and its removal rebuild only the worked cell's terrain word: the rebuild loop stops "
+          "after one cell, so a neighbour's word is left as it was [RE 00410550 4106f5..41074e, "
+          "00410760 41090f..410968]",
           "[stage333][river]") {
     River r("MCDL1", {});
     const auto [col, row] = hexNeighbors(0, 22)[0];
     REQUIRE(hexAt(r.map, hexIdOf(col, row)));
-    const int near = hexIdOf(col, row), far = 21 + 3 * 100;  // 321 is three columns away
-    REQUIRE(hexAt(r.map, far));
-    const int nearWord = r.hex(near).u2, farWord = r.hex(far).u2;
-    r.hex(near).u2 ^= 0x4;
-    r.hex(far).u2 ^= 0x4;
+    const int near = hexIdOf(col, row);
+    const int tampered = r.hex(near).u2 ^ 0x4;
+    r.hex(near).u2 = tampered;
     REQUIRE(workRiver(&r.st, r.map, r.tiles, r.trans, 22));
-    CHECK(r.hex(near).u2 == nearWord);
-    CHECK(r.hex(far).u2 == (farWord ^ 0x4));
+    CHECK(r.hex(near).u2 == tampered);
+    REQUIRE(workRiver(&r.st, r.map, r.tiles, r.trans, 22));  // the dismantle
+    CHECK(r.hex(near).u2 == tampered);
 }
 
 TEST_CASE("A river under a road has no TRANSFX row with 0x2000: the probe and the build refuse and change "
@@ -310,14 +310,17 @@ TEST_CASE("A bridge that consumes a side's last unit ends the battle for it [RE 
     CHECK(result.sideEliminated);
 }
 
-TEST_CASE("Taking a bridge down keeps the Engineer, zeroes its MP and re-sorts the cell by roster "
-          "[RE 004bc390 case 1, 00410760, 00412950]",
+TEST_CASE("Taking a bridge down keeps the Engineer, zeroes its MP, clears undo and re-sorts the cell by "
+          "roster [RE 004bc390 case 1, 00410760, 00412950]",
           "[stage333][river]") {
     River r("2FRED1", {infantry(1, 0, 1405), engineer(2, 0, 1405)});
     REQUIRE(r.hex(1405).u2 == 0x2041);
     REQUIRE(r.st.applyHexOrder(1405, {1, 0}));  // the Engineer stepped in first (0045d492)
-    const DigInResult result = r.digIn(1);
+    UndoStack undo;
+    undo.push(UndoEntry{});
+    const DigInResult result = r.digIn(1, &undo);
     REQUIRE(result.ok);
+    CHECK(undo.empty());
     CHECK_FALSE(result.engineerConsumed);
     CHECK(r.st.units[1].outcomeCode == kOutcomeActive);
     CHECK(r.st.units[1].men == 50);
