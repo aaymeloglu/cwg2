@@ -89,8 +89,10 @@ Ported in `rules/river_works.cpp` (`buildPontoon`, `dismantlePontoon`,
   (case 4), no abatis (2) and abatis (3) are next. Rivers come first, so a
   river hex never reaches the abatis or fort cases. The two probes run the
   operation on the live map with a final argument of 0, then put back the
-  seven cells with `00499cb0`. `004bbf30` refuses with notice 0x71 when the
-  hex has Dig In? (`00414c40` +0x20) 0. On river rows Dig In? is 1 only for
+  seven cells with `00499cb0`. `004bbf30` also needs Dig In? (`00414c40`
+  +0x20) on the hex. Its own refusals (notices 0x71 and 0x66, sound 0x41b)
+  are dead for class 2: at 4bbfef it calls `004bbbc0`, which refuses the
+  same cases silently first. On river rows Dig In? is 1 only for
   class 2 in formation 1 (TERRFX River and Pontoon), so only an Engineer
   in formation 1 can work a river.
 - **Build, `00410550(col, row, rebuild)`.** Returns 0 when TRANSFX has no
@@ -127,8 +129,10 @@ Ported in `rules/river_works.cpp` (`buildPontoon`, `dismantlePontoon`,
   step over the seven snapshots, 0xa8 bytes apart from frame+0x18, so the
   shape suggests all seven were intended. But the bound is taken as
   `lea ecx,[esp+0xd4]` with 0x14 bytes of arguments still pushed, which is
-  frame+0xc0, the second snapshot, so each loop runs once. The fort path
-  `0040d710` bounds its loop at frame+0x4e8 and rebuilds all seven. A
+  frame+0xc0, the second snapshot, so each loop runs once. The Abatis pair
+  has the same bound (`004100d0` at 410291, `004102b0` at 410451), so it
+  also rebuilds the centre only; the fort path `0040d710` bounds its loop at
+  frame+0x4e8 and rebuilds all seven. A
   harmless quirk, ported (coordinator ruling, run 2026-12-19): a neighbour's
   word cannot change, and the build's Engineer delete re-sorts every cell
   (`00412b90`).
@@ -148,7 +152,8 @@ Ported in `rules/river_works.cpp` (`buildPontoon`, `dismantlePontoon`,
   same test below. The port's one `closeUnitOrder` covers both, since the
   done flag is idempotent. Every Engineer case then sleeps 300 ms
   (`Sleep(0x12c)`, 4bc64d) before the select at 4bc660, on top of
-  `0044cda0`'s hold. Not ported; filed separately by the coordinator.
+  `0044cda0`'s hold, with a redraw (4bc639..4bc665, reached by every
+  Engineer case past 4bc3e8). Not ported in this stage (#468).
 - **`0044cda0`'s tail** (44ce5d..44ceb4) re-reads the command's unit index.
   After the delete that index names the next roster record, of either side.
   When `0044a670` says it cannot act, its MP is set to 0 and its queue entry
@@ -169,17 +174,27 @@ Ported in `rules/river_works.cpp` (`buildPontoon`, `dismantlePontoon`,
   work in order (a hex may repeat: build, then dismantle). The restore
   replays them after the Abatis and fort edits. No shipped river hex carries
   a fort, ruin or Abatis bit, so the two kinds never touch the same cell.
-- **The computer never builds or dismantles.** Its action 4 asks the same
-  probe (`004bb9d0` → `004bbf30`) and then submits an ordinary Dig In
-  (#87). The probe still matters to it: on a buildable river hex a deployed
-  computer Engineer may now dig in, as in the original. In the headless sweep
+- **The computer's works.** Its action 4 (`00476e60` case 4) asks
+  `004bb9d0` (→ `004bbf30`) and submits an ordinary Dig In (#87). When
+  `004bb9d0` refuses and `004bbf30` passes, which is a dug-in Engineer
+  (`004bbf30` has no dug-in test), it submits 'D' with works flag 1
+  (476f7c..476fb0), so the original's computer can build, dismantle, ruin or
+  lay Abatis. Only `ai_DrlRedirectEngineer` (`00439a90`) gets there: it
+  scores its own hex with `00437750` (439b27), checks formation 1, and calls
+  `00476e60` with action 4 (439b4a), skipping `00475b00`'s dug-in → Rest
+  gate. The port's computer does no works, because that redirect tree is
+  unported (#17). The probe still matters to the ordinary Dig In: on a
+  buildable river hex a deployed computer Engineer may now dig in, as in the
+  original. In the headless sweep
   on main fc3b6f5 this happens only in Bull2H: the Confederate Engineer
   (roster 27) digs in on river hexes 4229 (turn 15) and 4332 (turn 31). That
   moves the four campaigns that open with Bull2H (BIGEAST and BIGWAR, both
   sides); every other campaign is unchanged
   (`re/export/pontoon-evidence/headless_sweep_pontoon_probes.log`).
-  `00437750` (the AI's fortification scorer, #17) also probes cases 0 and
-  1. The scenario editor (`004159f0` 0x15) uses both functions too.
+  `00437750` (the AI's fortification scorer, #17) classifies only case 0
+  (river without a pontoon) and the Abatis cases 2 and 3 (4377c8..437892);
+  cases 1 and 4 cannot arise there. The scenario editor (`004159f0` 0x15)
+  uses both river functions too.
 - **Corpus** (`re/export/pontoon-evidence/survey_rivers.py`, CD data).
   14,344 river hexes in 162 of 213 scenarios. 62 already carry a pontoon,
   952 have no TRANSFX row, and 1,836 have no pontoon tile under `004990e0`.

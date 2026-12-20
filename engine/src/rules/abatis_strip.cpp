@@ -27,8 +27,9 @@ void stripAbatisAt(BattleState& state, ScenarioMap& liveMap, const TileInfoTable
         const auto at = std::lower_bound(record.begin(), record.end(), hexId);
         if (at == record.end() || *at != hexId) record.insert(at, hexId);
     }
-    // 004102b0 -> 00412950 on the captured hex: the occupant list in roster order, the owner byte from
-    // each occupant (412b1d). An empty cell keeps its owner.
+    // 004102b0 -> 00412950 on the captured hex only (the rebuild loop's bound at 410451 stops it after the
+    // centre, as for the river pair): the occupant list in roster order, the owner byte from each
+    // occupant (412b1d). An empty cell keeps its owner.
     if (const auto& occupants = state.unitsAt(hexId); !occupants.empty()) {
         const int first = occupants.front();
         state.placeUnitInRosterOrder(first, hexId);
@@ -40,13 +41,14 @@ namespace {
 bool buildAbatis(MapHex& hex, const TileInfoTable& tiles) {
     if (hex.u2 & terrain::kAbatis) return false;
     if (!overlay::placeAbatis(hex, tiles)) return false;
-    overlay::rebuildTerrainWord(hex, tiles);  // 00412950
+    overlay::rebuildTerrainWord(hex, tiles);  // 00412950, the centre only (004100d0's loop bound, 410291)
     return true;
 }
 
 // 0040ca10 then 0040d710, each retiling through 0040d150 (intact) or 0040dad0 (ruined), the port's
-// overlay::placeFort, and 00412950 then rebuilding the terrain words. Work on seven copies so a failed
-// tile lookup cannot leak a partial change, including from the button's silent probe.
+// overlay::placeFort, and 00412950 then rebuilding all seven terrain words: 0040d710's loop runs to
+// frame+0x4e8, unlike the river and Abatis loops, which stop after the centre. Work on seven copies so
+// a failed tile lookup cannot leak a partial change, including from the button's silent probe.
 struct FortPatch {
     MapHex centre;
     std::array<std::optional<MapHex>, 6> neighbours;

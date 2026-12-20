@@ -607,8 +607,9 @@ DigInResult applyDigIn(BattleState& state, int unitIdx, const SpreadTable& unitT
     BattleUnit& unit = state.units[size_t(unitIdx)];
     result.ok = true;
 
-    // 004bad20 submits works for a human engineer. The computer's
-    // action 4 passes the same probe but sends an ordinary D (476f22).
+    // 004bad20 submits works for a human engineer. The computer's action 4 sends an ordinary D (476f22)
+    // when 004bb9d0 passes; the original also sends works (476f7c..476fb0) for a dug-in Engineer reached
+    // through ai_DrlRedirectEngineer (00439a90), which the port does not have (#17).
     if (unitClassOf(unit, unitTypes) == 2 && !state.aiControlled[size_t(unit.side)]) {
         const MapHex* hex = hexAt(map, unit.hexId);
         const bool bridge = hex && engineerWorkCase(*hex) == EngineerWork::kBuildPontoon;
@@ -637,7 +638,7 @@ DigInResult applyDigIn(BattleState& state, int unitIdx, const SpreadTable& unitT
     unit.mp = 0;
 
     if (undo) undo->clear();
-    return {true, ""};
+    return result;
 }
 
 OrderResult applyRest(BattleState& state, int unitIdx, const SpreadTable& unitTypes, const ScenarioMap& map,

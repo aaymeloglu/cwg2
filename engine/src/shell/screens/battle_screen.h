@@ -218,8 +218,9 @@ public:
     const std::unordered_set<int>* devAttackRangePtr() const { return input_.attackRangePtr(); }
     // Stage 6 Task 8.5 dev/test seams, same class of flag as devIssueMove.
     OrderResult devIssueFormationToggle() { return input_.issueFormationToggle(); }
-    // The AI's Dig In: 00476e60 case 4 submits tier 0x411 (Full) with no ladder (476f22). The computer
-    // never bridges (applyDigIn), so this skips the bridge tail; a human order goes through the overload.
+    // The AI's Dig In: 00476e60 case 4 submits tier 0x411 (Full) with no ladder (476f22). The original's
+    // computer can also send works (476f7c..476fb0, via the unported 00439a90 redirect, #17); the port's
+    // never does (applyDigIn), so this skips the bridge tail. A human order goes through the overload.
     OrderResult devIssueDigIn(const std::function<void(double)>& holdAudio = {}) {
         return input_.issueDigIn(SupplyTier::kFull, holdAudio);
     }

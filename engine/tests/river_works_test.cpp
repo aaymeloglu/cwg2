@@ -182,6 +182,22 @@ TEST_CASE("A bridge and its removal rebuild only the worked cell's terrain word:
     CHECK(r.hex(near).u2 == tampered);
 }
 
+TEST_CASE("Another unit cannot enter the river hex until the bridge is built (cost 5), and cannot again "
+          "once it is taken down [RE 00410550, 00410760, 00412950]",
+          "[stage333][river]") {
+    const auto [col, row] = hexNeighbors(0, 22)[0];
+    const int from = hexIdOf(col, row);
+    River r("MCDL1", {infantry(1, 0, from)});
+    const auto cost = [&] {
+        return moveCost(r.st.units[0], r.unitTypes, r.map, r.tiles, r.terrFx, r.trans, from, 22);
+    };
+    CHECK(cost() == kBlockedMoveCost);  // the river alone stops the unit
+    REQUIRE(workRiver(&r.st, r.map, r.tiles, r.trans, 22));
+    CHECK(cost() == 5);
+    REQUIRE(workRiver(&r.st, r.map, r.tiles, r.trans, 22));
+    CHECK(cost() == kBlockedMoveCost);
+}
+
 TEST_CASE("A river under a road has no TRANSFX row with 0x2000: the probe and the build refuse and change "
           "nothing [RE 00410550 410564..410597, 00414700]",
           "[stage333][river]") {

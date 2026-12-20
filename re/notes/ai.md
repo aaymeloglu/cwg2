@@ -312,8 +312,11 @@ becomes a submitted game command:
 - **Case 4 (Dig In), corrected Stage 54 from raw bytes 476f01..477161:** select and sync, then the
   first that passes: `004bb9d0` (the Dig In button's pre-check) → the 'D' command, tier `0x411`
   (Full), works flag 0 (`0044c2c0` pushes: unit, tier, flag, 1; 476f22..476f44); else `004bbf30`
-  (Engineer works) → the 'D' command with flag 1 (dead in practice: `004bb9d0` already returned
-  `004bbf30` for class 2); else, if the type can change formation (UNITTYPE `+0x4c`) and a copy of
+  (Engineer works) → the 'D' command with flag 1 (476f7c..476fb0). That arm is live for a dug-in
+  Engineer: `004bb9d0` refuses it ("Already dug in") and `004bbf30` has no dug-in test. It is reached
+  through `ai_DrlRedirectEngineer` (`00439a90`: `00437750` at 439b27, the formation-1 check, then action 4
+  straight to `00476e60` at 439b4a), which skips `00475b00`'s dug-in → Rest gate. The port does not
+  take it: the redirect tree is unported (#17; engineering.md "River work"); else, if the type can change formation (UNITTYPE `+0x4c`) and a copy of
   the unit with its formation flipped can dig in at this hex (`00414c40` `+0x20`) and `0045d9c0`
   passes → the formation change (`0044c200`); else `004bb500` → Rest at `0x411`. The executor
   (`00475b00` case 4) sends a dug-in unit's action-4 order to Rest (action 5) before the funnel.
