@@ -459,7 +459,9 @@ But nothing queues action 2:
 - **Group `+0x28`** is written in the DRL engine only with:
   - 1 (group 0 at reset, `4a7637`; `00486ebe`/`004a6dae`);
   - 5, 99999, 0xe and 8 (`0043b420`);
-  - 6 or 8 by strategy 0 or 1 (`43b6cd..43b725`);
+  - 6 or 8 by strategy 0 or 1 (`43b6cd..43b725`). For any other strategy value `43b6dd` stores the local
+    that holds `00438370`'s enemy count (stored at `43b4af`). That arm is dead only because `0043af20`
+    (`4a7678`, before this call at `4a7729`) leaves the strategy at 0 or 1 and asserts otherwise;
   - 9, 0xa and 0xd (`0043bbb0`);
   - 99999 (`0043be70`);
   - a copy of another group's `+0x28` (`43b5b7`).

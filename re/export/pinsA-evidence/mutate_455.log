@@ -17,3 +17,18 @@ battery-no-formation: killed at battle_screen_test.cpp:911, battle_screen_test.c
 battery-no-range: killed at battle_screen_test.cpp:916, battle_screen_test.cpp:918
 battery-flag-ignored: killed at battle_screen_test.cpp:904
 battery-notice-not-opened: killed at battle_screen_test.cpp:878, battle_screen_test.cpp:893
+== 2026-12-19 19:35 at bef20ec: every mutant
+baseline [issue455]: 3 test cases pass
+pair-gate-dropped: killed at battle_screen_test.cpp:851, battle_screen_test.cpp:854, battle_screen_test.cpp:867
+flag-1-instead-of-0: killed at battle_screen_test.cpp:867
+inert-out-of-range: killed at battle_screen_test.cpp:836, battle_screen_test.cpp:839, battle_screen_test.cpp:877
+feedback-flag-cleared: killed at battle_screen_test.cpp:836, battle_screen_test.cpp:839, battle_screen_test.cpp:877
+never-ordered: killed at battle_screen_test.cpp:836, battle_screen_test.cpp:839, battle_screen_test.cpp:845, battle_screen_test.cpp:846, battle_screen_test.cpp:877, battle_screen_test.cpp:883
+battery-arm-dropped: killed at battle_screen_test.cpp:874, battle_screen_test.cpp:876, battle_screen_test.cpp:877, battle_screen_test.cpp:894, battle_screen_test.cpp:897, battle_screen_test.cpp:898, battle_screen_test.cpp:948, battle_screen_test.cpp:954
+battery-no-formation: killed at battle_screen_test.cpp:916, battle_screen_test.cpp:917
+battery-no-range: killed at battle_screen_test.cpp:923, battle_screen_test.cpp:924, battle_screen_test.cpp:928, battle_screen_test.cpp:930
+battery-flag-ignored: killed at battle_screen_test.cpp:909
+battery-range-gt-0: killed at battle_screen_test.cpp:923, battle_screen_test.cpp:924
+battery-ai-seat-stashes: killed at battle_screen_test.cpp:955
+dev-move-keeps-notice: killed at battle_screen_test.cpp:949, battle_screen_test.cpp:955
+battery-notice-not-opened: killed at battle_screen_test.cpp:877, battle_screen_test.cpp:898

@@ -1230,20 +1230,26 @@ hex.
 
 `0045bd70`'s NOTICE 0x66 arm (`45be14..45be53`: no path, the feedback flag, weapon Range > 1 at `45be40`,
 formation 1 at `45be4a`; title 382 "NOTICE", body string 668) is ported in `issueMoveOrder` for both click
-kinds (#455). It cannot fire on kind 1 with the shipped data:
+kinds (#455).
 
-- only artillery classes 7–10 have Range > 1 (WEAPON.TXT);
-- every one of their Unlimbered TERRFX.TXT rows has Move 0 on every terrain (the CD copy is identical);
-- so `00475a20` refuses the hex first.
-
-On an empty hex (kind 0) the arm is live: a deployed battery with `Indirect?` 0 keeps the feedback flag
-(the clear at `41690a..416958` needs `Indirect?` != 0). `0045bd70` then finds no path and shows string
-668 (`0041a570` slot 0x1f2), "General, this battery is not equipped with weapons capable of indirect fire
-attacks. ...". The no-path step is inferred from Move 0 on every hex, not traced through
-`state_ComputeMovePath`. The port's path search is bounded by the unit's MP, and the original's
-(followed by the MP walk at `45be94..`) is not. That makes no difference for shipped data, where a deployed
-Range > 1 unit has no path to any hex. With modded Unlimbered Move > 0, an out-of-MP click would show the
-NOTICE in the port and No_sir in the original.
+- **"No path" is bounded by MP.** For the click, `0045bd70` passes `0045d600` a zero flag, so its budget is
+  −1 (`45d601`). `0045e520` reads that as the unit's current MP `+0xa0` (`45e612..45e631`) and drops a step
+  whose running total exceeds it (`45e7ec..45e7fa`). `0045d650` then returns count 0 for an unreached hex
+  (`45d6b6`). The port's `computeMovePath` is bounded the same way (subject to movement.h's disclosed
+  collapse-to-1 difference).
+- **Who can get it.** Weapon Range > 1 belongs to artillery (classes 7–10) and ships (classes 11/12, Range
+  6–15). Ships have no formation-1 TERRFX rows and Form Change 0, so only a deployed battery qualifies. Its
+  Unlimbered rows have Move 0 on every terrain (the CD's TERRFX.TXT is identical), so it has no path
+  except onto a hex whose `.TMD` column 1 adds Move (`00414bc0`, `docs/formats/tmd.md`; a ford).
+- **Kind 1.** `0045cd40` refuses a friendly-held hex for a deployed battery unless the hex is such a ford.
+  On a ford it admits (`00415680`'s Move range [1,19] includes the column-1 term). The NOTICE then shows
+  when the battery's MP is short of the ford's Move. A probe over the 213 bundled scenarios moved each
+  scenario's first deployed-battery candidate beside every free ford (column 1 in 1..19): 3,343 probes,
+  `admitsAt` admitted all of them, `computeMovePath` found none at MP 0 and all at MP 20
+  (`re/export/pinsA-evidence/ford_probe.cpp`, `.log`).
+- **Kind 0.** A deployed battery with `Indirect?` 0 keeps the feedback flag (the clear at `41690a..416958`
+  needs `Indirect?` != 0), so its click on any empty hex it cannot reach shows string 668 (`0041a570` slot
+  0x1f2): "General, this battery is not equipped with weapons capable of indirect fire attacks. ...".
 
 ### 3a. Movement-range shading — MECHANISM RESOLVED (corrects the MASK*.LBM hypothesis)
 

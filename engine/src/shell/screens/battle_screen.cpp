@@ -1289,6 +1289,12 @@ void BattleScreen::beginHalfModalSequence(AppContext& ctx, const EndHalfResult& 
     openNextModal(ctx);
 }
 
+void BattleScreen::startModalQueue(ModalQueuePurpose purpose) {
+    modalQueue_.clear();
+    pendingAttackTable_.reset();
+    modalQueuePurpose_ = purpose;
+}
+
 void BattleScreen::openNextModal(AppContext& ctx) {
     // A walk yields until update stops its voice. A filtered notice or an absent walk never blocks.
     while (!modalQueue_.empty() && modalQueue_.front().action) {
@@ -1623,10 +1629,9 @@ void BattleScreen::queueAttackRetreats(const AttackResult& result) {
 }
 
 void BattleScreen::showAttackResult(AppContext& ctx, const AttackResult& result) {
-    modalQueue_.clear();
-    pendingAttackTable_.reset();  // stale-table hardening: the !ok path never sets it below
+    // Resetting the table is stale-table hardening: the !ok path never sets it below.
+    startModalQueue(result.ok ? ModalQueuePurpose::kAttackResult : ModalQueuePurpose::kAttackRefusal);
     const bool firedBeforeChoice = std::exchange(firedBeforeQuestion_, false);
-    modalQueuePurpose_ = result.ok ? ModalQueuePurpose::kAttackResult : ModalQueuePurpose::kAttackRefusal;
 
     if (!result.ok) {
         // 00490330 routes its message arms through 004b55a0 (audience 0).
@@ -2289,9 +2294,7 @@ void BattleScreen::dispatchAttackOutcome(AppContext& ctx, const std::optional<At
 void BattleScreen::openOrderNotice(AppContext& ctx) {
     const auto& pending = input_.pendingOrderNotice();
     if (!pending) return;
-    modalQueue_.clear();
-    pendingAttackTable_.reset();
-    modalQueuePurpose_ = ModalQueuePurpose::kOrderNotice;
+    startModalQueue(ModalQueuePurpose::kOrderNotice);
     for (const auto& notice : {pending->notice, pending->ammunitionNotice})
         if (notice) queueNotice(3, ladderNoticeBody(notice->bodyId), ladderNoticeTitle(notice->titleId));
     openNextModal(ctx);
@@ -2312,9 +2315,7 @@ OrderResult BattleScreen::devIssueMove(int toCol, int toRow) {
 bool BattleScreen::openPendingBatteryNotice(AppContext& ctx) {
     if (!input_.batteryNoticePending()) return false;
     input_.clearBatteryNotice();
-    modalQueue_.clear();
-    pendingAttackTable_.reset();
-    modalQueuePurpose_ = ModalQueuePurpose::kMoveRefusal;
+    startModalQueue(ModalQueuePurpose::kMoveRefusal);
     queueNotice(3, kBatteryCannotMoveText, kNoticeTitleText);  // 00483e50(0x66, 3, 0, 382, 668) at 45be53
     openNextModal(ctx);
     return true;

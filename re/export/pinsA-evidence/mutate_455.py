@@ -15,6 +15,8 @@ BATTERY = ("    if (path.empty() && !silentRejection && !isRouted(sel) && sel.fo
 def battery(cond):
     return f"    if ({cond}) {{\n"
 OPEN = "            if (openPendingWithdrawal() || openPendingBatteryNotice(ctx)) return;\n"
+HUMAN_ONLY = "        if (!model_.state.aiControlled[size_t(sel.side)]) pendingBatteryNotice_ = true;\n"
+DEV_CLEAR = "    input_.clearBatteryNotice();  // no AppContext here to show it; the result's reason carries its text\n"
 F = "[issue455]"
 GATE = ("            if (hexId != model_.state.units[size_t(selIdx)].hexId &&\n"
         "                admitsAt(model_.state, selIdx, col, row, ruleTables(), /*fleeFlag=*/false))\n"
@@ -49,6 +51,14 @@ MUTANTS = {
     # The feedback flag ignored (416958's clear): a deployed indirect battery gets the NOTICE.
     "battery-flag-ignored": (F, [(INPUT, BATTERY, battery(
         'path.empty() && !isRouted(sel) && sel.formation == 1 && weaponIntCol(sel, weapons_, "Range", 0) > 1'))]),
+    # Range > 0 in place of > 1 (45be40 jle): a deployed Range 1 battery gets the NOTICE.
+    "battery-range-gt-0": (F, [(INPUT, BATTERY, battery(
+        'path.empty() && !silentRejection && !isRouted(sel) && sel.formation == 1 && '
+        'weaponIntCol(sel, weapons_, "Range", 0) > 0'))]),
+    # The human-seat gate dropped: an AI seat's refusal stashes the NOTICE.
+    "battery-ai-seat-stashes": (F, [(INPUT, HUMAN_ONLY, "        pendingBatteryNotice_ = true;\n")]),
+    # devIssueMove keeps the NOTICE pending (no AppContext to show it).
+    "dev-move-keeps-notice": (F, [(SCREEN, DEV_CLEAR, "")]),
     # The click never opens the pending NOTICE.
     "battery-notice-not-opened": (F, [(SCREEN, OPEN, "            if (openPendingWithdrawal()) return;\n")]),
 }

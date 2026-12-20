@@ -190,9 +190,10 @@ OrderResult BattleScreenInput::issueMoveOrder(int toHexId, bool silentRejection)
                                 transFx_, toHexId);
     // 0045bd70 after the routed refusal (45bda9): no path (45be14) with the feedback flag set (45be1b), a
     // weapon Range > 1 (45be40) and formation 1 (45be4a) shows NOTICE 0x66 string 668 (45be53) instead of
-    // No_sir (45be7b), on any click kind that keeps the flag (#455). The port's path is bounded by MP and
-    // the original's search is not, but a deployed Range > 1 unit has Move 0 on every shipped TERRFX row,
-    // so neither finds a path.
+    // No_sir (45be7b), on any click kind that keeps the flag (#455). Both path searches are bounded by the
+    // unit's current MP: 0045d600 passes budget -1 (45d601), 0045e520 reads it as +0xa0 (45e612..45e631) and
+    // drops a step whose total exceeds it (45e7ec..45e7fa), and 0045d650 returns count 0 for a hex the flood
+    // did not reach (45d6b6).
     if (path.empty() && !silentRejection && !isRouted(sel) && sel.formation == 1 &&
         weaponIntCol(sel, weapons_, "Range", 0) > 1) {
         if (!model_.state.aiControlled[size_t(sel.side)]) pendingBatteryNotice_ = true;
@@ -574,9 +575,9 @@ std::optional<AttackResult> BattleScreenInput::handleMapLeftClick(int x, int y) 
         // 004dca30(.., 0) (475aeb): admitsAt with flag 0, whose Move range [1,19] includes 00475a20's
         // Move > 0 seed test. A refusal is silent (416a2c -> 416b7a -> 416bfb). An admitted hex goes on
         // to 0045bd70 (416a65) with the feedback flag still set, since kind 1 skips the 416958 clear:
-        // issueMoveOrder, which moves or plays the refusal feedback (#455). Its battery NOTICE
-        // (deployed, Range > 1, no path) needs modded data here: every shipped Unlimbered TERRFX row of
-        // a Range > 1 class has Move 0, so 0045cd40 refuses first (orders.md "RESOLVED (#15)"). The
+        // issueMoveOrder, which moves or plays the refusal feedback (#455). A deployed battery passes
+        // 0045cd40 only on a hex whose .TMD column 1 lifts its Unlimbered Move 0 (a ford, 00414bc0),
+        // and then gets the battery NOTICE when its MP falls short (orders.md "RESOLVED (#15)"). The
         // selected unit's own hex is never a move (hexId != selHex).
         if (model_.selectedUnit) {
             const int selIdx = *model_.selectedUnit;
