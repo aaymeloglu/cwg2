@@ -32,6 +32,8 @@ RECHECK = ("        opts.counterBattery && !withdraw && !shortRange &&\n"
            "                                result.defenderHexIdAtStart, t.unitTypes, t.weapons) >= 0;\n")
 SLOT_RANGE = "        if (weaponIntCol(gun, t.weapons, \"Range\", 0) <= 1) continue;  // 48edbe..48edea\n"
 SCALE = "        const FirePowerContext fire{.scaleDownFlag = gun.formation == 0,\n"
+GUN_PUSH = "        result.counterBatteryShots.push_back({.gunIdx = gunIdx});      // clip 00403650(D, e70, 0) at 48ee06\n"
+GUN_LEADER = "            if (shot.casualties.leaderReplaced) result.counterBatteryShots.back().attackerLeaderKilled = true;\n"
 OUTCOME = "                                              static_cast<int>(predictions[i]));  // 48ee31..48ee77\n"
 HALF = "            if (j < predictions.size() && predictions[j] != MoraleOutcome::kStandFast) power *= 0.5;\n"
 STACK = "            power *= rangedTargetMultiplier(attackerSlots.size(), weaponIntCol(victim, t.weapons, \"Range\", 0),\n"
@@ -42,8 +44,10 @@ SHOT = "            // 00462700(A, D, amount, AO, 0, 0) and 00462a60"
 LEADER_GATE = "    if (arrivalHexOrSentinel == 0 || arrivalHexOrSentinel == 99999) {\n"
 PAY = "        payOneSupply(state.units[size_t(gunIdx)]);  // 48f110..48f11e\n"
 DESTROY = "    if (state.units[size_t(attackerIdx)].men <= 0) result.attackerOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;\n}\n\n// The ranged and short"
-CLIP = "    if (!in.defenderCounterFired) return;\n"
-BRIDGE = "    input.defenderCounterFired = result.counterBatteryFired;\n"
+CLIP_TYPE = "        tryAddClip(steps, video, variantRng, in.defenderSide, gun.unitType, VideoAction::kAttackerFires,\n"
+CLIP_LEADER = "        if (gun.attackerLeaderKilled) {\n            tryAddClip(steps, video, variantRng, in.attackerSide, in.attackerUnitType, VideoAction::kLeaderKilled,\n"
+BRIDGE = "        input.counterFire.push_back({.unitType = videoUnitTypeOf(units[size_t(gun.gunIdx)], unitTypes_),\n"
+BRIDGE_LEADER = "                                     .attackerLeaderKilled = gun.attackerLeaderKilled});\n"
 ASK_WITHDRAWN = "    const int gun = opts.withdrawArtillery\n                        ? -1\n"
 ASK_HUMAN = "        if (!state.aiControlled[size_t(state.units[size_t(gun)].side)])\n            return askArtilleryQuestion(ArtilleryQuestion::kCounterBattery"
 ASK_AI = "        opts.counterBattery = aiCounterBattery(rng_);\n"
@@ -85,9 +89,13 @@ MUTANTS = {
     "dead-attacker-skipped": (F, [(COMBAT, SHOT, "            if (victim.men <= 0) continue;\n" + SHOT)]),
     "supply-not-paid": (F, [(COMBAT, PAY, "")]),
     "destroyed-not-flagged": (F, [(COMBAT, DESTROY, DESTROY.replace("    if (state.units[size_t(attackerIdx)].men <= 0) result.attackerOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;\n", ""))]),
-    # Presentation: the counter-fire clip (48ee06) only after the block
-    "clip-always": (F, [(PRES, CLIP, "")]),
-    "bridge-dropped": (F, [(SCREEN, BRIDGE, "")]),
+    # Presentation: one counter-fire clip per gun from its own type (48ee06), its own leader clip (48f0d9; #459)
+    "gun-not-recorded": (F, [(COMBAT, GUN_PUSH, "")]),
+    "gun-leader-not-recorded": (F, [(COMBAT, GUN_LEADER, "")]),
+    "clip-reads-primary-type": (F, [(PRES, CLIP_TYPE, CLIP_TYPE.replace("gun.unitType", "in.defenderUnitType"))]),
+    "clip-leader-collapsed": (F, [(PRES, CLIP_LEADER, CLIP_LEADER.replace("gun.attackerLeaderKilled", "in.attackerLeaderKilled"))]),
+    "bridge-reads-primary": (F, [(SCREEN, BRIDGE, BRIDGE.replace("gun.gunIdx", "result.defenderIdx"))]),
+    "bridge-leader-dropped": (F, [(SCREEN, BRIDGE_LEADER, "                                     .attackerLeaderKilled = false});\n")]),
     # The shell: who answers 0x6b, and when
     "asked-after-withdrawal": (F, [(ATTACK, ASK_WITHDRAWN, "    const int gun = false\n                        ? -1\n")]),
     "human-defender-rolled": (F, [(ATTACK, ASK_HUMAN, ASK_HUMAN.replace("!state.aiControlled[size_t(state.units[size_t(gun)].side)]", "false"))]),

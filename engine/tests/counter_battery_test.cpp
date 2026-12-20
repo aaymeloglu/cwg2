@@ -163,7 +163,7 @@ TEST_CASE("The duel hits the attacker only after a Yes, costs the gun one supply
         BattleModel model = duelModel(fx);
         const AttackResult r = attack(fx, model.state, counterBattery);
         REQUIRE(r.ok);
-        CHECK(r.counterBatteryFired == counterBattery);
+        CHECK(r.counterBatteryFired() == counterBattery);
         CHECK((r.attackerCasualties > 0) == counterBattery);
         CHECK(model.state.units[1].supply == (counterBattery ? 7 : 8));
     }
@@ -179,7 +179,7 @@ TEST_CASE("The duel hits the attacker only after a Yes, costs the gun one supply
         BattleModel model = duelModel(fx);
         const AttackResult r = attack(fx, model.state, /*counterBattery=*/true, /*withdraw=*/true);
         REQUIRE(r.ok);
-        CHECK_FALSE(r.counterBatteryFired);
+        CHECK_FALSE(r.counterBatteryFired());
         CHECK(r.attackerCasualties == 0);
     }
     SECTION("a flag the order-time gates would not have set is dropped") {
@@ -187,7 +187,7 @@ TEST_CASE("The duel hits the attacker only after a Yes, costs the gun one supply
         model.state.units[0].spotted = false;
         const AttackResult r = attack(fx, model.state, /*counterBattery=*/true);
         REQUIRE(r.ok);
-        CHECK_FALSE(r.counterBatteryFired);
+        CHECK_FALSE(r.counterBatteryFired());
         CHECK(r.attackerCasualties == 0);
     }
     SECTION("short range has no block (0048dee0)") {
@@ -285,6 +285,72 @@ TEST_CASE("Every Range > 1 slot fires once the gun answered, whatever its format
     }
 }
 
+TEST_CASE("The result lists each gun that fired, in slot order, for its own counter-fire clip (48ee06, #459)",
+          "[duel11]") {
+    DuelFixture fx;
+    const auto guns = [](const AttackResult& r) {
+        std::vector<int> idx;
+        for (const auto& shot : r.counterBatteryShots) idx.push_back(shot.gunIdx);
+        return idx;
+    };
+    SECTION("a gun stacked with infantry: the gun, not the primary defender") {
+        // 9007 is Stack 2: 495f9d..495fc0 sort it into slot 1 behind the infantry.
+        BattleModel model = duelModel(fx, {{2001, 1, kGunHex, 9001, 501, 500}});
+        model.state.units[1].unitTypeIdx = unitTypeIdxOf(fx, "9007");
+        REQUIRE(candidate(fx, model.state) == 1);
+        const AttackResult r = attack(fx, model.state, /*counterBattery=*/true);
+        REQUIRE(r.ok);
+        CHECK(guns(r) == std::vector<int>{1});
+        CHECK(r.defenderIdx == 2);  // Stack-2 (495f9d..495fc0) leaves the gun in slot 1
+    }
+    SECTION("two guns, both in slot order") {
+        BattleModel model = duelModel(fx, {{2001, 1, kGunHex, 9001, 505, 500}});
+        const AttackResult r = attack(fx, model.state, /*counterBattery=*/true);
+        REQUIRE(r.ok);
+        CHECK(guns(r).size() == 2);
+        CHECK(guns(r).front() == r.defenderIdx);
+    }
+    SECTION("a gun whose shot replaces the attacker's leader carries the leaderkilled fact (48f0c3)") {
+        // 00462b80's two draws: the wound roll (0..99) hits at 0 and misses at 99; the damage (0..129) kills.
+        struct LeaderRng final : Rng {
+            bool hit;
+            explicit LeaderRng(bool h) : hit(h) {}
+            int roll(int lo, int hi) override { return hi == 129 ? 129 : hi == 99 ? (hit ? 0 : 99) : lo; }
+        };
+        for (const bool hit : {true, false}) {
+            CAPTURE(hit);
+            BattleModel model = duelModel(fx);
+            BattleState& st = model.state;
+            st.scenarioLevel = 2;
+            st.orgs.resize(1);
+            st.orgs[0].side = 0;
+            st.orgs[0].level = 2;
+            st.orgs[0].commanderIdx = st.orgs[0].u18LeaderIdx = 0;
+            st.orgs[0].poolIdx[0] = 1;
+            st.units[0].orgIdx = 0;
+            st.units[0].leaderIdx = 0;
+            st.leaders.resize(2);
+            st.leaders[0].id = 701;
+            st.leaders[1].id = 702;
+            st.leaders[0].side = st.leaders[1].side = 0;
+            st.leaders[0].u8 = 25;
+            st.leaders[1].u8 = 99;
+            AttackOptions opts;
+            opts.counterBattery = true;
+            LeaderRng rng(hit);
+            const AttackResult r = attack(fx, st, opts, rng);
+            REQUIRE(r.ok);
+            REQUIRE(r.counterBatteryShots.size() == 1);
+            CHECK(r.counterBatteryShots[0].attackerLeaderKilled == hit);
+            CHECK(r.attackerLeaderReplaced == hit);
+        }
+    }
+    SECTION("no answer, no guns") {
+        BattleModel model = duelModel(fx);
+        CHECK(guns(attack(fx, model.state, /*counterBattery=*/false)).empty());
+    }
+}
+
 TEST_CASE("004654d0's x0.1 needs the gun in formation 0 (465699): a deployed class-11 gun counterfires harder "
           "than the same gun limbered", "[duel11]") {
     DuelFixture fx;
@@ -297,7 +363,7 @@ TEST_CASE("004654d0's x0.1 needs the gun in formation 0 (465699): a deployed cla
         gun.formation = formation;
         const AttackResult r = attack(fx, model.state, /*counterBattery=*/true);
         REQUIRE(r.ok);
-        REQUIRE(r.counterBatteryFired);
+        REQUIRE(r.counterBatteryFired());
         return r.attackerCasualties;
     };
     const int limbered = casualties(0);
@@ -327,7 +393,7 @@ TEST_CASE("The duel's amount: DO[0]'s outcome scale and x0.5, the lone-artillery
         FixedRng rng(20);
         const AttackResult r = attack(fx, model.state, opts, rng);
         REQUIRE(r.ok);
-        REQUIRE(r.counterBatteryFired);
+        REQUIRE(r.counterBatteryFired());
         const int outcome = r.defenderPreFireOutcome[gunSlot];
         const double half = r.defenderPreFireOutcome[0] != 0 ? 0.5 : 1.0;
         const int amount = roundHalfAway(scaleBySlotOutcome(400, outcome) * half * expectedMultiplier);

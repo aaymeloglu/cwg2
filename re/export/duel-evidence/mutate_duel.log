@@ -40,3 +40,95 @@ no-question-after-ai-0x6a: killed by indirect_fire_screen_test.cpp
 answer-inverted: killed by indirect_fire_screen_test.cpp
 no-question-after-human-no: killed by indirect_fire_screen_test.cpp
 39/39 killed
+== 2026-12-19 20:15 at 50f709d: every mutant
+baseline [duel11],[human11]: 20 test cases pass
+ai-yes-below-90: killed by counter_battery_test.cpp
+ai-inverted: killed by counter_battery_test.cpp, indirect_fire_screen_test.cpp
+candidate-no-hex-gate: killed by counter_battery_test.cpp
+candidate-short-attacker: killed by counter_battery_test.cpp
+candidate-first-only: killed by counter_battery_test.cpp
+candidate-tie-takes-second: killed by counter_battery_test.cpp
+formation-gate-dropped: killed by counter_battery_test.cpp
+formation-class-ignored: killed by counter_battery_test.cpp
+range-from-final-hex: killed by counter_battery_test.cpp
+range-gate-dropped: killed by counter_battery_test.cpp
+spotted-gate-dropped: killed by counter_battery_test.cpp
+supply-gate-dropped: killed by counter_battery_test.cpp
+withdraw-not-suppressing: killed by counter_battery_test.cpp
+flag-not-rechecked: killed by counter_battery_test.cpp
+range1-slot-fires: killed by counter_battery_test.cpp
+scale-down-always: killed by counter_battery_test.cpp
+scale-down-never: killed by counter_battery_test.cpp
+outcome-scale-dropped: killed by counter_battery_test.cpp
+half-dropped: killed by counter_battery_test.cpp
+half-reads-DO-i: killed by counter_battery_test.cpp
+leader-roll-needs-casualties: killed by counter_battery_test.cpp
+stack-term-dropped: killed by counter_battery_test.cpp
+indirect-term-dropped: killed by counter_battery_test.cpp
+leader-not-rolled: killed by counter_battery_test.cpp
+hotlead-dropped: killed by attrition_test.cpp, counter_battery_test.cpp
+hotlead-needs-men: killed by counter_battery_test.cpp
+dead-attacker-skipped: killed by counter_battery_test.cpp
+supply-not-paid: killed by counter_battery_test.cpp, indirect_fire_screen_test.cpp
+destroyed-not-flagged: killed by counter_battery_test.cpp
+gun-not-recorded: killed by counter_battery_test.cpp
+gun-leader-not-recorded: SURVIVED
+clip-reads-primary-type: killed by presentation_test.cpp
+clip-leader-collapsed: killed by presentation_test.cpp
+bridge-reads-primary: killed by battle_screen_test.cpp
+bridge-leader-dropped: killed by battle_screen_test.cpp
+asked-after-withdrawal: killed by indirect_fire_screen_test.cpp
+human-defender-rolled: killed by indirect_fire_screen_test.cpp
+asks-the-attacker-seat: killed by indirect_fire_screen_test.cpp
+ai-always-yes: killed by indirect_fire_screen_test.cpp
+ai-never-yes: killed by indirect_fire_screen_test.cpp
+no-question-after-ai-0x6a: killed by indirect_fire_screen_test.cpp
+answer-inverted: killed by indirect_fire_screen_test.cpp
+no-question-after-human-no: killed by indirect_fire_screen_test.cpp
+42/43 killed
+== 2026-12-19 20:16 at 50f709d: every mutant
+baseline [duel11],[human11]: 20 test cases pass
+ai-yes-below-90: killed by counter_battery_test.cpp
+ai-inverted: killed by counter_battery_test.cpp, indirect_fire_screen_test.cpp
+candidate-no-hex-gate: killed by counter_battery_test.cpp
+candidate-short-attacker: killed by counter_battery_test.cpp
+candidate-first-only: killed by counter_battery_test.cpp
+candidate-tie-takes-second: killed by counter_battery_test.cpp
+formation-gate-dropped: killed by counter_battery_test.cpp
+formation-class-ignored: killed by counter_battery_test.cpp
+range-from-final-hex: killed by counter_battery_test.cpp
+range-gate-dropped: killed by counter_battery_test.cpp
+spotted-gate-dropped: killed by counter_battery_test.cpp
+supply-gate-dropped: killed by counter_battery_test.cpp
+withdraw-not-suppressing: killed by counter_battery_test.cpp
+flag-not-rechecked: killed by counter_battery_test.cpp
+range1-slot-fires: killed by counter_battery_test.cpp
+scale-down-always: killed by counter_battery_test.cpp
+scale-down-never: killed by counter_battery_test.cpp
+outcome-scale-dropped: killed by counter_battery_test.cpp
+half-dropped: killed by counter_battery_test.cpp
+half-reads-DO-i: killed by counter_battery_test.cpp
+leader-roll-needs-casualties: killed by counter_battery_test.cpp
+stack-term-dropped: killed by counter_battery_test.cpp
+indirect-term-dropped: killed by counter_battery_test.cpp
+leader-not-rolled: killed by counter_battery_test.cpp
+hotlead-dropped: killed by attrition_test.cpp, counter_battery_test.cpp
+hotlead-needs-men: killed by counter_battery_test.cpp
+dead-attacker-skipped: killed by counter_battery_test.cpp
+supply-not-paid: killed by counter_battery_test.cpp, indirect_fire_screen_test.cpp
+destroyed-not-flagged: killed by counter_battery_test.cpp
+gun-not-recorded: killed by counter_battery_test.cpp
+gun-leader-not-recorded: killed by counter_battery_test.cpp
+clip-reads-primary-type: killed by presentation_test.cpp
+clip-leader-collapsed: killed by presentation_test.cpp
+bridge-reads-primary: killed by battle_screen_test.cpp
+bridge-leader-dropped: killed by battle_screen_test.cpp
+asked-after-withdrawal: killed by indirect_fire_screen_test.cpp
+human-defender-rolled: killed by indirect_fire_screen_test.cpp
+asks-the-attacker-seat: killed by indirect_fire_screen_test.cpp
+ai-always-yes: killed by indirect_fire_screen_test.cpp
+ai-never-yes: killed by indirect_fire_screen_test.cpp
+no-question-after-ai-0x6a: killed by indirect_fire_screen_test.cpp
+answer-inverted: killed by indirect_fire_screen_test.cpp
+no-question-after-human-no: killed by indirect_fire_screen_test.cpp
+43/43 killed

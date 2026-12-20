@@ -1477,7 +1477,7 @@ void resolveCounterBattery(AttackStepInputs& in, int attackerIdx, int attackerHe
         const int gunIdx = defenders[i];
         const BattleUnit& gun = state.units[size_t(gunIdx)];
         if (weaponIntCol(gun, t.weapons, "Range", 0) <= 1) continue;  // 48edbe..48edea
-        result.counterBatteryFired = true;                            // clip 00403650(D, e70, 0) at 48ee06
+        result.counterBatteryShots.push_back({.gunIdx = gunIdx});      // clip 00403650(D, e70, 0) at 48ee06
         // 48ee24: 004654d0(D, A0, [0x4f9ee4], 1, 1, 0). Its scale-down needs formation 0 (465699, 4656c0); the
         // caller-side test folds into firePowerCore with #456.
         const FirePowerContext fire{.scaleDownFlag = gun.formation == 0,
@@ -1504,6 +1504,8 @@ void resolveCounterBattery(AttackStepInputs& in, int attackerIdx, int attackerHe
                                              /*leaderArg=*/99999, /*leaderRearBonus=*/false,
                                              &result.attackerCasualties);
             tallyLeaderCasualty(result, shot.casualties, /*victimIsAttacker=*/true);
+            // [esp+0x1c], cleared per gun (48ee79), gates the leaderkilled clip after its slot loop (48f0c3).
+            if (shot.casualties.leaderReplaced) result.counterBatteryShots.back().attackerLeaderKilled = true;
             applyHotLeadStatDamage(state, victimIdx, TerrainDamageClass::kAttack, shot.severity,
                                    in.rolls);  // 48f05b / 48f070
         }

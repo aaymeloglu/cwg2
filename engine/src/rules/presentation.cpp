@@ -97,11 +97,11 @@ void buildShortNoReturn(std::vector<PresentationStep>& steps, const CombatPresen
     }
 }
 
-// `0048e740` -- ranged/artillery. The counter-battery block (48eda6..48f131) queues the defender's
-// counter-fire as Attacker-fires (`00403650(D, e70, 0)`, 48ee06) and the attacker's leaderkilled
-// (48f0d9); without that block the attacker takes no fire and neither clip plays. One defender
-// clip: the port collapses the per-defender loop (CombatPresentationInput). No kEatArtyShell step:
-// no call site queues ACTION 4, whatever VIDEO.TXT's "Arty Duel" comment says (av.md).
+// `0048e740` -- ranged/artillery. The counter-battery block (48eda6..48f131) queues, for each gun that
+// fires, its counter-fire as Attacker-fires (`00403650(D[i], e70, 0)`, 48ee06) and, when that gun's
+// shots killed the attacker's leader, the attacker's leaderkilled (`00403650(A0, e74, 6)`, 48f0d9).
+// Without that block the attacker takes no fire and neither clip plays. No kEatArtyShell step: no call
+// site queues ACTION 4, whatever VIDEO.TXT's "Arty Duel" comment says (av.md).
 void buildRangedMutual(std::vector<PresentationStep>& steps, const CombatPresentationInput& in,
                        const VideoTable& video, VariantRng& variantRng) {
     tryAddClip(steps, video, variantRng, in.attackerSide, in.attackerUnitType, VideoAction::kAttackerFires,
@@ -110,12 +110,13 @@ void buildRangedMutual(std::vector<PresentationStep>& steps, const CombatPresent
         tryAddClip(steps, video, variantRng, in.defenderSide, in.defenderUnitType, VideoAction::kLeaderKilled,
                   in.defenderHexTerrain);  // e70
     }
-    if (!in.defenderCounterFired) return;
-    tryAddClip(steps, video, variantRng, in.defenderSide, in.defenderUnitType, VideoAction::kAttackerFires,
-              in.defenderHexTerrain);  // e70 -- role-flip: defender's own counter-shot
-    if (in.attackerLeaderKilled) {
-        tryAddClip(steps, video, variantRng, in.attackerSide, in.attackerUnitType, VideoAction::kLeaderKilled,
-                  in.attackerHexTerrain);  // e74
+    for (const CombatPresentationInput::CounterFire& gun : in.counterFire) {
+        tryAddClip(steps, video, variantRng, in.defenderSide, gun.unitType, VideoAction::kAttackerFires,
+                  in.defenderHexTerrain);  // e70 -- role-flip: the gun's own counter-shot
+        if (gun.attackerLeaderKilled) {
+            tryAddClip(steps, video, variantRng, in.attackerSide, in.attackerUnitType, VideoAction::kLeaderKilled,
+                      in.attackerHexTerrain);  // e74
+        }
     }
 }
 

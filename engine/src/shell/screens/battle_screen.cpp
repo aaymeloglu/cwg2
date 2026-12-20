@@ -1441,7 +1441,9 @@ CombatPresentationInput BattleScreen::buildCombatPresentationInput(AppContext& c
     // citation), so it queues no leaderkilled clip either.
     input.attackerLeaderKilled = result.attackerLeaderReplaced;
     input.defenderLeaderKilled = result.defenderLeaderReplaced;
-    input.defenderCounterFired = result.counterBatteryFired;
+    for (const AttackResult::CounterBatteryShot& gun : result.counterBatteryShots)
+        input.counterFire.push_back({.unitType = videoUnitTypeOf(units[size_t(gun.gunIdx)], unitTypes_),
+                                     .attackerLeaderKilled = gun.attackerLeaderKilled});
 
     // The Rout clip is 00497760's flight clip, 00403650(unit, [0x519e70], 3) (497cdc, pins-rout-body.md §4
     // step 2): queued only on the flight exit, never on the early delete. A role whose rout did not take

@@ -1031,8 +1031,15 @@ struct AttackResult {
     // (0048aba0); Range<=0 with reason 1 (rear) or 2 (surprise) -> kRearAttack
     // (0048c510, 48ac97); Range==1 -> kShortNoReturn; Range>1 -> kRangedMutual.
     CombatDispatch dispatch = CombatDispatch::kMelee;
-    // 0048e740's counter-battery block ran for at least one defender: its counter-fire clip (48ee06).
-    bool counterBatteryFired = false;
+    // 0048e740's counter-battery block, one entry per Range > 1 slot that fired, in slot order. Each queues
+    // its own counter-fire clip 00403650(D[i], e70, 0) (48ee06) and, when its shots replaced the attacker's
+    // leader, the attacker's leaderkilled clip 00403650(A0, e74, 6) (48f0c3..48f0d9).
+    struct CounterBatteryShot {
+        int gunIdx = -1;
+        bool attackerLeaderKilled = false;
+    };
+    std::vector<CounterBatteryShot> counterBatteryShots;
+    bool counterBatteryFired() const { return !counterBatteryShots.empty(); }
     // Echo of the resolveAttack call's own attackerIdx, and the PRIMARY
     // defender (defenders[0] -- the SAME single-defender convention
     // attackerFirePowerDelta/defenderFirePowerDelta already use, combat.cpp's

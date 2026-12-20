@@ -994,7 +994,7 @@ TEST_CASE("resolveAttack: the counter-battery shot uses the forward formula 0046
                                              nullptr, opts);
         REQUIRE(r.ok);
         CHECK(r.dispatch == CombatDispatch::kRangedMutual);
-        CHECK(r.counterBatteryFired == counterBattery);
+        CHECK(r.counterBatteryFired() == counterBattery);
         CHECK(st.units[1].supply == (counterBattery ? 7 : 8));  // 48f110..48f11e
         return r.attackerCasualties;
     };
@@ -1220,7 +1220,7 @@ TEST_CASE("resolveAttack: a long-range attack is one-sided against a Range-1 def
         REQUIRE(r.ok);
         CHECK(r.defenderCasualties > 0);
         CHECK(r.attackerCasualties == 0);
-        CHECK_FALSE(r.counterBatteryFired);
+        CHECK_FALSE(r.counterBatteryFired());
     }
 }
 

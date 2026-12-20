@@ -92,8 +92,13 @@ struct CombatPresentationInput {
     // order the uncollapsed original's own last-occurrence positions carry.
     bool attackerLeaderKilled = false;
     bool defenderLeaderKilled = false;
-    // kRangedMutual: the counter-battery block fired (AttackResult::counterBatteryFired).
-    bool defenderCounterFired = false;
+    // kRangedMutual: each gun that fired in the counter-battery block (AttackResult::counterBatteryShots), in
+    // order, with its own VIDEO.TXT unit type and whether its shots killed the attacker's leader.
+    struct CounterFire {
+        int unitType = 0;
+        bool attackerLeaderKilled = false;
+    };
+    std::vector<CounterFire> counterFire;
 
     CombatOutcome attackerOutcome;
     std::vector<DefenderPresentation> defenderOutcomes;  // resolution order, before the attacker

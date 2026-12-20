@@ -2730,10 +2730,26 @@ TEST_CASE("The counter-fire clip follows the counter-battery block (48ee06, #11)
     r.dispatch = CombatDispatch::kRangedMutual;
     r.attackerHexIdAtStart = 101;
     r.defenderHexIdAtStart = 102;
-    for (bool fired : {false, true}) {
-        r.counterBatteryFired = fired;
-        CHECK(BattleScreenTestApi::combatPresentationInputForTest(s, h.ctx, r).defenderCounterFired == fired);
+    r.attackerIdx = 0;
+    r.defenderIdx = 1;
+    CHECK(BattleScreenTestApi::combatPresentationInputForTest(s, h.ctx, r).counterFire.empty());
+    // Each gun in firing order, with its own unit's video type and leader fact (#459). Unit 0's and unit 1's
+    // types are the attacker's and defender's buckets the same input reports.
+    // Give unit 1 a type whose video bucket differs from unit 0's, so each clip's type tells the guns apart.
+    BattleUnit& second = BattleScreenTestApi::modelForTest(s).state.units[1];
+    for (int type = 0; type < 64; ++type) {
+        second.unitTypeIdx = type;
+        const auto probe = BattleScreenTestApi::combatPresentationInputForTest(s, h.ctx, r);
+        if (probe.defenderUnitType >= 0 && probe.defenderUnitType != probe.attackerUnitType) break;
     }
+    r.counterBatteryShots = {{.gunIdx = 1, .attackerLeaderKilled = false}, {.gunIdx = 0, .attackerLeaderKilled = true}};
+    const auto in = BattleScreenTestApi::combatPresentationInputForTest(s, h.ctx, r);
+    REQUIRE(in.defenderUnitType != in.attackerUnitType);
+    REQUIRE(in.counterFire.size() == 2);
+    CHECK(in.counterFire[0].unitType == in.defenderUnitType);
+    CHECK_FALSE(in.counterFire[0].attackerLeaderKilled);
+    CHECK(in.counterFire[1].unitType == in.attackerUnitType);
+    CHECK(in.counterFire[1].attackerLeaderKilled);
 }
 
 TEST_CASE("Stage 52 #279: a defender's Retreat clip takes the terrain of the hex it broke on, an attacker's the "

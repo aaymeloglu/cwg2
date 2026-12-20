@@ -9786,7 +9786,9 @@ only, and a destroyed or supply-0 defender still fires (its
    (`48f044`: attacker counter, leader always rolled); hot-lead
    `004674e0`/`00467640(A[j], frac)` (`48f05b`, `48f070`); on a leader
    hit `00467c80(A[j], 99999, L, -2)` then `(D[i], A[j], L, -1)`.
-5. On any leader hit, clip `00403650(A0, e74, 6)` (`48f0d9`).
+5. When this gun's shots hit the leader (`[esp+0x1c]`, cleared per gun
+   at `48ee79`, tested at `48f0c3`), clip `00403650(A0, e74, 6)`
+   (`48f0d9`). Steps 1 and 5 therefore queue clips per gun, in slot order.
 6. CR 0x1c on `[0x519e38 + 4*[0x519e7c]]` (`48f0e1..48f0fa`): the
    index is the inner counter after the loop, so with one slot it
    refreshes `0x519e3c`, which only the two-slot setup writes
@@ -9805,9 +9807,25 @@ turn and both computer seats roll. `resolveCounterBattery` is the
 block with one attacker slot. Like the bytes it never tests the
 attacker's men, so a second gun still shoots at, rolls the leader of
 and wears an attacker the first destroyed (`00462a60` calls `00462b80`
-whatever the casualties, `462b46..462b63`). It refreshes nothing at
-step 6. The 0x6b answer is not kept for a later melee, and the
-second animation pair (`490f9b..4911c7`, #308) is not drawn.
+whatever the casualties, `462b46..462b63`). `AttackResult::
+counterBatteryShots` lists each gun that fired, in slot order, with
+whether its shots replaced the attacker's leader. The screen queues each
+gun's counter-fire clip from that gun's own unit type, followed by the
+attacker's leaderkilled clip when that gun's shots hit the leader (#459).
+In a gun-and-infantry hex the gun sits in slot 1 (`495f9d..495fc0`), so
+the clip does not use the primary defender. The 0x6b answer is not kept
+for a later melee, and the second animation pair (`490f9b..4911c7`,
+#308) is not drawn. `--grind-unit` asks neither artillery question, so
+a ranged grind attacker takes no counter-battery fire.
+
+Port bounds:
+- Step 6, the CR 0x1c refresh of `[0x519e38 + 4*[0x519e7c]]`
+  (`48f0e1..48f0fa`), is not ported. With one slot it refreshes the
+  unused `0x519e3c`, which holds roster unit 0 from load or the last
+  A1. It belongs with the A1 pins (not ported).
+- Computer against computer: the original appears to show the
+  audience-2 boxes on every computer half. The port instead rolls the
+  computer answer for the defending seat, as it has since #445.
 
 **#67 closure.** Every ranged-wrapper item of #67 is now ported:
 

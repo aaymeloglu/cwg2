@@ -183,9 +183,8 @@ TEST_CASE("buildCombatPresentation kRangedMutual: counter-fire role-flip + hex a
     const VideoTable video = makeFullVideoTable();
     CombatPresentationInput in = baseInput();
     in.dispatch = CombatDispatch::kRangedMutual;
-    in.attackerLeaderKilled = true;
     in.defenderLeaderKilled = true;
-    in.defenderCounterFired = true;
+    in.counterFire = {{.unitType = 0, .attackerLeaderKilled = true}};
     FixedVariantRng rng(0);
 
     const std::vector<std::string> clips = clipsOnly(buildCombatPresentation(in, video, rng));
@@ -216,6 +215,43 @@ TEST_CASE("buildCombatPresentation kRangedMutual: no counter-battery block, no c
         clipName(kDef, VideoAction::kLeaderKilled, VideoTerrain::kGrass),   // e70
     };
     CHECK(clips == want);
+}
+
+TEST_CASE("buildCombatPresentation kRangedMutual: each gun that fired plays its own counter-fire clip from its own "
+          "unit type, and its own attacker leaderkilled (48ee06, 48f0c3..48f0d9 per slot, #459)", "[duel11]") {
+    // The primary defender (slot 0) is infantry (type 0); the guns are type 2 (Stack-2 puts a gun in slot 1,
+    // 495f9d..495fc0). A clip keyed on the infantry would read the type-0 row.
+    VideoTable video = makeFullVideoTable();
+    VideoClipRow gunRow;
+    gunRow.side = kDef;
+    gunRow.unitType = 2;
+    gunRow.action = VideoAction::kAttackerFires;
+    gunRow.terrain = VideoTerrain::kGrass;
+    gunRow.clips = {"gun.smk"};
+    video.rows.push_back(gunRow);
+    CombatPresentationInput in = baseInput();
+    in.dispatch = CombatDispatch::kRangedMutual;
+    in.defenderUnitType = 0;
+    in.attackerLeaderKilled = true;  // the collapsed flag is not what the per-gun clip reads
+    const std::string atkLeader = clipName(kAtk, VideoAction::kLeaderKilled, VideoTerrain::kWoods);
+    const std::string atkFires = clipName(kAtk, VideoAction::kAttackerFires, VideoTerrain::kWoods);
+    SECTION("a gun stacked with infantry") {
+        in.counterFire = {{.unitType = 2, .attackerLeaderKilled = false}};
+        FixedVariantRng rng(0);
+        CHECK(clipsOnly(buildCombatPresentation(in, video, rng)) == std::vector<std::string>{atkFires, "gun.smk"});
+    }
+    SECTION("two guns, the second kills the leader") {
+        in.counterFire = {{.unitType = 2, .attackerLeaderKilled = false}, {.unitType = 2, .attackerLeaderKilled = true}};
+        FixedVariantRng rng(0);
+        CHECK(clipsOnly(buildCombatPresentation(in, video, rng)) ==
+              std::vector<std::string>{atkFires, "gun.smk", "gun.smk", atkLeader});
+    }
+    SECTION("two guns, the first kills the leader") {
+        in.counterFire = {{.unitType = 2, .attackerLeaderKilled = true}, {.unitType = 2, .attackerLeaderKilled = false}};
+        FixedVariantRng rng(0);
+        CHECK(clipsOnly(buildCombatPresentation(in, video, rng)) ==
+              std::vector<std::string>{atkFires, "gun.smk", atkLeader, "gun.smk"});
+    }
 }
 
 TEST_CASE("buildCombatPresentation: toggle off -> empty clip list, modal only [RE av.md]") {
