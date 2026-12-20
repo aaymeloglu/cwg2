@@ -125,7 +125,7 @@ MUTANTS = {
     "fort-centre-no-rebuild": [(AS, *cut("        overlay::rebuildTerrainWord(centre, tiles);\n"))],
     # Not a mutant: the neighbours' rebuild. A retiled neighbour keeps its fort or ruin bit and every CD fort
     # row carries only that bit, so "fort-neighbours-no-rebuild" survived; it replaces placeOverlay's OR.
-    "abatis-build-no-rebuild": [(AS, "    overlay::rebuildTerrainWord(hex, tiles);  // 00412950\n", "")],
+    "abatis-build-no-rebuild": [(AS, "    overlay::rebuildTerrainWord(hex, tiles);  // 00412950, the centre only", "    (void)0;  //")],
     # 004bc390 case order, probe and replay
     "case-fort-first": [(AS, "    if (u2 & terrain::kRiver) return (u2 & terrain::kPontoon) ? EngineerWork::kDismantlePontoon : EngineerWork::kBuildPontoon;\n    if (u2 & terrain::kFort) return EngineerWork::kRuinFort;\n",
                          "    if (u2 & terrain::kFort) return EngineerWork::kRuinFort;\n    if (u2 & terrain::kRiver) return (u2 & terrain::kPontoon) ? EngineerWork::kDismantlePontoon : EngineerWork::kBuildPontoon;\n")],
