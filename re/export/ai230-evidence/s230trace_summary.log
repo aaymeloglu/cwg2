@@ -1,0 +1,31 @@
+# #230 trace over all 17 campaigns x both sides, main 3e0dbc1 + s230trace_apply.py (2026-12-19)
+## successful AI attacks by post-attack edge (port MP after attack)
+2855 post-adjattack branch=walk
+71628 post-attack branch=walk
+## by unit class (post-attack, direct)
+52086 cls=1
+16434 cls=7
+ 888 cls=4
+ 649 cls=8
+ 599 cls=5
+ 460 cls=3
+ 304 cls=9
+ 164 cls=10
+  42 cls=6
+   2 cls=2
+## MP and dug-in state at the walk edge
+60338 mp=0 dug=0 
+14145 mp=0 dug=1 
+## dispatched orders by unit class (11/12 = naval, 00435700's third arm)
+341423 cls=1
+1374 cls=10
+ 248 cls=11
+3125 cls=12
+1681 cls=2
+14512 cls=3
+30941 cls=4
+36477 cls=5
+1036 cls=6
+101576 cls=7
+3338 cls=8
+2168 cls=9
