@@ -457,3 +457,257 @@ TEST_CASE("The duel's amount: DO[0]'s outcome scale and x0.5, the lone-artillery
     }
 }
 
+
+// ---- A1: the attacker's stack mate as the second attacker slot (#11 ruling B; combat.md "A1 and
+// [0x4f9ee4] persistence" item 6). Unit 2 is a 1000-man Range 0 infantry regiment on the battery's hex.
+
+namespace {
+
+constexpr int kMateIdx = 2;
+
+BattleModel stackedDuelModel(const DuelFixture& fx, std::vector<CombatUnitSpec> extra = {}) {
+    std::vector<CombatUnitSpec> specs = {{1001, 0, kAttackerHex, 9001, 501, 1000}};
+    specs.insert(specs.end(), extra.begin(), extra.end());
+    BattleModel model = duelModel(fx, specs);
+    REQUIRE(model.state.unitsAt(kAttackerHex) == std::vector<int>{0, kMateIdx});
+    return model;
+}
+
+// The gun broken by the forward shot's prediction: no Range > 1 defender stands, so neither attacker slot is
+// checked (48f251) and each resolves from its seed.
+void gunWillNotStand(BattleState& st) { st.units[1].stat8 = 1; }
+
+}  // namespace
+
+TEST_CASE("A1 exists only on this attack's own Yes from a two-unit hex (49601e..4960b8; DEVIATION #470)", "[a1]") {
+    DuelFixture fx;
+    SECTION("a Yes from a two-unit hex seeds the stack mate") {
+        BattleModel model = stackedDuelModel(fx);
+        const AttackResult r = attack(fx, model.state, /*counterBattery=*/true);
+        REQUIRE(r.ok);
+        CHECK(r.secondAttackerIdx == kMateIdx);
+        CHECK(model.state.units[kMateIdx].men < 1000);
+    }
+    SECTION("no Yes, a withdrawal, or a lone battery: no A1") {
+        for (const auto [counterBattery, withdraw] : {std::pair{false, false}, std::pair{true, true}}) {
+            BattleModel model = stackedDuelModel(fx);
+            model.state.units[kMateIdx].stat9 = 1;  // CR 1's refresh would rewrite it
+            const AttackResult r = attack(fx, model.state, counterBattery, withdraw);
+            REQUIRE(r.ok);
+            CHECK(r.secondAttackerIdx == -1);
+            CHECK(model.state.units[kMateIdx].men == 1000);
+            CHECK(model.state.units[kMateIdx].stat9 == 1);
+        }
+        BattleModel lone = duelModel(fx);
+        CHECK(attack(fx, lone.state, /*counterBattery=*/true).secondAttackerIdx == -1);
+    }
+    SECTION("a short attack from a two-unit hex never seeds A1, whatever the answer") {
+        BattleModel model = stackedDuelModel(fx);
+        auto& st = model.state;
+        st.units[0].weaponIdx = weaponIdxOf(fx, "502");
+        st.units[0].hexId = st.units[kMateIdx].hexId = kGunHex - 1;
+        st.rebuildUnitIndex();
+        st.units[kMateIdx].stat9 = 1;
+        AttackOptions opts;
+        opts.counterBattery = true;
+        FixedRng rng(32767);
+        const AttackResult r = attack(fx, st, opts, rng);
+        REQUIRE(r.ok);
+        REQUIRE(r.dispatch == CombatDispatch::kShortNoReturn);
+        CHECK(r.secondAttackerIdx == -1);
+        CHECK(st.units[kMateIdx].stat9 == 1);
+    }
+    SECTION("CR 1 refreshes A1's stat9 at setup (49620f / 496224)") {
+        BattleModel model = stackedDuelModel(fx);
+        model.state.units[kMateIdx].stat9 = 1;
+        REQUIRE(attack(fx, model.state, /*counterBattery=*/true).ok);
+        CHECK(model.state.units[kMateIdx].stat9 != 1);
+    }
+}
+
+TEST_CASE("The duel hits both slots: A0 x1.25 and A1 x0.25 of A0's rounded amount; A1's x0.5 reads DO[1] "
+          "(48eecb, 48eeeb..48ef36, 48efde)", "[a1]") {
+    DuelFixture fx;
+    const auto check = [&](BattleModel& model, bool mateHalved) {
+        AttackTestSeam seam;
+        seam.noLeaderHit = true;
+        seam.defenderFirePower = {400};
+        AttackOptions opts;
+        opts.testSeam = &seam;
+        BattleState before = model.state;
+        FixedRng quiet(20);
+        REQUIRE(attack(fx, before, opts, quiet).ok);
+        refreshUnitMorale(before, kMateIdx, fx.tables());  // CR 1 setup refreshes A1 only on the Yes
+        opts.counterBattery = true;
+        FixedRng rng(20);
+        const AttackResult r = attack(fx, model.state, opts, rng);
+        REQUIRE(r.ok);
+        REQUIRE(r.secondAttackerIdx == kMateIdx);
+        REQUIRE(r.defenderPreFireOutcome[0] == 0);
+        const int a0Amount = roundHalfAway(400 * 1.25);
+        const int a1Amount = roundHalfAway(a0Amount * (mateHalved ? 0.5 : 1.0) * 0.25);
+        const auto lost = [&](int victimIdx, int amount) {
+            const BattleUnit& victim = before.units[size_t(victimIdx)];
+            const double severity = attackSeverity(before, victimIdx, 1, amount, fx.unitTypes, fx.weapons, fx.terrFx,
+                                                   fx.transFx, fx.tileInfo, fx.map,
+                                                   {.victimSlotOutcome = victim.outcomeCode});
+            return roundHalfAway(effectiveStrength(victim) * severity);
+        };
+        const int a0Lost = lost(0, a0Amount);
+        const int a1Lost = lost(kMateIdx, a1Amount);
+        CHECK(model.state.units[0].men == before.units[0].men - a0Lost);
+        CHECK(model.state.units[kMateIdx].men == before.units[kMateIdx].men - a1Lost);
+        CHECK(r.attackerCasualties == a0Lost + a1Lost);
+        CHECK(a1Lost > 0);
+    };
+    SECTION("against a lone gun DO[1] is not this attack's: no halving") {
+        BattleModel model = stackedDuelModel(fx);
+        check(model, /*mateHalved=*/false);
+    }
+    SECTION("with two defenders DO[1] is the second defender's prediction") {
+        BattleModel model = stackedDuelModel(fx, {{2001, 1, kGunHex, 9001, 501, 3000}});
+        model.state.units[3].stat8 = 1;  // D1, Range 0: predicted to break, never fires
+        REQUIRE(model.state.unitsAt(kGunHex) == std::vector<int>{1, 3});
+        check(model, /*mateHalved=*/true);
+    }
+}
+
+TEST_CASE("A1 is checked after A0 against the same gun, each after CR 0x1c (48f25b..48f330)", "[a1]") {
+    DuelFixture fx;
+    // Count the draws: a check with both slots draws more than one with A0 alone, and A1's rout store lands.
+    BattleModel model = stackedDuelModel(fx);
+    auto& mate = model.state.units[kMateIdx];
+    mate.stat7 = mate.stat8 = 2;  // its check routs it
+    mate.stat10 = mate.stat11 = 0;
+    AttackOptions opts;
+    opts.counterBattery = true;
+    FixedRng rng(32767);
+    const AttackResult r = attack(fx, model.state, opts, rng);
+    REQUIRE(r.ok);
+    REQUIRE(r.secondAttackerIdx == kMateIdx);
+    // Seeded 0, the mate breaks only through its own check. The outnumbered battery withdraws first.
+    REQUIRE(r.attackerBreaks.size() == 2);
+    CHECK(r.attackerBreaks[0].unitIdx == 0);
+    CHECK(r.attackerBreaks[0].kind == r.attackerOutcomeKind);
+    CHECK(r.attackerBreaks[1].unitIdx == kMateIdx);
+    CHECK(r.attackerBreaks[1].kind == CombatOutcomeKind::kRout);
+    CHECK(model.state.units[kMateIdx].outcomeCode == 2);
+    CHECK(model.state.units[kMateIdx].formation == 0);  // 48f450
+}
+
+TEST_CASE("A1's 00498990(1): occupancy 2 refuses the own hex while A0 is still there (4dcaa5, 498a5c..498a7b)",
+          "[a1]") {
+    DuelFixture fx;
+    const auto run = [&](int a0Seed, int a1Seed) {
+        BattleModel model = stackedDuelModel(fx);
+        auto& st = model.state;
+        gunWillNotStand(st);
+        st.units[0].outcomeCode = a0Seed;
+        st.units[kMateIdx].outcomeCode = a1Seed;
+        st.units[kMateIdx].supply = 5;
+        const AttackResult r = attack(fx, st, /*counterBattery=*/true);
+        REQUIRE(r.ok);
+        REQUIRE(r.secondAttackerIdx == kMateIdx);
+        return std::pair{r, st};
+    };
+    SECTION("the battery holds and the mate only retreats: it is forced to rout and hands over all its supply") {
+        const auto [r, st] = run(0, 1);
+        REQUIRE(r.attackerBreaks.size() == 1);
+        CHECK(r.attackerBreaks[0].unitIdx == kMateIdx);
+        CHECK(r.attackerBreaks[0].kind == CombatOutcomeKind::kRout);
+        CHECK(st.units[kMateIdx].outcomeCode == 2);
+        CHECK(st.units[kMateIdx].hexId != kAttackerHex);
+        CHECK(st.units[kMateIdx].supply == 0);
+        CHECK(r.supplyCaptured[1] > 0);  // 497dad: the flight's in-attack arm
+        CHECK(st.units[0].hexId == kAttackerHex);
+    }
+    SECTION("the battery leaves first: the mate is admitted on its own hex and gives up two supply") {
+        const auto [r, st] = run(1, 1);
+        REQUIRE(r.attackerBreaks.size() == 2);
+        CHECK(r.attackerBreaks[0].unitIdx == 0);
+        CHECK(r.attackerBreaks[0].kind == CombatOutcomeKind::kRout);  // forced: the mate was still on the hex
+        CHECK(st.units[0].hexId != kAttackerHex);
+        CHECK(r.attackerBreaks[1].unitIdx == kMateIdx);
+        CHECK(r.attackerBreaks[1].kind == CombatOutcomeKind::kRetreat);
+        CHECK(r.attackerBreaks[1].retreatHexId == kAttackerHex);
+        CHECK(st.units[kMateIdx].hexId == kAttackerHex);
+        CHECK(st.units[kMateIdx].supply == 3);
+        CHECK(r.attackerBreaks[0].routFlightsEnd <= r.attackerBreaks[1].routFlightsEnd);
+    }
+    SECTION("a mate already routed is resolved from its seed with no check, and flees again (R3)") {
+        const auto [r, st] = run(0, 2);
+        REQUIRE(r.attackerBreaks.size() == 1);
+        CHECK(r.attackerBreaks[0].unitIdx == kMateIdx);
+        CHECK(r.attackerBreaks[0].kind == CombatOutcomeKind::kRout);
+        CHECK(st.units[kMateIdx].hexId != kAttackerHex);
+    }
+    SECTION("a quiet mate is not resolved") {
+        const auto [r, st] = run(0, 0);
+        CHECK(r.attackerBreaks.empty());
+        CHECK(st.units[kMateIdx].hexId == kAttackerHex);
+    }
+}
+
+TEST_CASE("The attacker hex's works fall only when both slots broke (48f50d..48f534)", "[a1]") {
+    DuelFixture fx;
+    fx.tileInfo = abatisTileInfo();
+    fx.transFx = abatisTransFx();
+    const auto stripped = [&](int a0Seed, int a1Seed) {
+        placeAbatis(fx.map, kAttackerHex);
+        BattleModel model = stackedDuelModel(fx);
+        gunWillNotStand(model.state);
+        model.state.units[0].outcomeCode = a0Seed;
+        model.state.units[kMateIdx].outcomeCode = a1Seed;
+        REQUIRE(attack(fx, model.state, /*counterBattery=*/true).ok);
+        return model.state.abatisStrippedHexes == std::vector<int>{kAttackerHex};
+    };
+    CHECK_FALSE(stripped(2, 0));
+    CHECK_FALSE(stripped(0, 2));
+    CHECK(stripped(2, 2));
+}
+
+TEST_CASE("00462190 weighs each attacker slot on its own (46231d..46238c, 4625f9..462668, 46224a..4622a7)",
+          "[a1]") {
+    // Two slots of 15 men at Retreat: round(1.5) + round(1.5) = 4 at the low weight, not round(3.0) = 3.
+    const MoraleDelta two = comboMoraleAndVp({{15, CombatOutcomeKind::kRetreat}, {15, CombatOutcomeKind::kRetreat}},
+                                             {}, {}, {});
+    CHECK(two.attackerDelta == -4);
+    CHECK(two.defenderDelta == 6);  // high weight: 3 + 3
+    const MoraleDelta ratios = comboMoraleAndVp({}, {}, {{100, 50, 3}, {100, 50, 3}}, {});
+    CHECK(ratios.defenderDelta == 2 * (roundHalfAway(0.5 * 3) + 3));
+}
+
+TEST_CASE("A1 counts in 00462190, 0048f7a0 and the Casualties row", "[a1]") {
+    DuelFixture fx;
+    BattleModel lone = duelModel(fx);
+    BattleModel stacked = stackedDuelModel(fx);
+    AttackTestSeam seam;
+    seam.noLeaderHit = true;
+    seam.defenderFirePower = {400};
+    AttackOptions opts;
+    opts.testSeam = &seam;
+    opts.counterBattery = true;
+    FixedRng rngLone(20), rngStacked(20);
+    const AttackResult rl = attack(fx, lone.state, opts, rngLone);
+    const AttackResult rs = attack(fx, stacked.state, opts, rngStacked);
+    REQUIRE((rl.ok && rs.ok));
+    REQUIRE(rs.secondAttackerIdx == kMateIdx);
+    const int mateLost = 1000 - stacked.state.units[kMateIdx].men;
+    const int batteryLost = 1000 - stacked.state.units[0].men;
+    REQUIRE(mateLost > 0);
+    CHECK(rs.attackerCasualties == batteryLost + mateLost);
+    // The casualty-ratio half: one round(lifetime ratio x losses) + losses per attacker slot. Nothing else in
+    // the defender's delta differs between the two runs (same defender losses, no attacker breaks).
+    REQUIRE(rs.defenderCasualties == rl.defenderCasualties);
+    REQUIRE((rs.attackerBreaks.empty() && rl.attackerBreaks.empty()));
+    const auto term = [](int lost) { return roundHalfAway(lost / 1000.0 * lost) + lost; };
+    const int loneLost = 1000 - lone.state.units[0].men;
+    CHECK(rs.defenderMoraleChange - rl.defenderMoraleChange == term(batteryLost) + term(mateLost) - term(loneLost));
+    // 0048f7a0: the mate's Firepower-after term moves the row with its losses.
+    BattleModel noMate = stackedDuelModel(fx);
+    FixedRng rngNoMate(20);
+    opts.counterBattery = false;
+    const AttackResult rn = attack(fx, noMate.state, opts, rngNoMate);
+    REQUIRE(rn.ok);
+    CHECK(rs.attackerFirePowerDelta < rn.attackerFirePowerDelta);
+}

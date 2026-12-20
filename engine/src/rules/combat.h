@@ -400,14 +400,9 @@ int captureSupply(BattleState& state, int victimIdx, int count, const SpreadTabl
 // already 0 by then (00498be0's trapped zero-out, retreat.cpp), so a
 // destroyed unit contributes 0 to the OPPOSITE side's outcome-class term
 // (unchanged from W1-B) but its own real `thisAttackCas` still feeds the
-// ratio half. The original's own `g_ComboDefenderUnits`/`g_ComboAttackerUnit`
-// arrays can in principle hold more than one unit per side (a friendly-combo
-// edge case, `g_ComboAttackerCount`'s own annotation) that this port's
-// single-attacker/small-defender-stack model doesn't represent -- the
-// `defenderCasualtyRatios` vector below sums over whatever REAL defenders
-// this port's own per-defender loop actually processed (never a fabricated
-// per-unit split), a disclosed, bounded APPROXIMATION for that edge case
-// only, not a fabrication -- see combat.md's own citation.
+// ratio half. Each side's vector holds one entry per slot: the defenders the
+// per-defender loop processed, and A0 plus, on a counterfired 0048e740 attack
+// from a two-unit hex, A1 (0x519e3c; #11 ruling B).
 struct CasualtyRatioInput {
     int origMen = 0;               // roster +0xb8, this unit's starting TOE
     int men = 0;                   // roster +0xbc, POST this attack's own casualties

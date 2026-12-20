@@ -184,7 +184,7 @@ struct MeleeExchange {
         for (size_t i = 0; i < n; ++i) {
             if (!active(i)) continue;
             const int amount = scaleBySlotOutcome(defenderFire[i], defenderOutcome[i]);
-            const int victimOutcome = i == 0 ? attackerOutcome : 0;  // 0x519e4c: A1, not modelled (bound 2)
+            const int victimOutcome = i == 0 ? attackerOutcome : 0;  // 0x519e4c: no A1 in melee (DEVIATION #470)
             const double severity =
                 attackSeverity(state, att, def(i), amount, t.unitTypes, t.weapons, t.terrFx, t.transFx, t.tileInfo,
                                t.map, SeverityInputs{.preparedCoverEligible = false, .victimSlotOutcome = victimOutcome});

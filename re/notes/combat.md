@@ -8360,8 +8360,8 @@ it is the counterfire answer. During a melee it holds the last ranged attack's a
 attacker supply 12 → 11, defender supply unchanged. Consistent with "no counter-battery block
 when the defender's Range ≤ 1"; no capture exercises a Range > 1 defender.
 
-**Port:** see "Counter-battery question and duel (#11)" at the end of this file. The second attacker
-slot A1 is not modelled.
+**Port:** see "Counter-battery question and duel (#11)" at the end of this file, and "A1 and
+`[0x4f9ee4]` persistence" for the second attacker slot.
 
 ### Q17. The `+0xac` lifecycle (writers 1D V-ranged; the order-path readers 2D)
 
@@ -9600,7 +9600,8 @@ attacker input is `meleeSlotOutcomeKind(seed)`. Ranged: `moraleCheckWithRoutStor
 follows it. A lone unlifted battery is admitted on its own hex by `00498990` step 1, so it does not move: the
 withdrawal in play is `00497760(A, 1)` (#45, unported); a stacked one is moved by step 2 or 3.
 
-Bounds kept: one attacker slot (A1, `[0x519e7c]` == 2, seeded from the stack mate at `4960a2`, #11); an
+Bounds kept: A1 (`[0x519e7c]` == 2, seeded from the stack mate at `4960a2`) only on this attack's own
+counter-battery Yes (#11 ruling B, DEVIATION #470); an
 attacker destroyed by the port's return round takes no attacker block (no such round in the original); the
 `0048dee0` attacker tail (#51). See the later #67 pre-fire pins.
 
@@ -9843,7 +9844,7 @@ short wrapper `0048dee0` has neither the block nor return fire.
 through the same pending defender question (`BattleScreenInput::
 askCounterBattery`), so a human defender answers during a computer
 turn and both computer seats roll. `resolveCounterBattery` is the
-block with one attacker slot. Like the bytes it never tests the
+block over the attacker slots (A0, and A1 below). Like the bytes it never tests the
 attacker's men, so a second gun still shoots at, rolls the leader of
 and wears an attacker the first destroyed (`00462a60` calls `00462b80`
 whatever the casualties, `462b46..462b63`). `AttackResult::
@@ -9853,24 +9854,37 @@ gun's counter-fire clip from that gun's own unit type, followed by the
 attacker's leaderkilled clip when that gun's shots hit the leader (#459).
 In a gun-and-infantry hex the gun sits in slot 1 (`495f9d..495fc0`), so
 the clip does not use the primary defender. The 0x6b answer is not kept
-for a later melee (see "A1 and `[0x4f9ee4]` persistence" below). The
+for a later attack (see "A1 and `[0x4f9ee4]` persistence" below). The
 screen draws the second animation pair (`490e6c..4911c7`, #308; av.md
 "Ranged fire and impact"). `--grind-unit` asks neither artillery question, so
 a ranged grind attacker takes no counter-battery fire.
 
 Port bounds:
 - Step 6, the CR 0x1c refresh of `[0x519e38 + 4*[0x519e7c]]`
-  (`48f0e1..48f0fa`), is not ported. With one slot it refreshes the
-  unused `0x519e3c`, which holds roster unit 0 from load or the last
-  A1. It belongs with the A1 pins (not ported).
+  (`48f0e1..48f0fa`), is not ported (DEVIATION #470). With one slot it
+  refreshes the stale `0x519e3c` (roster unit 0 from load, or the last
+  A1); with two, DO[0]'s value read as a roster unit number.
 - Computer against computer: the original appears to show the
   audience-2 boxes on every computer half. The port instead rolls the
   computer answer for the defending seat, as it has since #445.
 
-#### A1 and `[0x4f9ee4]` persistence (pinned, not ported)
+#### A1 and `[0x4f9ee4]` persistence
 
-Ruled B on #11 (2026-12-20): A1 within the counterfired attack only;
-item 6 below is the re-read that the port rests on.
+Ruled B on #11 (2026-12-20); item 6 below is the re-read the port rests
+on. **Port.** `resolveAttack` seeds A1 (`AttackResult::
+secondAttackerIdx`) only when this attack's own 0x6b answer is Yes and
+the attacker's hex holds two units. It then runs everything item 6
+lists for it: the CR 1 refresh and Firepower terms, the duel with A0's
+carried rounded amount (`resolveCounterBattery`), the check after A0's,
+the resolution through `relocateBrokenAttacker`, the strip, `00462190`
+(`comboMoraleAndVp`'s attacker slots), `0048f7a0` and the tail. A1's
+x0.5 reads this attack's DO[1] when there are two defenders (ruling R1,
+a faithful quirk); its seed is the mate's own `+0xac` (R3, as A0's,
+#86). `AttackResult::attackerBreaks` lists each slot `00498990` broke,
+in order, for the screen. DEVIATION (#470, deviations.md row 47): no
+lingering answer and no A1 in melee or short attacks; DO[1] against a
+lone gun reads 0; `48f0fa` is skipped (R2). Items 1-3 below describe
+the original.
 
 1. **The flag outlives the order.** `[0x4f9ee4]` (the 0x6b answer) is a
    process global. Writers:
