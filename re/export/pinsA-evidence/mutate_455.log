@@ -5,3 +5,15 @@ flag-1-instead-of-0: killed at battle_screen_test.cpp:838, battle_screen_test.cp
 inert-out-of-range: killed at battle_screen_test.cpp:811, battle_screen_test.cpp:814
 feedback-flag-cleared: killed at battle_screen_test.cpp:811, battle_screen_test.cpp:814
 never-ordered: killed at battle_screen_test.cpp:811, battle_screen_test.cpp:814, battle_screen_test.cpp:820, battle_screen_test.cpp:821
+== 2026-12-19 19:09 at 2f74e51: every mutant
+baseline [issue455]: 2 test cases pass
+pair-gate-dropped: killed at battle_screen_test.cpp:852, battle_screen_test.cpp:855, battle_screen_test.cpp:868
+flag-1-instead-of-0: killed at battle_screen_test.cpp:868
+inert-out-of-range: killed at battle_screen_test.cpp:837, battle_screen_test.cpp:840, battle_screen_test.cpp:878
+feedback-flag-cleared: killed at battle_screen_test.cpp:837, battle_screen_test.cpp:840, battle_screen_test.cpp:878
+never-ordered: killed at battle_screen_test.cpp:837, battle_screen_test.cpp:840, battle_screen_test.cpp:846, battle_screen_test.cpp:847, battle_screen_test.cpp:878
+battery-arm-dropped: killed at battle_screen_test.cpp:875, battle_screen_test.cpp:877, battle_screen_test.cpp:878, battle_screen_test.cpp:889, battle_screen_test.cpp:892, battle_screen_test.cpp:893
+battery-no-formation: killed at battle_screen_test.cpp:911, battle_screen_test.cpp:912
+battery-no-range: killed at battle_screen_test.cpp:916, battle_screen_test.cpp:918
+battery-flag-ignored: killed at battle_screen_test.cpp:904
+battery-notice-not-opened: killed at battle_screen_test.cpp:878, battle_screen_test.cpp:893

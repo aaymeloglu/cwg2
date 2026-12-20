@@ -2304,8 +2304,20 @@ void BattleScreen::openFlankWarningModal() {
 
 OrderResult BattleScreen::devIssueMove(int toCol, int toRow) {
     const OrderResult result = input_.issueMoveOrder(hexIdOf(toCol, toRow));
+    input_.clearBatteryNotice();  // no AppContext here to show it; the result's reason carries its text
     openPendingWithdrawal();
     return result;
+}
+
+bool BattleScreen::openPendingBatteryNotice(AppContext& ctx) {
+    if (!input_.batteryNoticePending()) return false;
+    input_.clearBatteryNotice();
+    modalQueue_.clear();
+    pendingAttackTable_.reset();
+    modalQueuePurpose_ = ModalQueuePurpose::kMoveRefusal;
+    queueNotice(3, kBatteryCannotMoveText, kNoticeTitleText);  // 00483e50(0x66, 3, 0, 382, 668) at 45be53
+    openNextModal(ctx);
+    return true;
 }
 
 bool BattleScreen::openPendingWithdrawal() {
@@ -2967,7 +2979,7 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
         // The map order gesture issues orders for the side playing, so a computer half refuses it.
         if (!aiControlsCurrentSide() && camera_ && !e.rightButton && !hudConsumed) {
             const std::optional<AttackResult> atk = input_.handleMapLeftClick(e.x, e.y);
-            if (openPendingWithdrawal()) return;
+            if (openPendingWithdrawal() || openPendingBatteryNotice(ctx)) return;
             // Wave 5 Task M: a triggering click against a HUMAN attacker
             // stashes a pending combat-choice attack instead of resolving --
             // openStackChoiceModal() (below) owns opening the right modal;

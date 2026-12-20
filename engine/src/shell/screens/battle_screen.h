@@ -728,6 +728,9 @@ private:
     // the accepted plan through dispatchAttackOutcome; No is code -1 (No_sir, already played).
     void openFlankWarningModal();
     bool openPendingWithdrawal();
+    // #455: issueMoveOrder's battery NOTICE (string 668), through the modal queue as an attack
+    // refusal's notice is. Nothing follows its dismissal.
+    bool openPendingBatteryNotice(AppContext& ctx);
     // #76: the board-exit offer, modal 0x76 -- 00483e50(0x76, 3, 4, "", string 406 with the hex's
     // live list8[side]). The last step ends the voice before the question (45c9ed).
     // An approach's attack waits for either answer. Only Yes leaves an exit queued behind it.
@@ -1002,7 +1005,8 @@ private:
     // delete ends the battle, so their dismissal opens the endgame report (pendingSweepBattleEnd_).
     // kEmptyHalf: advance after notice 401, or on the next tick when the computer plays.
     enum class ModalQueuePurpose {
-        kHalfTransition, kAttackResult, kAttackRefusal, kOrderNotice, kSweepBattleEnd, kEmptyHalf, kTimeExpired
+        kHalfTransition, kAttackResult, kAttackRefusal, kMoveRefusal, kOrderNotice, kSweepBattleEnd, kEmptyHalf,
+        kTimeExpired
     };
     ModalQueuePurpose modalQueuePurpose_ = ModalQueuePurpose::kHalfTransition;
     // The half-start rally sweep's 00497760 notices (RoutedRallyResult::routNotices), captured by

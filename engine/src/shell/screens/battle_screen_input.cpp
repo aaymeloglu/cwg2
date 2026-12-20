@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "rules/morale_history.h"
+#include "rules/presentation.h"  // kBatteryCannotMoveText
 #include "rules/battle_state.h"
 #include "rules/combat_eligibility.h"
 #include "rules/retreat.h"  // admitsAt (004dca30)
@@ -187,6 +188,16 @@ OrderResult BattleScreenInput::issueMoveOrder(int toHexId, bool silentRejection)
 
     auto path = computeMovePath(model_.state, unitIdx, unitTypes_, model_.set.map, tileInfo_, terrFx_,
                                 transFx_, toHexId);
+    // 0045bd70 after the routed refusal (45bda9): no path (45be14) with the feedback flag set (45be1b), a
+    // weapon Range > 1 (45be40) and formation 1 (45be4a) shows NOTICE 0x66 string 668 (45be53) instead of
+    // No_sir (45be7b), on any click kind that keeps the flag (#455). The port's path is bounded by MP and
+    // the original's search is not, but a deployed Range > 1 unit has Move 0 on every shipped TERRFX row,
+    // so neither finds a path.
+    if (path.empty() && !silentRejection && !isRouted(sel) && sel.formation == 1 &&
+        weaponIntCol(sel, weapons_, "Range", 0) > 1) {
+        if (!model_.state.aiControlled[size_t(sel.side)]) pendingBatteryNotice_ = true;
+        return {false, kBatteryCannotMoveText};
+    }
     // 45c183..45c1c7 follows the routed and no-path returns. Both callers
     // are human map clicks (416a65, 416b0e). AI orders submit 'M' directly.
     if (!path.empty() && !model_.state.aiControlled[size_t(sel.side)] &&
@@ -563,9 +574,9 @@ std::optional<AttackResult> BattleScreenInput::handleMapLeftClick(int x, int y) 
         // 004dca30(.., 0) (475aeb): admitsAt with flag 0, whose Move range [1,19] includes 00475a20's
         // Move > 0 seed test. A refusal is silent (416a2c -> 416b7a -> 416bfb). An admitted hex goes on
         // to 0045bd70 (416a65) with the feedback flag still set, since kind 1 skips the 416958 clear:
-        // issueMoveOrder, which moves or plays the refusal feedback (#455). Its 0x66 arm (deployed,
-        // Range > 1, no path) cannot fire here with shipped data: every Unlimbered TERRFX row of a
-        // Range > 1 class has Move 0, so 0045cd40 refuses first (orders.md "RESOLVED (#15)"). The
+        // issueMoveOrder, which moves or plays the refusal feedback (#455). Its battery NOTICE
+        // (deployed, Range > 1, no path) needs modded data here: every shipped Unlimbered TERRFX row of
+        // a Range > 1 class has Move 0, so 0045cd40 refuses first (orders.md "RESOLVED (#15)"). The
         // selected unit's own hex is never a move (hexId != selHex).
         if (model_.selectedUnit) {
             const int selIdx = *model_.selectedUnit;

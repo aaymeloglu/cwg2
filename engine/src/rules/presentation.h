@@ -221,6 +221,13 @@ inline constexpr const char* kNightText =
     "Sir, I can scarce see my hand, let alone the enemy.\nNo army can fight by night.\n"
     "If you must move us, then so be it.\nI say let them as can, sleep.";
 
+// String 668 (string_42.txt; cache slot 0x1f2, 0x5e1278, from 0041a570's 0041cb10(0x29c, 0x1f2)), with the
+// table's line breaks and its double space: 0045bd70's no-path NOTICE for a deployed battery, 00483e50(0x66, 3,
+// 0, title 382 "NOTICE", body) at 45be53. kWithdrawalPrompt below is its 0x74 sibling.
+inline constexpr const char* kBatteryCannotMoveText =
+    "General, this battery is not equipped\nwith weapons capable of  indirect fire attacks.\n"
+    "Order them to attack a spotted enemy unit\nwithin range or have them change formation to move.";
+
 // String 189, modal 0x74 (45c19e..45c1bf).
 inline constexpr const char* kWithdrawalPrompt =
     "If these boys can move at all, it will be to the rear.\n"

@@ -1,4 +1,5 @@
-"""Mutation check for #455: the friendly-hex click's 0045cd40 gate and its 0045bd70 feedback.
+"""Mutation check for #455: the friendly-hex click's 0045cd40 gate, its 0045bd70 feedback, and 0045bd70's
+battery NOTICE (string 668) on both click kinds.
 Each mutant must fail a test under [issue455]. Pattern: re/export/stage45-evidence/mutate_s45.py.
 Usage: mutate_455.py <tree> [mutant-name ...]   (no names: every mutant). Results append to mutate_455.log."""
 import datetime, os, pathlib, re, subprocess, sys
@@ -8,6 +9,12 @@ root = pathlib.Path(args.pop(0)).resolve()
 only = args
 
 INPUT = "engine/src/shell/screens/battle_screen_input.cpp"
+SCREEN = "engine/src/shell/screens/battle_screen.cpp"
+BATTERY = ("    if (path.empty() && !silentRejection && !isRouted(sel) && sel.formation == 1 &&\n"
+           "        weaponIntCol(sel, weapons_, \"Range\", 0) > 1) {\n")
+def battery(cond):
+    return f"    if ({cond}) {{\n"
+OPEN = "            if (openPendingWithdrawal() || openPendingBatteryNotice(ctx)) return;\n"
 F = "[issue455]"
 GATE = ("            if (hexId != model_.state.units[size_t(selIdx)].hexId &&\n"
         "                admitsAt(model_.state, selIdx, col, row, ruleTables(), /*fleeFlag=*/false))\n"
@@ -31,6 +38,19 @@ MUTANTS = {
                                                     "issueMoveOrder(hexId, /*silentRejection=*/true)"))]),
     # No order at all.
     "never-ordered": (F, [(INPUT, GATE, "")]),
+    # 0045bd70's battery arm (45be14..45be53) removed: No sir everywhere.
+    "battery-arm-dropped": (F, [(INPUT, BATTERY, battery("false"))]),
+    # Without the formation test (45be4a): a limbered battery out of reach gets the NOTICE.
+    "battery-no-formation": (F, [(INPUT, BATTERY, battery(
+        'path.empty() && !silentRejection && !isRouted(sel) && weaponIntCol(sel, weapons_, "Range", 0) > 1'))]),
+    # Without the Range test (45be40): Infantry in line out of reach gets the NOTICE.
+    "battery-no-range": (F, [(INPUT, BATTERY, battery(
+        "path.empty() && !silentRejection && !isRouted(sel) && sel.formation == 1"))]),
+    # The feedback flag ignored (416958's clear): a deployed indirect battery gets the NOTICE.
+    "battery-flag-ignored": (F, [(INPUT, BATTERY, battery(
+        'path.empty() && !isRouted(sel) && sel.formation == 1 && weaponIntCol(sel, weapons_, "Range", 0) > 1'))]),
+    # The click never opens the pending NOTICE.
+    "battery-notice-not-opened": (F, [(SCREEN, OPEN, "            if (openPendingWithdrawal()) return;\n")]),
 }
 names = only or list(MUTANTS)
 originals = {f: (root / f).read_text() for n in names for f, _, _ in MUTANTS[n][1]}

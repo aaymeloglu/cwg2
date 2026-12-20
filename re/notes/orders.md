@@ -1228,8 +1228,9 @@ admitted hex goes to `issueMoveOrder`, the port's `0045bd70` call with the feedb
 skips the `416958` clear. That call moves the unit, or plays No_sir with the refusal hint, as on an empty
 hex.
 
-`0045bd70`'s modal 0x66 arm needs formation 1, weapon Range > 1 and no path. It cannot fire on kind 1
-with the shipped data:
+`0045bd70`'s NOTICE 0x66 arm (`45be14..45be53`: no path, the feedback flag, weapon Range > 1 at `45be40`,
+formation 1 at `45be4a`; title 382 "NOTICE", body string 668) is ported in `issueMoveOrder` for both click
+kinds (#455). It cannot fire on kind 1 with the shipped data:
 
 - only artillery classes 7–10 have Range > 1 (WEAPON.TXT);
 - every one of their Unlimbered TERRFX.TXT rows has Move 0 on every terrain (the CD copy is identical);
@@ -1239,7 +1240,10 @@ On an empty hex (kind 0) the arm is live: a deployed battery with `Indirect?` 0 
 (the clear at `41690a..416958` needs `Indirect?` != 0). `0045bd70` then finds no path and shows string
 668 (`0041a570` slot 0x1f2), "General, this battery is not equipped with weapons capable of indirect fire
 attacks. ...". The no-path step is inferred from Move 0 on every hex, not traced through
-`state_ComputeMovePath`. The port plays No_sir there instead.
+`state_ComputeMovePath`. The port's path search is bounded by the unit's MP, and the original's
+(followed by the MP walk at `45be94..`) is not. That makes no difference for shipped data, where a deployed
+Range > 1 unit has no path to any hex. With modded Unlimbered Move > 0, an out-of-MP click would show the
+NOTICE in the port and No_sir in the original.
 
 ### 3a. Movement-range shading — MECHANISM RESOLVED (corrects the MASK*.LBM hypothesis)
 

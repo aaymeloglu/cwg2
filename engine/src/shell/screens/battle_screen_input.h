@@ -157,7 +157,8 @@ public:
     // (handleMapLeftClick's own attack-gesture branch handles it instead --
     // Task 10). For a human order with a path, 004651c0 can refuse the
     // requested move and offer a withdrawal (0x74). A deployed indirect
-    // battery validates silently and falls through to its attack on failure.
+    // battery validates silently and falls through to its attack on failure; any other deployed
+    // Range > 1 unit with no path stashes batteryNoticePending() for NOTICE string 668 (#455).
     // #76: a completed move that passes boardExitOffer (rules/board_exit.h) on a human seat stashes
     // pendingBoardExit() for BattleScreen's modal 0x76. The last step stops the voice before
     // the modal (45c9ed). An AI seat never asks (00477660 answers 7).
@@ -166,6 +167,10 @@ public:
     // 00476e60. True when a move command was submitted, including a stop in place.
     bool issueAiMoveToward(int unitIdx, int targetHex);
     bool withdrawalPending() const { return pendingWithdrawal_.has_value(); }
+    // issueMoveOrder's 0045bd70 no-path NOTICE for a deployed battery (string 668), human seats only.
+    // BattleScreen shows it and clears it.
+    bool batteryNoticePending() const { return pendingBatteryNotice_; }
+    void clearBatteryNotice() { pendingBatteryNotice_ = false; }
     void resolveWithdrawal(bool yes);
     struct PendingBoardExit {
         int unitIdx;
@@ -739,6 +744,7 @@ private:
 
     std::optional<PendingStackChoiceAttack> pendingStackChoiceAttack_;
     std::optional<int> pendingWithdrawal_;
+    bool pendingBatteryNotice_ = false;
     std::optional<PendingBoardExit> pendingBoardExit_;
     std::optional<int> pendingAutoSkip_;
     std::optional<PendingIndirectFire> pendingIndirectFire_;

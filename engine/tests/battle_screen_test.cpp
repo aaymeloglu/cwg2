@@ -718,18 +718,29 @@ TEST_CASE("Stage 6 BUG 3b: left-click on the selected unit's own hex issues no m
     CHECK(s.hud().messageText() == "");            // no rejection message
 }
 
+namespace {
+std::vector<std::pair<std::string, std::string>> drainTitledModals(Harness& h, BattleScreen& s);  // below
+
 // #455: two Confederates, mover A (state index 0) at 505 and occupant B (state index 2) at 507, two
-// hexes apart (cost 2 on kTerrFxText's Move 1 Grass), plus the Union unit at 1010.
+// hexes apart (cost 2 on kTerrFxText's Move 1 Grass), plus the Union unit at 1010. `walled` paints the
+// mover's six neighbours with terrain mask 2 (kWallTransFxText's id 2), so no path leaves 505.
 struct FriendlyClickFixture {
     int moverType = 9001;
     int moverMp = 1;
     int moverFormation = 0;
     int moverWeapon = 0;
     int occupantType = 9003;
+    bool walled = false;
 };
+
+// kWeaponText plus an indirect Range 5 weapon (506).
+const std::string kBatteryWeaponText =
+    "ID\tFull Supply\tSupply Cost\tRange\tIndirect?\r\n501\t8\t5\t0\t0\r\n505\t8\t5\t5\t0\r\n506\t8\t5\t5\t1\r\n";
 
 BattleModel makeFriendlyClickModel(const FriendlyClickFixture& f) {
     ScenarioSet set = makeBareMap();
+    if (f.walled)
+        for (const auto& [c, r] : hexNeighbors(5, 5)) set.map.hexes[size_t(c * 30 + r)].u2 = 2;
     OrgRecord confedOrg;
     confedOrg.id = 100;
     confedOrg.side = 0;
@@ -764,29 +775,37 @@ BattleModel makeFriendlyClickModel(const FriendlyClickFixture& f) {
     unionUnit.unitTypeId = 9001;
     unionUnit.orgNodeId = unionOrg.id;
     unionUnit.men = 100;
-    set.roster = resolveTestRoster({mover, unionUnit, occupant}, {confedOrg, unionOrg});
+    set.roster = resolveTestRoster({mover, unionUnit, occupant}, {confedOrg, unionOrg}, kBatteryWeaponText);
     return buildFixtureModel(std::move(set));
+}
+
+std::string artilleryTerrFxRow(int terrainId, int formation, int move) {
+    return std::to_string(terrainId) + "\tGrass\t7\t" + std::to_string(formation) + "\tTest\t0\t" +
+           std::to_string(move) + "\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n";
 }
 
 // kTerrFxText plus Artillery (class 7) rows shaped like the shipped TERRFX.TXT: Limbered Move 1,
 // Unlimbered Move 0 (every Unlimbered row of classes 7-10 there). Unlimbered Flee is 3, so only the
 // Move column refuses the hex.
-const std::string kArtilleryTerrFxText =
-    kTerrFxText +
-    "1\tGrass\t7\t0\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
-    "1\tGrass\t7\t1\tTest\t0\t0\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n";
+const std::string kArtilleryTerrFxText = kTerrFxText + artilleryTerrFxRow(1, 0, 1) + artilleryTerrFxRow(1, 1, 0);
+// A modded table: Unlimbered Move 1 on Grass, and a terrain id 2 with Move 0 for the walled fixture.
+const std::string kMovingBatteryTerrFxText = kTerrFxText + artilleryTerrFxRow(1, 0, 1) +
+                                             artilleryTerrFxRow(1, 1, 1) + artilleryTerrFxRow(2, 1, 0);
+const std::string kWallTransFxText = kTransFxText + "2\t2\t0\t0\tWall\t\t\"(test wall)\"\r\n";
 
-struct FriendlyClickOutcome {
+struct ClickOutcome {
     int noSirPlays = 0;
     int moverHex = 0;
     bool undoEmpty = true;
     std::string hint;
-    bool modalOpen = false;
+    std::vector<std::pair<std::string, std::string>> modals;  // (title, text), drained
+    bool otherModalOpen = false;  // a modal other than a notice is still up afterwards
 };
 
-FriendlyClickOutcome leftClickFriendlyHex(const FriendlyClickFixture& f, const std::string& terrFx = kTerrFxText) {
-    Harness h;
-    writeTextFile(h.dir / "SPREAD" / "TERRFX.TXT", terrFx);  // enter() reads it fresh
+ClickOutcome leftClickHex(const FriendlyClickFixture& f, int col, int row, const std::string& terrFx = kTerrFxText) {
+    Harness h(kBatteryWeaponText);
+    writeTextFile(h.dir / "SPREAD" / "TERRFX.TXT", terrFx);  // enter() reads both fresh
+    writeTextFile(h.dir / "SPREAD" / "TRANSFX.TXT", kWallTransFxText);
     BattleScreen s(makeFriendlyClickModel(f));
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the turn modal
@@ -796,50 +815,107 @@ FriendlyClickOutcome leftClickFriendlyHex(const FriendlyClickFixture& f, const s
     REQUIRE(s.hud().lastSelected(0) == 0);  // the panel unit too, so 507 is not its panel-toggle hex
     REQUIRE(s.model().state.units[2].hexId == 507);
     REQUIRE(s.hud().messageText() == "");
+    REQUIRE_FALSE(s.turnModalOpen());
     const int noSir = BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow);
-    const ScreenXY sxy = hexToScreen(*s.camera(), 5, 7);
+    const ScreenXY sxy = hexToScreen(*s.camera(), col, row);
     s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));
-    return {BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow) - noSir, s.model().state.units[0].hexId,
-            s.undoEmpty(), s.hud().messageText(), BattleScreenTestApi::anyModalOpen(s)};
+    ClickOutcome out{BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow) - noSir,
+                     s.model().state.units[0].hexId, s.undoEmpty(), s.hud().messageText(), {}};
+    out.modals = drainTitledModals(h, s);
+    out.otherModalOpen = BattleScreenTestApi::anyModalOpen(s);
+    return out;
 }
+
+const std::vector<std::pair<std::string, std::string>> kBatteryNotice{{kNoticeTitleText, kBatteryCannotMoveText}};
+}  // namespace
 
 TEST_CASE("#455 [RE 004161e0 416a20 -> 0045cd40 -> 00475a20 -> 004dca30(.., 0); 416a65 -> 0045bd70]: a left "
           "click on a friendly-held hex the mover may stack on but cannot reach plays No sir",
           "[issue455]") {
     SECTION("stackable, out of reach: 0045bd70's refusal feedback (No sir and the move hint)") {
-        const FriendlyClickOutcome out = leftClickFriendlyHex({/*moverType=*/9001, /*moverMp=*/1});
+        const ClickOutcome out = leftClickHex({/*moverType=*/9001, /*moverMp=*/1}, 5, 7);
         CHECK(out.noSirPlays == 1);
         CHECK(out.moverHex == 505);
         CHECK(out.undoEmpty);
         CHECK(out.hint == "No path");  // issueMoveOrder's refusal, as on an empty hex out of reach
-        CHECK_FALSE(out.modalOpen);
+        CHECK(out.modals.empty());
     }
     SECTION("control: stackable and in reach moves, with no No sir") {
-        const FriendlyClickOutcome out = leftClickFriendlyHex({/*moverType=*/9001, /*moverMp=*/5});
+        const ClickOutcome out = leftClickHex({/*moverType=*/9001, /*moverMp=*/5}, 5, 7);
         CHECK(out.noSirPlays == 0);
         CHECK(out.moverHex == 507);
         CHECK_FALSE(out.undoEmpty);
     }
     SECTION("same Stack value (Infantry onto Infantry): 0045cd40 refuses silently, in reach or not") {
         for (const int mp : {1, 5}) {
-            const FriendlyClickOutcome out =
-                leftClickFriendlyHex({/*moverType=*/9001, mp, 0, 0, /*occupantType=*/9001});
+            const ClickOutcome out = leftClickHex({/*moverType=*/9001, mp, 0, 0, /*occupantType=*/9001}, 5, 7);
             CHECK(out.noSirPlays == 0);
             CHECK(out.moverHex == 505);
             CHECK(out.undoEmpty);
             CHECK(out.hint.empty());
+            CHECK(out.modals.empty());
         }
     }
-    SECTION("deployed battery (Range 5): Unlimbered Move 0 fails 00475a20 first, so neither No sir nor 0045bd70's "
-            "0x66 arm") {
-        const FriendlyClickOutcome out = leftClickFriendlyHex(
-            {/*moverType=*/9003, /*moverMp=*/5, /*moverFormation=*/1, /*moverWeapon=*/505, /*occupantType=*/9001},
+    SECTION("deployed battery (Range 5), shipped-shape data: Unlimbered Move 0 fails 00475a20 first, so neither "
+            "No sir nor 0045bd70's battery NOTICE") {
+        const ClickOutcome out = leftClickHex(
+            {/*moverType=*/9003, /*moverMp=*/5, /*moverFormation=*/1, /*moverWeapon=*/505, /*occupantType=*/9001}, 5, 7,
             kArtilleryTerrFxText);
         CHECK(out.noSirPlays == 0);
         CHECK(out.moverHex == 505);
         CHECK(out.undoEmpty);
         CHECK(out.hint.empty());
-        CHECK_FALSE(out.modalOpen);
+        CHECK(out.modals.empty());
+    }
+    SECTION("deployed battery, modded Unlimbered Move 1, walled in: 0045cd40 admits, 0045bd70 finds no path and "
+            "shows the battery NOTICE") {
+        const ClickOutcome out = leftClickHex({/*moverType=*/9003, /*moverMp=*/5, /*moverFormation=*/1,
+                                               /*moverWeapon=*/505, /*occupantType=*/9001, /*walled=*/true},
+                                              5, 7, kMovingBatteryTerrFxText);
+        CHECK(out.noSirPlays == 0);
+        CHECK(out.moverHex == 505);
+        CHECK(out.hint.empty());
+        CHECK(out.modals == kBatteryNotice);
+        CHECK_FALSE(out.otherModalOpen);  // nothing follows the notice
+    }
+}
+
+TEST_CASE("#455 [RE 0045bd70 45be14..45be7b; 004161e0 41690a..416958]: an empty-hex click by a deployed battery "
+          "whose weapon is not indirect shows NOTICE string 668, not No sir",
+          "[issue455]") {
+    const FriendlyClickFixture battery{/*moverType=*/9003, /*moverMp=*/5, /*moverFormation=*/1, /*moverWeapon=*/505};
+    SECTION("deployed, Range 5, Indirect? 0: the NOTICE, and nothing else") {
+        const ClickOutcome out = leftClickHex(battery, 5, 4, kArtilleryTerrFxText);
+        CHECK(out.noSirPlays == 0);
+        CHECK(out.moverHex == 505);
+        CHECK(out.undoEmpty);
+        CHECK(out.hint.empty());
+        CHECK(out.modals == kBatteryNotice);
+        CHECK_FALSE(out.otherModalOpen);  // nothing follows the notice
+    }
+    SECTION("control: a deployed indirect battery (Indirect? 1) validates with the flag cleared (416958): no "
+            "NOTICE, no No sir") {
+        FriendlyClickFixture indirect = battery;
+        indirect.moverWeapon = 506;
+        const ClickOutcome out = leftClickHex(indirect, 5, 4, kArtilleryTerrFxText);
+        CHECK(out.noSirPlays == 0);
+        CHECK(out.moverHex == 505);
+        // It falls through to its attack on the empty hex (00416c10), whose own refusal may show.
+        for (const auto& modal : out.modals) CHECK(modal.second != kBatteryCannotMoveText);
+    }
+    SECTION("control: the same battery limbered (formation 0), out of reach, plays No sir") {
+        FriendlyClickFixture limbered = battery;
+        limbered.moverFormation = 0;
+        limbered.moverMp = 1;
+        const ClickOutcome out = leftClickHex(limbered, 5, 2, kArtilleryTerrFxText);
+        CHECK(out.noSirPlays == 1);
+        CHECK(out.modals.empty());
+    }
+    SECTION("control: Infantry in line (formation 1, Range 0) out of reach plays No sir") {
+        const ClickOutcome out = leftClickHex({/*moverType=*/9001, /*moverMp=*/1, /*moverFormation=*/1}, 5, 2);
+        CHECK(out.noSirPlays == 1);
+        CHECK(out.moverHex == 505);
+        CHECK(out.modals.empty());
     }
 }
 
