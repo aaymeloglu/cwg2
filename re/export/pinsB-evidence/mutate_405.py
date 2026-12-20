@@ -13,7 +13,7 @@ HUD = "engine/src/shell/screens/battle_hud.h"
 
 F = "[hud405],[battle_screen],[menu249]"
 
-GATE = "    if (aiControlsCurrentSide() &&\n        (e.type == UiEvent::MouseDown || e.type == UiEvent::MouseUp || e.type == UiEvent::MouseMove) &&\n"
+GATE = "    if (aiControlsCurrentSide() && (e.type == UiEvent::MouseDown || e.type == UiEvent::MouseMove) &&\n"
 STRIP = "        return !minimapDragging_ && !minimapRect().contains(x, y) && bottomBarRect().contains(x, y);\n"
 
 MUTANTS = {
@@ -23,10 +23,7 @@ MUTANTS = {
     "gate-no-click": (F, [(BATTLE, GATE, GATE.replace("e.type == UiEvent::MouseDown || ", ""))]),
     "strip-covers-overview": (F, [(HUD, STRIP, STRIP.replace(" && !minimapRect().contains(x, y)", ""))]),
     "strip-catches-overview-drag": (F, [(HUD, STRIP, STRIP.replace("!minimapDragging_ && ", ""))]),
-    # Not a mutant: widening the strip to the whole screen also drops the map's own mouse input on a
-    # computer half, which today only reaches the right-click inspection. The original blocks that too (the
-    # map 0x67 is a child of the disabled frame), so a test keeping it would pin an unported difference
-    # (reported as a #405 follow-up). Run once as "strip-everywhere": survived.
+    "strip-everywhere": (F, [(HUD, STRIP, "        return !minimapDragging_ && !minimapRect().contains(x, y);\n")]),
 }
 names = only or list(MUTANTS)
 unknown = [n for n in names if n not in MUTANTS]

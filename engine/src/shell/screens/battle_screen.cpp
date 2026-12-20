@@ -2882,10 +2882,10 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
     // 4bfa1d, 4bfae2 or 4bfb83), the opening half included: a battle starts through 00405080, which
     // runs 004bf710(0) (40567c). Wrappers that enable it for a box or a clip disable it again
     // (00483e50, 0048f7a0, 00403aa0/004040f0, 004297c0; 4bffda). The strip's windows are its
-    // children and get no mouse input, so no click, release or hover reaches them; the floating
-    // Overview, an owned popup, still does. The pointer is still tracked for the port's edge scroll.
-    if (aiControlsCurrentSide() &&
-        (e.type == UiEvent::MouseDown || e.type == UiEvent::MouseUp || e.type == UiEvent::MouseMove) &&
+    // children and get no mouse input, so no click or hover reaches them; the floating Overview, an
+    // owned popup, still does. A release only ends a drag, so it passes. The pointer is still tracked
+    // for the port's edge scroll.
+    if (aiControlsCurrentSide() && (e.type == UiEvent::MouseDown || e.type == UiEvent::MouseMove) &&
         hud_.stripWindowAt(e.x, e.y)) {
         if (e.type == UiEvent::MouseMove) {
             mouseX_ = e.x;

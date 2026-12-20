@@ -52,6 +52,9 @@ windows and `ui_CreateUiWindow` (`0043c8d0`) creates each with the frame
 | `0x348` | MessageBarClass | child |
 | `0x349` | TurnDisplayClass (Undo, Zoom, End Turn) | child |
 
+The Turn Display's class, registered by `00419de0`, passes both battle
+phases from `004c3c10` to `004c3ca0`.
+
 **Every computer half disables the frame.** `004bf710` calls
 `EnableWindow(frame, 0)` when the incoming half is the computer's. Both
 branches do this (`4bf974` or `4bfa1d`, `4bfae2` or `4bfb83`). It hides the
@@ -65,9 +68,11 @@ runs through `0044bd20` → `0044d9b0` case 7 → `00449a10` → `00449ba0` →
 0x3a1 and calls `004bf710(0)` at `40567c` (`405b13`). Loading an INI save
 also goes through `004bf710(0)` (`0040bfa0`, `40c5ab`).
 
-`0042c4a0` lacks the disable, but it belongs to the `Data.dat` `.scn` family.
-It is reached only from the phase-0x3e0 START (`004ddca0`), and no `.scn`
-file ships (campaign.md "The vestige"). It is not an opening path.
+`0042c4a0` sets autoplay at `42c50c` for types 1, 2, 11 and 12 and calls
+`0042af70` directly, without the disable. It belongs to the `Data.dat`
+`.scn` family: it is reached only from the phase-0x3e0 START (`004ddca0`),
+and no `.scn` file ships (campaign.md "The vestige"). It is not an opening
+path in the shipped game.
 
 Every frame enable reachable during a computer half is paired with a
 re-disable:
@@ -104,13 +109,15 @@ suppressing `WM_INITMENU`/`WM_INITMENUPOPUP`, so the accelerator's
 reading is inferred from the documentation, not tested on Wine.
 
 **HUD clicks.** A click on End Turn (`0x367`) in local play checks only the
-editor and reassignment flags before submitting T (`0044c1a0`, `4c3e6c`).
+editor and reassignment flags before submitting T (`0044c1a0`, `4c3e6c`);
+`0044d0e0` advances even on a computer half.
 Undo (`0x380`, `4c3f72..4c3fdb`) needs only a pending snapshot. The computer
 can leave one: `4770b6..4770e9` submits a formation change with byte 3 = 0,
 so `0044bbd0` stores a snapshot, and the `0x9cc3` handler in `004d03b0`
 restores it without an autoplay test. Neither button is reachable while the
-frame is disabled. The menu's End Turn uses its own test (`0x9c96`,
-`4d0e91..4d0e93`, `00486980(1)`).
+frame is disabled. The menu's End Turn and its shortcut use their own test
+(`0x9c96`, `4d0e91..4d0e93`, `00486980(1)`), which checks the human side in
+a single-player battle.
 
 Port: `BattleScreen::routeEvent` drops mouse events on the strip during every
 computer half (`BattleHud::stripWindowAt`). Deviation 41 (#283) blocks End

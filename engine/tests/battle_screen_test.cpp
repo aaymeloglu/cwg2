@@ -6156,6 +6156,8 @@ TEST_CASE("#405: no strip control takes a click on a computer opening or handove
             drainAllModals(h, s);
         }
         REQUIRE(s.model().state.currentSide == computerSide);
+        CHECK(s.hud().stripWindowAt(leftStatX, statY));
+        CHECK_FALSE(s.hud().stripWindowAt(320, 100));  // the map is not the strip
         REQUIRE(s.aiSelectUnit(computerSide));
         REQUIRE(s.devIssueFormationToggle().ok);  // a pending order, so Undo has something to take
         const BattleState before = s.model().state;

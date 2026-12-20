@@ -407,9 +407,10 @@ single call site for `ai_SetupTurnOrders` → `ai_DrlSetupTurnOrders`
 (004a6e70) — confirmed via `callgraph.txt` (only caller besides a secondary
 resupply-triggered re-setup at `004c02d0`, itself called from
 `state_AdvanceTurnCampaign`'s tail). `state_StartSideHalf` runs from two
-places: `FUN_0042c4a0` (scenario load, the very first half) and
-`state_AdvanceTurnLocal`/`state_AdvanceTurnCampaign` (every subsequent
-turn/phase flip), always right after `g_CurrentPhase`/`g_CurrentPlayer` are
+places: `FUN_0042c4a0` (the unshipped `.scn` start) and
+`state_AdvanceTurnLocal`/`state_AdvanceTurnCampaign` (every turn/phase flip,
+and the first half of a shipped battle: the `.NSC` loader `00405080` calls
+`004bf710(0)` at `40567c`; turn-display.md "Computer turns and the HUD"), always right after `g_CurrentPhase`/`g_CurrentPlayer` are
 updated and `g_AiAutoPlay` is recomputed for the new half (see seat
 encoding below).
 
@@ -495,8 +496,9 @@ command `0x9cac` → `g_GameType=0; g_LocalPlayerSide=0` ("play side 0");
 `g_GameType=3` (hotseat, no `g_LocalPlayerSide` write). **Correction (Stage 47, #252):** no menu,
 accelerator or code posts `0x9cac`/`0x9cad`; the live side pick (`004d7fb0`, `004d72d0`, `004d8290`)
 writes `[0x506f04]` and `g_CampaignSideFlag` only, so in single-player `g_LocalPlayerSide` stays 0. **First write of
-`g_AiAutoPlay`** happens at scenario load, `FUN_0042c4a0` (calls
-`save_ReadScnFile` then `state_ChangePhase(0x3a0)`): if `g_GameType` is in
+`g_AiAutoPlay`** in a shipped battle is `004bf710(0)` from the `.NSC` loader
+(`40567c`, turn-display.md). The unshipped `.scn` start, `FUN_0042c4a0` (calls
+`save_ReadScnFile` then `state_ChangePhase(0x3a0)`), writes it too: if `g_GameType` is in
 `{1,2,0xb,0xc}` it sets `g_AiAutoPlay=1` before the first `state_StartSideHalf`
 — i.e. exactly the modes where the computer opens (human plays side 1, or
 CvC). **Every subsequent half** re-derives it fresh in
