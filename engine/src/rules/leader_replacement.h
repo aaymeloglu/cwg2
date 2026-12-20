@@ -33,6 +33,15 @@ bool selectAndReplaceLeader(BattleState& state, int unitIdx, Rng& rng);
 // +0x78 but writes only +0x68..+0x70. False for a unit with no resolved leader.
 bool moveLeaderQuestionDue(const BattleState& state, int unitIdx);
 
+// The Yes to moveLeaderQuestionDue's question. The original calls 00462e60(-1, unit) (4754e4), which
+// replaces the unit's own org's leader even when the block read an attached org's commander.
+// DEVIATION (#460): Yes replaces the leader the question was about. For an attached org other
+// than the unit's own, its commander goes through the same tier chain as 00462e60(org, -1)
+// (fillOrgCommand, 00463600 with no unit), and every unit whose own org it is (its HQ unit, placed
+// or pending) then takes the new commander, as 00463600 writes the unit it is given. Otherwise
+// this is selectAndReplaceLeader. Returns false when nothing could be replaced (no resolved org).
+bool replaceMoveQuestionLeader(BattleState& state, int unitIdx, Rng& rng);
+
 // Stage 40: 004ad5b0, the org-index entry to the same tier chain, with 004ad510 as its apply
 // (pins-interlude §2.2, §8; pins-reload §4): org `orgIdx`'s commander becomes the chosen leader,
 // its f18 slot takes him only if empty, and no unit is written; a tier-2 refill recurses through

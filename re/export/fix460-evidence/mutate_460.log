@@ -1,0 +1,9 @@
+== 2026-12-20 15:59 at adb6e8f: every mutant
+baseline [fix460]: 4 test cases pass
+attached-replaces-own-org: killed by leader_question_screen_test.cpp, leader_replacement_test.cpp
+site-calls-own-org: killed by leader_question_screen_test.cpp
+f18-written: killed by leader_replacement_test.cpp
+hq-follow-dropped: killed by leader_replacement_test.cpp
+hq-follow-placed-only: killed by leader_replacement_test.cpp
+follow-writes-carrier: killed by leader_question_screen_test.cpp, leader_replacement_test.cpp
+self-attached-org-path: SURVIVED (manual run; equivalent, as the script's comment says)

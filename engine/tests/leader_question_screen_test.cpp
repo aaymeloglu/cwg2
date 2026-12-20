@@ -657,8 +657,9 @@ TEST_CASE("#457: No on a deployed indirect gun's empty-hex click falls through t
     }
 }
 
-TEST_CASE("#457: the block reads an attached org's commander (44af19..44af54), and Yes replaces the unit's own org",
-          "[leader457]") {
+TEST_CASE("#460: the block reads an attached org's commander (44af19..44af54); Yes replaces him, so the next "
+          "click moves, and undo keeps him",
+          "[leader457][fix460]") {
     using T = BattleScreenTestApi;
     Harness h(kWeaponTextIndirectHeavy);
     auto screen = movingLeaderScreen(h, 99);
@@ -672,13 +673,30 @@ TEST_CASE("#457: the block reads an attached org's commander (44af19..44af54), a
         if (int(o) != unit.orgIdx) other = int(o);
     REQUIRE(other >= 0);
     state.leaders.push_back(fieldLeader(7100, 0, 55));
-    state.orgs[size_t(other)].commanderIdx = int(state.leaders.size()) - 1;
+    const int wounded = int(state.leaders.size()) - 1;
+    state.orgs[size_t(other)].commanderIdx = wounded;
     unit.attachedOrgIdx = other;
+    const int colonel = unit.leaderIdx;
+    const int ownCommander = state.orgs[size_t(unit.orgIdx)].commanderIdx;
     REQUIRE(moveLeaderQuestionDue(state, 2));
     clickHex(s, h, 506);
     REQUIRE(s.leaderQuestionModalOpen());
-    unit.attachedOrgIdx = -1;  // the unit's own leader alone is healthy
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    test::finishWalks(s, h.ctx);
+    REQUIRE(unit.hexId == 506);
+    const int replacement = state.orgs[size_t(other)].commanderIdx;
+    CHECK(replacement != wounded);  // DEVIATION (#460): the commander asked about is replaced
+    CHECK(state.leaders[size_t(replacement)].health >= 61);
+    CHECK(unit.leaderIdx == colonel);  // the unit's own colonel is unchanged
+    CHECK(state.orgs[size_t(unit.orgIdx)].commanderIdx == ownCommander);
     CHECK_FALSE(moveLeaderQuestionDue(state, 2));
+    REQUIRE(test::pressHudButton(s, h.ctx, BattleHud::kUndoButtonIndex));
+    REQUIRE(unit.hexId == 507);
+    CHECK(state.orgs[size_t(other)].commanderIdx == replacement);  // 00462e60's write is not part of the order
+    clickHex(s, h, 506);
+    CHECK_FALSE(s.leaderQuestionModalOpen());  // no repeat: the move goes ahead
+    test::finishWalks(s, h.ctx);
+    CHECK(unit.hexId == 506);
 }
 
 TEST_CASE("#457: hotseat asks the Union player on his own half", "[leader457]") {

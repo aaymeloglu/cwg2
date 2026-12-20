@@ -1171,3 +1171,78 @@ TEST_CASE("fillOrgCommand on a state without units: tiers 3 and 4 find no org wi
     CHECK(ch.st.leaders.size() == 9);  // minted: 5303 is still pooled, so tier 5 skips him too
     CHECK(ch.org(121).commanderIdx == 8);
 }
+
+// DEVIATION (#460): the Yes to 00475450's move-time question replaces the leader it asked about.
+// Regiment 121's unit carries brigade 120 (.UDT f22); brigade 120's own unit is its HQ unit.
+TEST_CASE("#460: Yes replaces a wounded attached commander; the carrier keeps its own leader and the HQ unit "
+          "follows",
+          "[leaders][fix460]") {
+    for (const bool hqPending : {false, true}) {
+        CAPTURE(hqPending);
+        Command c;
+        c.units[1].attachedOrgId = 120;
+        if (hqPending) c.units[0].arrivalTurn = 5;
+        c.leader(5120).health = 55;
+        c.leaders.push_back(leaderRec(5220, 1008));
+        c.setPool(120, poolOf(5220));
+        c.org(120).u18 = kNoneId;  // 00463600 never writes f18
+        Chain ch = build(c);
+        const int carrier = hqPending ? 0 : kRegimentUnit;
+        BattleUnit& hq = hqPending ? ch.st.pendingReinforcements[0] : ch.st.units[kBrigadeUnit];
+        REQUIRE(ch.st.units[size_t(carrier)].attachedOrgIdx == 5);
+        REQUIRE(moveLeaderQuestionDue(ch.st, carrier));
+        ScriptedRng rng({});
+        REQUIRE(replaceMoveQuestionLeader(ch.st, carrier, rng));
+        CHECK(ch.org(120).commanderIdx == ch.leader(5220));  // tier 1, brigade 120's pool
+        CHECK(ch.org(120).poolIdx[0] == -1);
+        CHECK(ch.org(120).u18LeaderIdx == -1);
+        CHECK(hq.leaderIdx == ch.leader(5220));
+        CHECK(ch.st.units[size_t(carrier)].leaderIdx == ch.leader(5121));  // the colonel stays
+        CHECK(ch.org(121).commanderIdx == ch.leader(5121));
+        CHECK_FALSE(ch.st.leaders[size_t(ch.leader(5120))].outOfAction);  // no +0x90 (4754e4)
+        CHECK_FALSE(moveLeaderQuestionDue(ch.st, carrier));  // the next click moves
+        CHECK(rng.calls.empty());
+    }
+}
+
+// The usual shape in the corpus: an attached brigade with no unit of its own and an empty pool (825 of
+// 853 attached brigades; re/export/fix460-evidence/hq_corpus.log), so tier 2 promotes a regiment's
+// colonel and refills his regiment with unit -1.
+TEST_CASE("#460: an attached brigade with no unit and no pool promotes the carrier's colonel through tier 2",
+          "[leaders][fix460]") {
+    Command c;
+    c.units[3].attachedOrgId = 130;  // regiment 131 carries brigade 130, which has no unit
+    c.leader(5130).health = 50;
+    Chain ch = build(c);
+    constexpr int kCarrier = 3;
+    REQUIRE(moveLeaderQuestionDue(ch.st, kCarrier));
+    ScriptedRng rng({4});
+    REQUIRE(replaceMoveQuestionLeader(ch.st, kCarrier, rng));
+    CHECK(ch.org(130).commanderIdx == ch.leader(5131));  // 004634e0: the colonel, health 99
+    CHECK(ch.org(131).commanderIdx == 7);                // the refill mints (00462f90)
+    CHECK(rng.calls == std::vector<std::pair<int, int>>{{0, 19}});
+    // The refill writes no unit (462ec8), so the carrier's own leader is still the promoted colonel.
+    CHECK(ch.st.units[kCarrier].leaderIdx == ch.leader(5131));
+    CHECK_FALSE(moveLeaderQuestionDue(ch.st, kCarrier));
+}
+
+TEST_CASE("#460: the unit's own leader, and a carrier of its own org, still go through 00462e60(-1, unit)",
+          "[leaders][fix460]") {
+    for (const bool selfAttached : {false, true}) {
+        CAPTURE(selfAttached);
+        Command c;
+        if (selfAttached) c.units[0].attachedOrgId = 120;  // MCDL2 / MCDL4H's Campbell's Brigade
+        c.leader(5120).health = 55;
+        c.leaders.push_back(leaderRec(5220, 1008));
+        c.setPool(120, poolOf(5220));
+        Chain ch = build(c);
+        Chain expected = build(c);
+        REQUIRE(moveLeaderQuestionDue(ch.st, kBrigadeUnit));
+        ScriptedRng rng({}), expectedRng({});
+        REQUIRE(replaceMoveQuestionLeader(ch.st, kBrigadeUnit, rng));
+        REQUIRE(selectAndReplaceLeader(expected.st, kBrigadeUnit, expectedRng));
+        CHECK(ch.st == expected.st);
+        CHECK(ch.st.units[kBrigadeUnit].leaderIdx == ch.leader(5220));
+        CHECK_FALSE(moveLeaderQuestionDue(ch.st, kBrigadeUnit));
+    }
+}

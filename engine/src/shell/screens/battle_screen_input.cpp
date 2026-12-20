@@ -632,7 +632,9 @@ std::optional<AttackResult> BattleScreenInput::resolveMoveLeaderQuestion(bool ye
         model_.state.units[size_t(pending->unitIdx)].side != model_.state.currentSide)
         return std::nullopt;
     // 4754dc..4754e4: Yes calls 00462e60(-1, unit) and returns 1; no +0x90 or +0x94 write.
-    if (yes) selectAndReplaceLeader(model_.state, pending->unitIdx, rng_);
+    // DEVIATION (#460): Yes replaces the leader the question was about, so a wounded attached
+    // commander is replaced instead of the unit's own org's leader, and the next click does not ask again.
+    if (yes) replaceMoveQuestionLeader(model_.state, pending->unitIdx, rng_);
     return submitMoveClick(pending->hexId, pending->friendlyHex, /*proceed=*/yes);
 }
 
