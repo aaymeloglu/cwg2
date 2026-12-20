@@ -7,3 +7,4 @@ after  sha256 a6ea3293ff5a57784dfe30e47e81175f57c61c09b4146df05cb8669bec08d420
 358071 2 1 1
 3795 3 1 1
 1259 4 1 1
+# Rechecked after the fix round (FortPatch drops its fort slots with overlay::drop, shared terrain bits): the dump is again identical to 'before'.

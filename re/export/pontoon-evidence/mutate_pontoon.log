@@ -1,4 +1,4 @@
-== 2026-12-19 21:12 at 702b242: stream-centre4-with-river stream-centre0-always place-sets-u2 retile-slots-kept retile-river-live-code retile-stream-no-city-lead retile-rail-no-city-lead stream-trans-unchecked stream-coast-unread stream-alone-keeps-bit river-alone-as-overlay road-any-row-on-road-hex road-fort-unread road-trees-not-redone cityroad-no-lead5 cityroad-no-neighbour cityroad-major-road-admitted coast-no-decrement coast-code-wildcard rail-alone-keeps-overlay unbuilt-alone-as-overlay wall-code-tile-only pontoon-stream-unread trees-base-as-overlay trees-class-gate-dropped trees-base-list-only
+== 2026-12-19 21:38 at c9f4aca: stream-centre4-with-river stream-centre0-always place-sets-u2 retile-slots-kept retile-river-live-code retile-stream-no-city-lead retile-rail-no-city-lead stream-trans-unchecked stream-coast-unread stream-alone-keeps-bit river-alone-as-overlay road-any-row-on-road-hex road-fort-unread road-trees-not-redone cityroad-no-lead5 cityroad-no-neighbour cityroad-major-road-admitted coast-no-decrement coast-code-wildcard rail-alone-keeps-overlay unbuilt-alone-as-overlay wall-code-tile-only pontoon-stream-unread trees-base-as-overlay trees-class-gate-dropped trees-base-list-only
 baseline [stage333]: 37 test cases pass
 stream-centre4-with-river: killed by overlay_retile_test.cpp
 stream-centre0-always: killed by overlay_retile_test.cpp
@@ -26,7 +26,7 @@ pontoon-stream-unread: killed by overlay_retile_test.cpp, river_works_corpus_tes
 trees-base-as-overlay: killed by overlay_retile_test.cpp
 trees-class-gate-dropped: killed by overlay_retile_test.cpp, river_works_corpus_test.cpp
 trees-base-list-only: killed by overlay_retile_test.cpp, river_works_corpus_test.cpp
-== 2026-12-19 21:15 at 702b242: trees-swamp-kept fort-class-always fort-code-wildcard fort-zero-kept fort-trans-unchecked subfield-defaults-kept subfield-quotes-kept absent-cell-zeroed stream-column-unread coast-column-unread build-trans-unchecked build-bit-unset build-no-retile dismantle-bit-kept dismantle-overlay-kept dismantle-no-retile work-commits-on-failure work-no-centre-rebuild work-no-neighbour-rebuild work-no-unit-resort work-edit-unlogged word-trees-base-sets word-base-ors word-first-base-only word-no-break word-base-rows-as-overlays
+== 2026-12-19 21:42 at c9f4aca: trees-swamp-kept fort-class-always fort-code-wildcard fort-zero-kept fort-trans-unchecked subfield-defaults-kept subfield-quotes-kept absent-cell-zeroed stream-column-unread coast-column-unread build-trans-unchecked build-bit-unset build-no-retile dismantle-bit-kept dismantle-overlay-kept dismantle-no-retile work-commits-on-failure work-no-centre-rebuild work-neighbours-rebuilt work-no-unit-resort work-edit-unlogged word-trees-base-sets word-base-ors word-first-base-only word-no-break word-base-rows-as-overlays
 baseline [stage333]: 37 test cases pass
 trees-swamp-kept: killed by overlay_retile_test.cpp
 fort-class-always: killed by overlay_retile_test.cpp
@@ -41,12 +41,12 @@ coast-column-unread: killed by overlay_retile_test.cpp, tileinfo_test.cpp
 build-trans-unchecked: killed by river_works_test.cpp
 build-bit-unset: killed by river_works_test.cpp
 build-no-retile: killed by river_works_test.cpp
-dismantle-bit-kept: killed by river_screen_test.cpp, river_works_test.cpp
-dismantle-overlay-kept: killed by river_works_corpus_test.cpp, river_works_test.cpp
+dismantle-bit-kept: killed by river_works_test.cpp
+dismantle-overlay-kept: killed by river_screen_test.cpp, river_works_corpus_test.cpp, river_works_test.cpp
 dismantle-no-retile: killed by river_works_test.cpp
 work-commits-on-failure: killed by river_works_test.cpp
 work-no-centre-rebuild: killed by river_works_test.cpp
-work-no-neighbour-rebuild: killed by river_works_test.cpp
+work-neighbours-rebuilt: killed by river_works_test.cpp
 work-no-unit-resort: killed by river_works_test.cpp
 work-edit-unlogged: killed by river_screen_test.cpp, river_works_test.cpp
 word-trees-base-sets: killed by river_works_corpus_test.cpp, river_works_test.cpp
@@ -54,7 +54,7 @@ word-base-ors: killed by river_works_test.cpp
 word-first-base-only: killed by river_works_test.cpp
 word-no-break: killed by river_works_test.cpp
 word-base-rows-as-overlays: killed by river_works_test.cpp
-== 2026-12-19 21:18 at 702b242: fort-centre-no-rebuild abatis-build-no-rebuild case-fort-first probe-build-unchecked probe-dismantle-unchecked replay-pontoons-skipped replay-failure-ignored bridge-engineer-kept dismantle-deletes bridge-never-eliminates delete-men-kept delete-men-unrecorded delete-not-exited save-version-ungated save-ids-unchecked save-edits-unwritten save-edits-unread restore-no-transfx bridge-no-first-pick bridge-single-pick bridge-elimination-ignored bridge-tail-skipped bridge-tail-not-done bridge-tail-no-skip bridge-tail-on-engineer bridge-order-tail-run
+== 2026-12-19 21:44 at c9f4aca: fort-centre-no-rebuild abatis-build-no-rebuild case-fort-first probe-build-unchecked probe-dismantle-unchecked replay-pontoons-skipped replay-failure-ignored bridge-engineer-kept dismantle-deletes bridge-never-eliminates delete-men-kept delete-men-unrecorded delete-not-exited save-version-ungated save-ids-unchecked save-edits-unwritten save-edits-unread restore-no-transfx bridge-no-first-pick bridge-single-pick bridge-elimination-ignored bridge-tail-skipped bridge-tail-not-done bridge-tail-no-skip bridge-tail-on-engineer bridge-order-tail-run
 baseline [stage333]: 37 test cases pass
 fort-centre-no-rebuild: killed by river_works_corpus_test.cpp
 abatis-build-no-rebuild: killed by river_works_corpus_test.cpp

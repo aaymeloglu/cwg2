@@ -37,11 +37,11 @@ MUTANTS = {
     "place-sets-u2": [(RT, "        sortSlots(hex, tiles);\n        return true;\n",
                        "        sortSlots(hex, tiles);\n        hex.u2 |= int(tile.terrFx);\n        return true;\n")],
     # 004995a0 dispatch
-    "retile-slots-kept": [(RT, *cut("    hex->list3.assign(4, kNoOverlayId);  // 00499550\n"))],
-    "retile-river-live-code": [(RT, "placeRiver(*hex, tiles, trans, mhxCodeDigits(before.u13))",
-                                "placeRiver(*hex, tiles, trans, mhxCodeDigits(hex->u13))")],
-    "retile-stream-no-city-lead": [(RT, *cut("            if (bits(*hex) & kCity) d[0] = 5;\n"))],
-    "retile-rail-no-city-lead": [(RT, *cut("            if (bits(*hex) & kCity) d[0] = 3;\n"))],
+    "retile-slots-kept": [(RT, *cut("    cell.list3.assign(4, kNoOverlayId);  // 00499550\n"))],
+    "retile-river-live-code": [(RT, "placeRiver(cell, tiles, trans, mhxCodeDigits(before.u13))",
+                                "placeRiver(cell, tiles, trans, mhxCodeDigits(cell.u13))")],
+    "retile-stream-no-city-lead": [(RT, *cut("            if (bits(cell) & kCity) d[0] = 5;\n"))],
+    "retile-rail-no-city-lead": [(RT, *cut("            if (bits(cell) & kCity) d[0] = 3;\n"))],
     # 004a4250
     "stream-trans-unchecked": [(RT, *cut("    if (!admitted(trans, bits(hex) | kStream)) return false;\n"))],
     "stream-coast-unread": [(RT, "            !anyMatches(tile.streamPatterns, code) || !matches(tile.coastPattern, hex.u12))\n",
@@ -95,20 +95,23 @@ MUTANTS = {
     "coast-column-unread": [(TI, *cut("        row.coastPattern = cellIntAt(t, int(r), coast, 0);\n"))],
     # ---- PR B ----
     # 00410550, 00410760
-    "build-trans-unchecked": [(RW, *cut("    if (!trans.find(uint32_t(hex.u2) | kPontoonTerrFxBit)) return false;  // 410564..410597\n"))],
-    "build-bit-unset": [(RW, *cut("    hex.u2 |= int(kPontoonTerrFxBit);                                     // 410648..410679\n"))],
+    "build-trans-unchecked": [(RW, *cut("    if (!trans.find(uint32_t(hex.u2) | terrain::kPontoon)) return false;  // 410564..410597\n"))],
+    "build-bit-unset": [(RW, "    hex.u2 |= int(terrain::kPontoon);", "    (void)0;")],
     "build-no-retile": [(RW, "return overlay::placePontoon(hex, tiles) && retileOverlays(map, hex, tiles, trans);",
                          "return overlay::placePontoon(hex, tiles);")],
-    "dismantle-bit-kept": [(RW, *cut("    hex.u2 &= ~int(kPontoonTerrFxBit);                          // 41086e\n"))],
-    "dismantle-overlay-kept": [(RW, *cut("    overlay::drop(hex, kPontoonTerrFxBit, tiles);               // 4108a2\n"))],
-    "dismantle-no-retile": [(RW, "    return retileOverlays(map, hex, tiles, trans);              // 4108cf\n",
-                             "    return true;\n")],
+    "dismantle-bit-kept": [(RW, "    hex.u2 &= ~int(terrain::kPontoon);", "    (void)0;")],
+    "dismantle-overlay-kept": [(RW, "    overlay::drop(hex, terrain::kPontoon, tiles);", "    (void)0;")],
+    "dismantle-no-retile": [(RW, "    return retileOverlays(map, hex, tiles, trans);             // 4108cf", "    return true;  // 4108cf")],
     "work-commits-on-failure": [(RW, "    if (!done) return false;\n    *live = std::move(cell);\n",
                                  "    *live = cell;\n    if (!done) return false;\n")],
-    "work-no-centre-rebuild": [(RW, *cut("    rebuild(hexId);\n"))],
-    "work-no-neighbour-rebuild": [(RW, "        if (inMapBounds(map, col, row)) rebuild(hexIdOf(col, row));",
-                                   "        if (false && inMapBounds(map, col, row)) rebuild(hexIdOf(col, row));")],
-    "work-no-unit-resort": [(RW, "        if (state && !state->unitsAt(id).empty())", "        if (false)")],
+    "work-no-centre-rebuild": [(RW, *cut("    overlay::rebuildTerrainWord(*live, tiles);\n"))],
+    # 00410550/00410760's rebuild loop stops after the centre (4106f5..41074e): rebuilding the six
+    # neighbours as well must fail.
+    "work-neighbours-rebuilt": [(RW, "    overlay::rebuildTerrainWord(*live, tiles);\n",
+                                 "    overlay::rebuildTerrainWord(*live, tiles);\n"
+                                 "    for (const auto& [c, r] : hexNeighbors(hexId / 100, hexId % 100))\n"
+                                 "        if (MapHex* n = inMapBounds(map, c, r) ? hexAt(map, hexIdOf(c, r)) : nullptr) overlay::rebuildTerrainWord(*n, tiles);\n")],
+    "work-no-unit-resort": [(RW, "    if (state && !state->unitsAt(hexId).empty())", "    if (false)")],
     "work-edit-unlogged": [(RW, *cut("    if (state) state->pontoonEdits.push_back(hexId);\n"))],
     # 00412950
     "word-trees-base-sets": [(RT, "hex.u2 = tile.terrFx == kTrees ? hex.u2 | int(kTrees) : int(tile.terrFx);",
@@ -124,8 +127,8 @@ MUTANTS = {
     # row carries only that bit, so "fort-neighbours-no-rebuild" survived; it replaces placeOverlay's OR.
     "abatis-build-no-rebuild": [(AS, "    overlay::rebuildTerrainWord(hex, tiles);  // 00412950\n", "")],
     # 004bc390 case order, probe and replay
-    "case-fort-first": [(AS, "    if (u2 & kRiver) return (u2 & kPontoonTerrFxBit) ? EngineerWork::kDismantlePontoon : EngineerWork::kBuildPontoon;\n    if (u2 & kFort) return EngineerWork::kRuinFort;\n",
-                         "    if (u2 & kFort) return EngineerWork::kRuinFort;\n    if (u2 & kRiver) return (u2 & kPontoonTerrFxBit) ? EngineerWork::kDismantlePontoon : EngineerWork::kBuildPontoon;\n")],
+    "case-fort-first": [(AS, "    if (u2 & terrain::kRiver) return (u2 & terrain::kPontoon) ? EngineerWork::kDismantlePontoon : EngineerWork::kBuildPontoon;\n    if (u2 & terrain::kFort) return EngineerWork::kRuinFort;\n",
+                         "    if (u2 & terrain::kFort) return EngineerWork::kRuinFort;\n    if (u2 & terrain::kRiver) return (u2 & terrain::kPontoon) ? EngineerWork::kDismantlePontoon : EngineerWork::kBuildPontoon;\n")],
     "probe-build-unchecked": [(AS, "    case EngineerWork::kBuildPontoon: return buildPontoon(map, candidate, tiles, trans);",
                                "    case EngineerWork::kBuildPontoon: return true;")],
     "probe-dismantle-unchecked": [(AS, "    case EngineerWork::kDismantlePontoon: return dismantlePontoon(map, candidate, tiles, trans);",
