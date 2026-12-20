@@ -292,8 +292,15 @@ public:
         const LeaderCasualtyEvent& question() const { return *probe.unansweredLeaderQuestion(); }
     };
     const auto& pendingLeaderQuestion() const { return pendingLeaderQuestion_; }
-    void clearPendingLeaderQuestion() { pendingLeaderQuestion_.reset(); }
+    void clearPendingLeaderQuestion() {
+        pendingLeaderQuestion_.reset();
+        heldAttackVoiced_ = false;
+    }
     AttackResult resolveLeaderQuestion(bool yes);
+    // A held melee or short-range order's Attack voice, once, before its first 0x67 box: the
+    // wrappers play audio_PlayUnitSfx(A, 3) before CR 2 rolls the leaders (0048aba0, 0048c510,
+    // 0048dee0; av.md "Combat-sound timing"). presentAttackCue then skips it for the resolved order.
+    void voiceHeldAttack(const AttackResult& probe);
     // 00475450's move-time 0x67 (#457): a human's move click (416a3f on a friendly hex, 416aec on
     // an empty or unspotted one) whose unit's leader is under 61 waits here for the answer. Yes
     // replaces the leader (00462e60(-1, unit), 4754e4) and submits the move; No submits nothing and
@@ -800,6 +807,7 @@ private:
     std::optional<PendingIndirectFire> pendingIndirectFire_;
     std::optional<PendingArtilleryQuestion> pendingArtilleryQuestion_;
     std::optional<PendingLeaderQuestion> pendingLeaderQuestion_;
+    bool heldAttackVoiced_ = false;
     std::optional<PendingMoveLeaderQuestion> pendingMoveLeaderQuestion_;
     // The move click after 00475450: the question when due, else submitMoveClick.
     std::optional<AttackResult> moveClick(int hexId, bool friendlyHex);

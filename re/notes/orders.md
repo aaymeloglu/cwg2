@@ -3102,7 +3102,10 @@ reaches 416b7a's fall-through (an indirect weapon, or an unseen enemy) directly.
 `kLeaderQuestion` modal with string 46; its title is not drawn. A unit with no resolved leader is
 not asked (the original would read whatever record index `-1` gives). An attached org's wounded
 commander is asked about, but Yes replaces the unit's own org's leader, so the next click asks
-again: faithful.
+again: faithful. Undo keeps the replacement: the original's one snapshot is taken when `0045bd70`
+submits the `'M'`, after the Yes, so it already holds the new leader; the port's deeper undo levels
+(an earlier formation toggle's) carry the unit's `leaderIdx` forward, as they do its `nameEdit`.
+An unseen enemy's hex asks too (`416aa5..416aec`): Yes goes to `0045bd70`, No to 416b7a's attack.
 
 ## Stage 14 T1 fix round: terrain-value decomposition from u2 (Lane D) — PINNED; PORTED (T2B `eed7722`)
 

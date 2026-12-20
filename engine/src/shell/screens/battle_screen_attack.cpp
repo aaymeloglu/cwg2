@@ -179,7 +179,10 @@ AttackResult BattleScreenInput::resolveLeaderQuestion(bool yes) {
     auto pending = std::exchange(pendingLeaderQuestion_, std::nullopt);
     if (!pending) return {};
     HeldAttack& order = pending->order;
-    if (auto refused = heldAttackRefusal(order)) return *refused;
+    if (auto refused = heldAttackRefusal(order)) {
+        heldAttackVoiced_ = false;
+        return *refused;
+    }
     order.options.leaderReplacementAnswers.push_back(yes);
     return commitAttack(order.unitIdx, order.aimedHex, order.options);
 }
@@ -266,13 +269,19 @@ AttackResult BattleScreenInput::commitAttack(int unitIdx, int toHexId, AttackOpt
 }
 
 void BattleScreenInput::presentAttackCue(const AttackResult& result) {
+    const bool voiced = std::exchange(heldAttackVoiced_, false);
     if (!result.ok) {
         presentRefusalCue(result.refusal);
         return;
     }
     // 00490430 plays its two sounds with the map sprites (BattleScreen::startRangedShot).
-    if (result.dispatch != CombatDispatch::kRangedMutual)
+    if (result.dispatch != CombatDispatch::kRangedMutual && !voiced)
         playUnitVoice(result.attackerIdx, SoundFxAction::kAttack);
+}
+
+void BattleScreenInput::voiceHeldAttack(const AttackResult& probe) {
+    if (probe.dispatch != CombatDispatch::kRangedMutual && !std::exchange(heldAttackVoiced_, true))
+        playUnitVoice(probe.attackerIdx, SoundFxAction::kAttack);
 }
 
 bool BattleScreenInput::attackWouldExecute(int attackerIdx, int targetHexId) const {

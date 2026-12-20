@@ -7186,8 +7186,10 @@ With a human seat, `BattleScreenInput::commitAttack` resolves the order on a cop
 live map and stream; an unanswered human question holds the order (`PendingLeaderQuestion`, a
 `HeldAttack` as the 0x6a / 0x6b questions hold theirs), the
 screen plays the shot (or the approach walk, with input held), after a counter-battery Yes the
-gun's answer (`490e57..4911c7` run before the wrapper call), the volley's earlier `0x78` notices
-and then the Yes/No box (title not
+gun's answer (`490e57..4911c7` run before the wrapper call), a melee or short-range order's Attack
+voice (`audio_PlayUnitSfx(A, 3)` precedes CR 2 in `0048aba0` / `0048c510` / `0048dee0`; played once,
+not again with the result), the volley's earlier `0x78` notices (each with `00483e50`'s 30 s
+auto-Enter, `4840c7..4840eb`) and then the Yes/No box (title not
 rendered, the Charge precedent), and each answer resolves again from the untouched state and
 stream. A computer order waits like the `0x6a` question (#11). The `0x78` notices now come before
 the retreat notices; 41..60 has no notice. Both seats computer: no copy is made. A headless

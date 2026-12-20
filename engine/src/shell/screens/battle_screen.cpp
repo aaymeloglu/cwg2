@@ -2458,9 +2458,7 @@ void BattleScreen::openArtilleryQuestionModal() {
 void BattleScreen::presentLeaderQuestion(AppContext& ctx) {
     const auto& pending = input_.pendingLeaderQuestion();
     if (!pending || moveAnim_) return;
-    modalQueue_.clear();
-    pendingAttackTable_.reset();
-    modalQueuePurpose_ = ModalQueuePurpose::kLeaderQuestion;
+    startModalQueue(ModalQueuePurpose::kLeaderQuestion);
     // 00490430 animates the shot before the wrapper resolves it (the 0x6a precedent).
     const AttackResult& probe = pending->probe;
     if (probe.dispatch == CombatDispatch::kRangedMutual && !std::exchange(firedBeforeQuestion_, true)) {
@@ -2474,6 +2472,7 @@ void BattleScreen::presentLeaderQuestion(AppContext& ctx) {
         modalQueue_.emplace_back([this, unit = probe.attackerIdx, from = probe.attackerHexIdAtStart, target]
                                  (AppContext&) { startRangedShot(unit, target, from, /*counterFire=*/true); });
     }
+    input_.voiceHeldAttack(probe);  // a melee or short-range order's voice, before its notices and box
     const auto& events = probe.leaderCasualties;
     const size_t asked = size_t(&pending->question() - events.data());
     queueLeaderNotices(events, leaderEventsPresented_, asked);
@@ -2490,7 +2489,9 @@ void BattleScreen::queueLeaderNotices(const std::vector<LeaderCasualtyEvent>& ev
     for (size_t i = from; i < to && i < events.size(); ++i) {
         const LeaderCasualtyEvent& e = events[i];
         if (leaderHealthBand(e.health) != LeaderHealthBand::kForcedReplacement) continue;
-        queueNotice(1, leaderCasualtyText(e.health, e.side, model_.state.currentSide), kNoticeTitleText);  // 462d35, 462daf
+        // 462d35, 462daf; 00483e50 gives 0x78 30000 ms before 0047c010's Enter (4840c7..4840eb).
+        queueNotice(1, leaderCasualtyText(e.health, e.side, model_.state.currentSide), kNoticeTitleText,
+                    std::nullopt, 30);
     }
 }
 

@@ -182,6 +182,22 @@ TEST_CASE("#48: a forced band shows its 0x78 notice after the shot and before th
     CHECK(s.model().state.leaders[0].outOfAction);
 }
 
+TEST_CASE("#48: an unanswered 0x78 leader notice closes itself after 30 s (4840c7..4840eb)", "[leader48]") {
+    Harness h(kWeaponTextIndirectHeavy);
+    BattleScreen s(leaderTargetModel(99), 366);
+    enterWithGunSelected(s, h);
+    REQUIRE(s.devIssueAttack(h.ctx, 5, 9).ok);
+    test::finishShell(s, h.ctx);
+    test::finishWalks(s, h.ctx);
+    REQUIRE(s.turnModalOpen());
+    REQUIRE(BattleScreenTestApi::turnModalText(s) == kLeaderWoundedText);
+    s.update(h.ctx, 29.5);
+    REQUIRE(s.turnModalOpen());
+    CHECK(BattleScreenTestApi::turnModalText(s) == kLeaderWoundedText);
+    s.update(h.ctx, 1.0);
+    CHECK_FALSE((s.turnModalOpen() && BattleScreenTestApi::turnModalText(s) == kLeaderWoundedText));
+}
+
 TEST_CASE("#48: the computer's order waits for a human owner's answer", "[leader48]") {
     for (const bool yes : {true, false}) {
         CAPTURE(yes);
@@ -260,6 +276,50 @@ TEST_CASE("#48: one attack can ask twice; each answer resolves again from the he
     CHECK(kept == 1);
     for (const int L : {0, 1}) CHECK(st.leaders[size_t(L)].woundedThisBattle);
     CHECK(seen.back().find("Firepower") != std::string::npos);  // the report, last
+}
+
+TEST_CASE("#48: a held melee plays its Attack voice before the first box, once (0048aba0: the voice, then CR 2)",
+          "[leader48]") {
+    using T = BattleScreenTestApi;
+    SECTION("two questions: one voice, before the first") {
+        Harness h(kWeaponTextIndirectHeavy);
+        auto screen = meleeLeaderScreen(h, 9402);
+        BattleScreen& s = *screen;
+        s.devIssueAttack(h.ctx, 5, 9);
+        REQUIRE(s.awaitingLeaderQuestion());
+        test::finishWalks(s, h.ctx);
+        REQUIRE(s.leaderQuestionModalOpen());
+        CHECK(T::devUnitVoiceCount(s, SoundFxAction::kAttack) == 1);
+        answerThrough(s, h, {true, false});
+        CHECK_FALSE(s.awaitingLeaderQuestion());
+        CHECK(T::devUnitVoiceCount(s, SoundFxAction::kAttack) == 1);
+    }
+    SECTION("the voice comes before the volley's earlier 0x78 notice") {
+        Harness h(kWeaponTextIndirectHeavy);
+        auto screen = meleeLeaderScreen(h, 2112);
+        BattleScreen& s = *screen;
+        s.devIssueAttack(h.ctx, 5, 9);
+        test::finishWalks(s, h.ctx);
+        REQUIRE(s.turnModalOpen());
+        REQUIRE(T::turnModalText(s) == kLeaderWoundedActingText);
+        CHECK(T::devUnitVoiceCount(s, SoundFxAction::kAttack) == 1);
+    }
+    SECTION("a dropped held order leaves the next attack its own voice") {
+        Harness h(kWeaponTextIndirectHeavy);
+        auto screen = meleeLeaderScreen(h, 9402);
+        BattleScreen& s = *screen;
+        s.devIssueAttack(h.ctx, 5, 9);
+        test::finishWalks(s, h.ctx);
+        REQUIRE(s.leaderQuestionModalOpen());
+        T::modelForTest(s).state.units[1].men -= 1;  // the target changed: the order is dropped
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        REQUIRE_FALSE(s.awaitingLeaderQuestion());
+        REQUIRE_FALSE(s.model().state.units[2].fired);
+        while (s.turnModalOpen()) test::pressEnter(s, h.ctx);
+        s.devIssueAttack(h.ctx, 5, 9);
+        test::finishWalks(s, h.ctx);
+        CHECK(T::devUnitVoiceCount(s, SoundFxAction::kAttack) == 2);
+    }
 }
 
 TEST_CASE("#48: a changed state drops the held order unspent", "[leader48]") {
@@ -473,6 +533,60 @@ TEST_CASE("#457: a move click under 61 asks 0x67 first; Yes replaces the leader 
         CHECK(T::devRowPlayCount(s, kSoundFxNoSirRow) == noSir);  // No submits nothing: no No_sir
         CHECK_FALSE(s.leaderQuestionModalOpen());
         if (!yes) CHECK(state == before);
+    }
+}
+
+TEST_CASE("#457: undoing the move and an earlier formation toggle keeps the Yes's replacement leader",
+          "[leader457]") {
+    using T = BattleScreenTestApi;
+    Harness h(kWeaponTextIndirectHeavy);
+    auto screen = movingLeaderScreen(h, 60);
+    BattleScreen& s = *screen;
+    auto& state = T::modelForTest(s).state;
+    state.units[2].mp = 40;  // room for the toggle and the move
+    const int formation = state.units[2].formation;
+    REQUIRE(test::pressHudButton(s, h.ctx, BattleHud::kFormationButtonIndex));
+    REQUIRE(state.units[2].formation != formation);
+    clickHex(s, h, 506);
+    REQUIRE(s.leaderQuestionModalOpen());
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    test::finishWalks(s, h.ctx);
+    REQUIRE(state.units[2].hexId == 506);
+    const int replacement = state.units[2].leaderIdx;
+    REQUIRE(replacement != 1);
+    REQUIRE(test::pressHudButton(s, h.ctx, BattleHud::kUndoButtonIndex));
+    REQUIRE(test::pressHudButton(s, h.ctx, BattleHud::kUndoButtonIndex));
+    CHECK(state.units[2].hexId == 507);
+    CHECK(state.units[2].formation == formation);
+    CHECK(state.units[2].leaderIdx == replacement);  // 00462e60's write is not part of either order
+}
+
+TEST_CASE("#457: an unseen enemy's hex (unspotted kind 2, 416aa5..416aec) asks first; Yes moves, No goes to "
+          "416b7a's attack",
+          "[leader457]") {
+    using T = BattleScreenTestApi;
+    for (const bool yes : {true, false}) {
+        CAPTURE(yes);
+        Harness h(kWeaponTextIndirectHeavy);
+        auto screen = movingLeaderScreen(h, 60);  // direct-fire infantry on 507, the Union on 509
+        BattleScreen& s = *screen;
+        auto& state = T::modelForTest(s).state;
+        state.fogOfWar = true;
+        state.units[1].spotted = false;
+        REQUIRE_FALSE(state.unitVisible(1));
+        clickHex(s, h, 509);
+        const auto* modal = T::leaderQuestionModal(s);
+        REQUIRE(modal);
+        CHECK(modal->message() == kWoundedLeaderMoveQuestionText);
+        CHECK(state.units[2].hexId == 507);
+        s.handleEvent(h.ctx, UiEvent::key(yes ? UiKey::Enter : UiKey::Escape));
+        test::finishWalks(s, h.ctx);
+        const BattleUnit& unit = state.units[2];
+        CHECK((unit.leaderIdx != 1) == yes);
+        // Yes: 0045bd70 moves (toward the hidden unit, onto 508), so 416b7a is not reached.
+        // No: 416af8 jumps to 416b72; an unspotted kind 2 attacks for any weapon (416baa je 416be5).
+        CHECK(unit.fired == !yes);
+        if (yes) CHECK(unit.hexId == 508);
     }
 }
 

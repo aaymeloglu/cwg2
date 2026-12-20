@@ -34,7 +34,7 @@ WALK_END = "            } else if (input_.pendingLeaderQuestion()) {\n          
 STEPS = "engine/src/rules/attack_steps.cpp"
 CLIP = "    input.attackerLeaderKilled = result.attackerLeaderHit;\n    input.defenderLeaderKilled = result.defenderLeaderHit;\n"
 HIT = "        (victimIsAttacker ? result.attackerLeaderHit : result.defenderLeaderHit) = true;\n"
-TITLE = "leaderCasualtyText(e.health, e.side, model_.state.currentSide), kNoticeTitleText);"
+TITLE = "leaderCasualtyText(e.health, e.side, model_.state.currentSide), kNoticeTitleText,\n"
 EXIT_Q = "    if (input_.pendingLeaderQuestion()) {\n        if (!yes) input_.clearPendingBoardExit();\n        presentLeaderQuestion(ctx);\n        return;\n    }\n"
 WALK_EXIT = "            } else if (input_.pendingBoardExit()) {\n                // A held 0x67"
 INPUT = "engine/src/shell/screens/battle_screen_input.cpp"
@@ -53,6 +53,13 @@ KIND1 = "    if (friendlyHex) {\n        if (proceed) issueMoveOrder(hexId);\n  
 ROUTE = "                if (input_.pendingMoveLeaderQuestion()) {\n"
 COUNTER_Q = "    if (probe.counterBatteryFired() && !std::exchange(counterFiredBeforeQuestion_, true)) {\n"
 COUNTER_R = "        if (result.counterBatteryFired() && !counterFiredBeforeChoice)\n"
+UNSEEN = "    return moveClick(hexId, /*friendlyHex=*/false);\n}\n"
+VOICE = "    if (probe.dispatch != CombatDispatch::kRangedMutual && !std::exchange(heldAttackVoiced_, true))\n"
+VOICED = "    if (result.dispatch != CombatDispatch::kRangedMutual && !voiced)\n"
+VOICE_RESET = "    if (auto refused = heldAttackRefusal(order)) {\n        heldAttackVoiced_ = false;\n"
+NOTICE_TIMEOUT = "kNoticeTitleText,\n                    std::nullopt, 30);\n"
+UNDO = "engine/src/rules/movement_flow.cpp"
+UNDO_LEADER = "    entry.before.leaderIdx = state.units[size_t(entry.unitIdx)].leaderIdx;\n"
 WAIT = "    if (screen_.turnModalOpen() || screen_.awaitingAttackQuestion()) return true;\n"
 
 MUTANTS = {
@@ -80,7 +87,7 @@ MUTANTS = {
     "clip-keys-on-replacement": (F, [(BATTLE, CLIP, CLIP.replace("LeaderHit", "LeaderReplaced"))]),
     "gun-clip-keys-on-replacement": (F, [(COMBAT, GUN_CLIP, GUN_CLIP.replace("leaderRolled", "leaderReplaced"))]),
     "hit-flag-dropped": (F, [(STEPS, HIT, "")]),
-    "notice-untitled": (F, [(BATTLE, TITLE, TITLE.replace(", kNoticeTitleText", ""))]),
+    "notice-untitled": (F, [(BATTLE, TITLE, TITLE.replace("kNoticeTitleText", "{}"))]),
     # The board exit offered on the approach of a held order
     "exit-dismiss-skips-question": (F, [(BATTLE, EXIT_Q, "")]),
     "exit-dismiss-no-keeps-offer": (F, [(BATTLE, EXIT_Q, EXIT_Q.replace("        if (!yes) input_.clearPendingBoardExit();\n", ""))]),
@@ -102,6 +109,13 @@ MUTANTS = {
     # The gun's answer (490e57..4911c7) plays before the 0x67 question and is not replayed
     "counter-fire-after-question": (F, [(BATTLE, COUNTER_Q, "    if (false) {\n")]),
     "counter-fire-replayed": (F, [(BATTLE, COUNTER_R, "        if (result.counterBatteryFired())\n")]),
+    # The audit round: the held melee's voice (0048aba0), the 0x78 auto-Enter (4840c7..4840eb), undo, unseen kind 2
+    "voice-after-question": (F, [(ATTACK, VOICE, "    if (false)\n")]),
+    "voice-replayed": (F, [(ATTACK, VOICED, VOICED.replace(" && !voiced", ""))]),
+    "voice-flag-kept-on-drop": (F, [(ATTACK, VOICE_RESET, "    if (auto refused = heldAttackRefusal(order)) {\n")]),
+    "notice-no-timeout": (F, [(BATTLE, NOTICE_TIMEOUT, "kNoticeTitleText);\n")]),
+    "undo-restores-leader": (F457, [(UNDO, UNDO_LEADER, "")]),
+    "move-unseen-enemy-unasked": (F457, [(INPUT, UNSEEN, "    return occupants.empty() ? moveClick(hexId, false) : submitMoveClick(hexId, false, true);\n}\n")]),
     "ai-does-not-wait": (F, [(DRIVER, WAIT, WAIT.replace("awaitingAttackQuestion", "awaitingArtilleryQuestion"))]),
 }
 names = only or list(MUTANTS)
