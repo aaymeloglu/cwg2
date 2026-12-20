@@ -831,6 +831,12 @@ window is refused during an AI half, wherever it lands. WM_MOUSEMOVE / 0x84
 button bars, which are separate windows. The minimap floats above the panels, so a
 click on the minimap where it overlaps a panel reaches the minimap.
 
+In play none of this is reached on a computer half: `004bf710` disables the
+frame, the panels' parent, for every computer half, the opening one included,
+so the panels get no click and no WM_MOUSEMOVE at all (#405, turn-display.md
+"Computer turns and the HUD"). `004869b0(1)` still decides the menu commands'
+accelerators; deviation 30 is narrowed to those.
+
 ### Toggle hints (#144)
 
 Areas: `state_BuildPhaseControls` (`0043d060`) calls `input_AddMsgBarArea`. The
