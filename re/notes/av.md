@@ -568,9 +568,11 @@ action 3 (`4909b5`), draws the muzzle through `004b4530` (`4909e7`), presents
 hex (`490a39`), draws the burst through `00443730` (`490b72`), plays action 7
 (`490b84`) and waits 300 ms (`490bc1`). Only then does it test the target for
 question 0x69 (`490bc9`). The indirect-fire confirmation 0x77 precedes both
-phases. After a counter-battery Yes (0x6b, `[004f9ee4]` at `490e4d`; gate
-`490e57..490e66`) a second pair runs at `490e6c..4911c7`, before `0048e740`.
-It centers on the final hex (`490e79`) and draws the muzzle there, mirrored:
+phases. After a counter-battery Yes (0x6b, `[004f9ee4]` set at `490e4d`), a
+second pair runs at `490e6c..4911c7`, before `0048e740`. Its gate
+(`490e57..490e66`) also tests `esi`. That register holds the ladder code,
+which is 0 on this branch because nothing writes it after `490bc9`, so the
+flag alone decides. The pair centers on the final hex (`490e79`) and draws the muzzle there, mirrored:
 current player 0 shifts left with `4f2cd4`, player 1 right with `4f2cd8`
 (`4910f4..49114a`). It plays action 3 with `[005e1730]`, the attacker's voice
 (`490f9b`), and waits 300 ms (`49100a`). Then it centers on the attack-from

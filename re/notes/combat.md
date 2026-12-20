@@ -9844,8 +9844,10 @@ Deferred by ruling C (2026-12-19); the options are posted on #11.
    - `490e4d` sets it on a Yes.
    - `44d3de` restores it from the order's command record (the same value).
    
-   Melee and short orders never write it, and no save routine references
-   it. So it holds the last ranged order's answer through any number of
+   Melee and short orders never write it. Its 12 direct references lie
+   in `00416c10`, `0044d2b0`, `0048e740`, `00490430`, `00495ea0` and
+   `00496490`, and none of them is save or load code. A block copy that
+   spans `0x4f9ee0` was not searched for. So it holds the last ranged order's answer through any number of
    melee and short attacks and across turns. In the original it also
    survives into the next battle of a session and across a load in the
    same session.
@@ -9862,8 +9864,12 @@ Deferred by ruling C (2026-12-19); the options are posted on #11.
      store and by the D1 volley's victim outcome. This is Stage 16
      ruling 3's bound, which the port stores and reads as 0.
    - `0x519e44` (DO[1]): the duel's ×0.5 for slot A1 reads it (`48eecb`
-     indexes DO by attacker slot). Against a lone gun it holds the second
-     outcome of the last two-defender attack, written by every wrapper.
+     indexes DO by attacker slot). Each wrapper's prediction loop writes
+     DO only up to `[0x519e78]` (`48adf0`, `48c720`, `48e0ae`, `48e9cc`,
+     each `mov [reg-4]` bounded by `cmp [0x519e78]`). Setup only reads
+     `0x519e44`: `4960e9` is the class-3 collapse copy into `0x519e40`. So
+     against a lone gun it holds DO[1] from the last two-defender attack,
+     in any wrapper, as that attack's resolution left it.
    - With two slots, `48f0fa` refreshes `[0x519e38 + 8]` = `0x519e40`,
      which is DO[0]'s value (0, 1 or 2) used as a unit number: CR 0x1c on
      roster unit 0, 1 or 2.
@@ -9873,7 +9879,11 @@ Deferred by ruling C (2026-12-19); the options are posted on #11.
    - `00462190`: A1's casualty ratio and outcome weight;
    - `0048f7a0`: the after-report Firepower and Casualties;
    - `00498be0`: the trap marking at `498e58` and `498e75`;
-   - the tails' `+0xac == 5` delete (`48f640`, `48f6c5`, `48f8ab`, `48f94a`).
+   - `0048e740`'s tail: two attacker-slot loops, each deleting a slot whose
+     `+0xac` matches (`48f618`/`48f622` bounded at `48f640`, and
+     `48f6ad`/`48f6b7` bounded at `48f6c5`, through `0046c670`). The
+     `0x519e7c` references at `48f8ab` and `48f94a` are `0048f7a0`'s
+     report loops listed above.
    
    Inside `0048e740`, A1 takes the duel fire with the ×1.25 / ×0.25 stack
    terms. Slot 1 starts from slot 0's rounded amount, because `48efde`

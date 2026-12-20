@@ -25,6 +25,7 @@ PAIR = "    if (result.dispatch == CombatDispatch::kRangedMutual && result.count
 GUN_HEX = "        const int gunHex = result.indirect ? result.indirect->finalHexId : result.defenderHexIdAtStart;\n"
 LAMBDA = "        modalQueue_.emplace_back([this, unit = result.attackerIdx, from = gunHex, target = result.attackerHexIdAtStart]\n"
 COUNTER = "                                 (AppContext&) { startRangedShot(unit, from, target, /*counterFire=*/true); });\n"
+MIRROR = "        const bool unionSide = (model_.state.units[size_t(shot.unitIdx)].side == 1) != shot.counterFire;\n"
 EMPLACE = "    rangedShot_.emplace(RangedShot{unitIdx, from, target, counterFire});\n"
 
 MUTANTS = {
@@ -42,8 +43,8 @@ MUTANTS = {
     "counter-pair-reversed": (F308, [(SCREEN, LAMBDA, LAMBDA.replace("from = gunHex, target = result.attackerHexIdAtStart", "from = result.attackerHexIdAtStart, target = gunHex"))]),
     "counter-pair-unflagged": (F308, [(SCREEN, COUNTER, COUNTER.replace("/*counterFire=*/true", "/*counterFire=*/false"))]),
     "counter-flag-not-kept": (F308, [(SCREEN, EMPLACE, "    rangedShot_.emplace(RangedShot{unitIdx, from, target});\n")]),
-    # Not a mutant: the mirrored muzzle (drawRangedShot's `!= shot.counterFire`) draws from MOUSE01, which no
-    # headless test loads.
+    # 4910f4..49114a: the counter-battery muzzle is mirrored
+    "muzzle-not-mirrored": (F308, [(SCREEN, MIRROR, MIRROR.replace(" != shot.counterFire", ""))]),
 }
 
 names = only or list(MUTANTS)
