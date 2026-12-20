@@ -80,12 +80,12 @@ struct MeleeGrind {
 // defender's hot-lead pair (the attacker's volley), the attacker's terrain pair.
 constexpr size_t kCallsPerMeleeAttack = 8;
 
-// The lines CombatLog writes for one logAttack(turn, half, "A", "B", result, 70, 55) call.
+// The lines CombatLog writes for one logAttack(turn, half, "A", "B", "C", result, 70, 55) call.
 std::vector<std::string> loggedLines(int turn, int half, const AttackResult& result) {
     TempDir dir("melee_log_test");
     CombatLog log;
     REQUIRE(log.open(dir / "combat.log", "# header"));
-    log.logAttack(turn, half, "A", "B", result, 70, 55);
+    log.logAttack(turn, half, "A", "B", "C", result, 70, 55);
     return readLines(dir / "combat.log");
 }
 
@@ -448,6 +448,65 @@ TEST_CASE("CombatLog's ATK line keeps its Stage 15 text, and short or ranged att
         CHECK(lines[2] == "DEC|t2h0|unit=1|src=terrain|kind=3|stat=7|n=2|p=65|85->84");
         CHECK(lines[3].starts_with("BRK|"));
     }
+}
+
+TEST_CASE("CombatLog writes A1's own BRK line, after A0's and before the defender's, from its 00498990 entry "
+          "(#11)",
+          "[a1shell][log]") {
+    AttackResult r;
+    r.ok = true;
+    r.attackerIdx = 0;
+    r.defenderIdx = 1;
+    r.dispatch = CombatDispatch::kRangedMutual;
+    r.attackerOutcomeKind = CombatOutcomeKind::kRetreat;
+    r.attackerRetreatHexId = 101;
+    r.defenderOutcomeKind = CombatOutcomeKind::kRetreat;
+    r.defenderRetreatHexId = 104;
+    r.attackerBreaks = {{0, CombatOutcomeKind::kRetreat, 101}, {2, CombatOutcomeKind::kRout, 103, true}};
+    // Without A1 the extra entry is nobody's: A0's line stays the only attacker line.
+    std::vector<std::string> lines = loggedLines(4, 1, r);
+    REQUIRE(lines.size() == 4);
+    CHECK(lines[2] == "BRK|t4h1|side=att|unit=0(A)|outcome=retreat|toHex=101");
+    CHECK(lines[3] == "BRK|t4h1|side=def|unit=1(B)|outcome=retreat|toHex=104");
+    r.secondAttackerIdx = 2;
+    lines = loggedLines(4, 1, r);
+    REQUIRE(lines.size() == 5);
+    CHECK(lines[2] == "BRK|t4h1|side=att|unit=0(A)|outcome=retreat|toHex=101");
+    CHECK(lines[3] == "BRK|t4h1|side=att|unit=2(C)|outcome=rout|toHex=103");
+    CHECK(lines[4] == "BRK|t4h1|side=def|unit=1(B)|outcome=retreat|toHex=104");
+    // The battery held: A1's line alone.
+    r.attackerOutcomeKind = CombatOutcomeKind::kNone;
+    r.attackerBreaks.erase(r.attackerBreaks.begin());
+    lines = loggedLines(4, 1, r);
+    REQUIRE(lines.size() == 4);
+    CHECK(lines[2] == "BRK|t4h1|side=att|unit=2(C)|outcome=rout|toHex=103");
+    // The duel destroyed A1: no 00498990 entry, its own kind (secondAttackerOutcomeKind).
+    r.attackerBreaks.clear();
+    r.secondAttackerOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
+    lines = loggedLines(4, 1, r);
+    REQUIRE(lines.size() == 4);
+    CHECK(lines[2] == "BRK|t4h1|side=att|unit=2(C)|outcome=destroy|toHex=-1");
+}
+
+TEST_CASE("CombatLog writes A0's BRK line from its 00498990 entry: 0048dee0's seeded-2 attacker's flight shows "
+          "while attackerOutcomeKind stays none (48e549, #11)",
+          "[a1shell][log]") {
+    AttackResult r;
+    r.ok = true;
+    r.attackerIdx = 0;
+    r.defenderIdx = 1;
+    r.dispatch = CombatDispatch::kShortNoReturn;
+    r.attackerBreaks = {{0, CombatOutcomeKind::kRout, 101, true}};
+    std::vector<std::string> lines = loggedLines(4, 1, r);
+    REQUIRE(lines.size() == 3);
+    CHECK(lines[1].find("|out=att:none/") != std::string::npos);
+    CHECK(lines[2] == "BRK|t4h1|side=att|unit=0(A)|outcome=rout|toHex=101");
+    // Casualties zeroed it: its kind, with no hex.
+    r.attackerBreaks.clear();
+    r.attackerOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
+    lines = loggedLines(4, 1, r);
+    REQUIRE(lines.size() == 3);
+    CHECK(lines[2] == "BRK|t4h1|side=att|unit=0(A)|outcome=destroy|toHex=-1");
 }
 
 TEST_CASE("runAttackGrind prints one GRIND-MELEE line after each melee GRIND line and none for a ranged grind",

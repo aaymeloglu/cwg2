@@ -38,11 +38,13 @@ struct CombatOutcome {
     VideoTerrain retreatHexTerrain = VideoTerrain::kGrass;
 };
 
-struct DefenderPresentation {
+// One broken slot that is not the primary attacker, with its own side and VIDEO.TXT unit type: a defender
+// slot (00498be0, then 00497760) or the second attacker slot A1 (00498990(1)).
+struct SlotPresentation {
     VideoSide side;
     int unitType;
     CombatOutcome outcome;
-    bool retreatBeforeRout = false;  // 498f61, independent of the flight exit (#291)
+    bool retreatBeforeRout = false;  // defenders only: 498f61, independent of the flight exit (#291)
 };
 
 // Every fact buildCombatPresentation needs, already reduced to VIDEO.TXT's
@@ -98,8 +100,11 @@ struct CombatPresentationInput {
     };
     std::vector<CounterFire> counterFire;
 
-    CombatOutcome attackerOutcome;
-    std::vector<DefenderPresentation> defenderOutcomes;  // resolution order, before the attacker
+    CombatOutcome attackerOutcome;                     // A0, with attackerSide / attackerUnitType
+    std::vector<SlotPresentation> defenderOutcomes;    // resolution order, before the attacker slots
+    // A1's 00498990(1) clip, after A0's (48f42f..48f4cf runs the slots in order): its Retreat clip (498b38)
+    // or its flight's Rout clip (497cdc). Absent when A1 did not break (#11 ruling B).
+    std::optional<SlotPresentation> secondAttackerOutcome;
 
     // g_VideoClipsEnabled (av.md's `&Video Clips` toggle). false -> empty
     // clip list, modal only (matching video_PlayQueuedClips's own toggle
@@ -294,8 +299,8 @@ inline constexpr const char* kDefenderRetreatedText = "Sir, the defender's men h
 inline constexpr const char* kTrappedSurrenderedText = "The brigade had no choice but to surrender.";
 inline constexpr const char* kTrappedDesertedText = "That unit's men could not take any more.\nThey have all deserted.";
 // string_2.txt id 29 (cache slot 0x1c, 0x5e0b20): the NOTICE body (class 3) 00498990
-// shows at 498b40..498b53 when the 0048e740 attacker withdraws with slot outcome 1
-// (AttackResult::attackerOutcomeKind kRetreat).
+// shows at 498b40..498b53 for each attacker slot that withdraws with slot outcome 1
+// (an AttackResult::attackerBreaks entry of kind kRetreat: A0, then A1).
 inline constexpr const char* kAttackersWithdrewText =
     "The defensive volley was too much,\nThe attackers withdrew, and the defenders\n"
     "were barely bloodied at all.";

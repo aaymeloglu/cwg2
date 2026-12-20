@@ -740,32 +740,34 @@ CombatOutcomeKind meleeSlotOutcomeKind(int slotOutcome) {
     }
 }
 
-MoraleDelta comboMoraleAndVp(int attackerMen, CombatOutcomeKind attackerOutcome,
-                            const std::vector<DefenderOutcomeInput>& defenderOutcomes,
-                            const CasualtyRatioInput& attackerCasualtyRatio,
+MoraleDelta comboMoraleAndVp(const std::vector<SlotOutcomeInput>& attackerOutcomes,
+                            const std::vector<SlotOutcomeInput>& defenderOutcomes,
+                            const std::vector<CasualtyRatioInput>& attackerCasualtyRatios,
                             const std::vector<CasualtyRatioInput>& defenderCasualtyRatios,
                             bool attackerDefenderSameSide) {
     // Casualty-ratio half (W2-A): each side's OWN ratioSum dampened by 0.75,
     // the OPPONENT's ratioSum added undampened -- `00462190.c:164-165`
     // (attacker write) / `:263-264` (defender write).
-    const int atkRatioSum = moraleRatioTerm(attackerCasualtyRatio);
+    const int atkRatioSum = moraleRatioSum(attackerCasualtyRatios);
     const int defRatioSum = moraleRatioSum(defenderCasualtyRatios);
 
     // Outcome-class half (W1-B, unchanged): the OPPONENT's own data at the
     // HIGH weight, minus this side's OWN data at the LOW weight. Each defender slot is rounded on its own
     // (462390..46240e).
-    int defendersHigh = 0, defendersLow = 0;
-    for (const DefenderOutcomeInput& d : defenderOutcomes) {
-        defendersHigh += roundHalfAway(d.men * moraleWeightHigh(d.outcome));
-        defendersLow += roundHalfAway(d.men * moraleWeightLow(d.outcome));
-    }
-    const int attackerClassAdj = defendersHigh - roundHalfAway(attackerMen * moraleWeightLow(attackerOutcome));
+    const auto weighed = [](const std::vector<SlotOutcomeInput>& slots, double (*weight)(CombatOutcomeKind)) {
+        int sum = 0;
+        for (const SlotOutcomeInput& slot : slots) sum += roundHalfAway(slot.men * weight(slot.outcome));
+        return sum;
+    };
+    const int defendersHigh = weighed(defenderOutcomes, moraleWeightHigh);
+    const int defendersLow = weighed(defenderOutcomes, moraleWeightLow);
+    const int attackerClassAdj = defendersHigh - weighed(attackerOutcomes, moraleWeightLow);
     // NOT `-attackerClassAdj` -- the two halves are not a zero-sum pair (an
     // earlier pass here mistakenly claimed they were; both terms can be
     // positive simultaneously, e.g. a mutual engagement where both sides
     // carry a nonzero outcome class -- matching the oracle screenshot's own
     // Attacker +22 / Defender +24, not a signed opposite pair).
-    const int defenderClassAdj = roundHalfAway(attackerMen * moraleWeightHigh(attackerOutcome)) - defendersLow;
+    const int defenderClassAdj = weighed(attackerOutcomes, moraleWeightHigh) - defendersLow;
     MoraleDelta out;
     out.attackerDelta = defRatioSum - roundHalfAway(atkRatioSum * kMoraleRatioDampenFactor) + attackerClassAdj;
     out.defenderDelta = atkRatioSum - roundHalfAway(defRatioSum * kMoraleRatioDampenFactor) + defenderClassAdj;
@@ -1451,10 +1453,10 @@ std::vector<int> fixupDefenderSet(const BattleState& state, int attackerIdx, int
 // (0048dee0 48e5aa..48e68c over the defenders; 0048e740 48f4d5..48f4fd over the defenders and
 // 48f50d..48f534 over the attacker slots; #61). An empty slot list passes. The attacker slot [0x519e48]
 // starts as the attacker's entry +0xac (CR 1 setup 496024/49602a; #86), so a routed attacker passes 48f51b
-// even when 0048e740's attacker check (48f251) does not run. Port bound (#11): one attacker slot; the
-// second ([0x519e7c] == 2, A1 at 0x519e3c, seeded from the stack mate at 4960a2) is not modelled.
+// even when 0048e740's attacker check (48f251) does not run. With A1 (0x519e3c, #11 ruling B) the attacker
+// side passes only when both slots are non-zero (48f50d..48f534).
 struct BrokenSides {
-    std::vector<DefenderOutcomeInput> defenderOutcomes;
+    std::vector<SlotOutcomeInput> defenderOutcomes;
     bool defenders = true;
     bool attacker = false;
     int attackerSlot = 0;  // [0x519e48] at the tail: 00462190's attacker input (46231d..46237a)
@@ -1462,18 +1464,30 @@ struct BrokenSides {
     int attackerOpponentIdx = -1;
 };
 
+// [0x4f9ee0] and [0x4f9ee4] are order-time answers (490d20..490e4d); a stale or invented flag is dropped.
+bool withdrawArtilleryAnswered(const BattleState& state, int attackerIdx, const AttackOptions& opts,
+                               int defenderHexId, const RuleTables& t) {
+    return opts.withdrawArtillery && canWithdrawArtillery(state, attackerIdx, defenderHexId, t.unitTypes, t.weapons);
+}
+bool counterBatteryAnswered(const BattleState& state, int attackerIdx, const AttackOptions& opts,
+                            const AttackResult& result, const RuleTables& t) {
+    return result.dispatch == CombatDispatch::kRangedMutual && opts.counterBattery &&
+           !withdrawArtilleryAnswered(state, attackerIdx, opts, result.defenderHexIdAtStart, t) &&
+           counterBatteryCandidate(state, attackerIdx,
+                                   opts.indirect ? opts.indirect->aimedHexId : result.defenderHexIdAtStart,
+                                   result.defenderHexIdAtStart, t.unitTypes, t.weapons) >= 0;
+}
+
 // 0048e740's counter-battery block (48eda6..48f131; combat.md "Counter-battery question and duel"), after the
 // attacker's terrain pair and supply -1 and before either side's checks. Every Range > 1 slot fires, whatever
-// its men, formation or supply: the order-time gates judged one gun. `predictions` holds DO[] (0x519e40).
-void resolveCounterBattery(AttackStepInputs& in, int attackerIdx, int attackerHex, const std::vector<int>& defenders,
-                           const std::vector<MoraleOutcome>& predictions, int attackerSlot, AttackResult& result) {
+// its men, formation or supply: the order-time gates judged one gun. `predictions` holds DO[] (0x519e40);
+// `attackerSlots` / `attackerSlotOutcomes` are [0x519e38 + 4j] / [0x519e48 + 4j]: A0, then A1 when seeded.
+void resolveCounterBattery(AttackStepInputs& in, int attackerHex, const std::vector<int>& defenders,
+                           const std::vector<MoraleOutcome>& predictions, const std::vector<int>& attackerSlots,
+                           const std::vector<int>& attackerSlotOutcomes, AttackResult& result) {
     BattleState& state = in.state;
     const RuleTables t = in.tables;
-    // One attacker slot (A0). The second, A1 ([0x519e7c] == 2), is pinned and not ported (combat.md "A1 and
-    // [0x4f9ee4] persistence"): it would loop the slots here, each starting from the previous slot's rounded
-    // amount (48efde overwrites ebx).
-    const std::vector<int> attackerSlots{attackerIdx};
-    const std::vector<int> attackerSlotOutcomes{attackerSlot};
+    const int attackerIdx = attackerSlots[0];
     for (size_t i = 0; i < defenders.size(); ++i) {
         const int gunIdx = defenders[i];
         const BattleUnit& gun = state.units[size_t(gunIdx)];
@@ -1482,14 +1496,18 @@ void resolveCounterBattery(AttackStepInputs& in, int attackerIdx, int attackerHe
         // 48ee24: 004654d0(D, A0, [0x4f9ee4], 1, 1, 0).
         const FirePowerContext fire{.scaleDownFlag = true,
                                     .coverMode = FirePowerCoverMode::kPreparedOrNatural};
-        const int amount = scaleBySlotOutcome(shotFirePower(in, gunIdx, attackerIdx, fire),
-                                              static_cast<int>(predictions[i]));  // 48ee31..48ee77
+        // The victim terms are A0's for every slot (48ee24).
+        int amount = scaleBySlotOutcome(shotFirePower(in, gunIdx, attackerIdx, fire),
+                                        static_cast<int>(predictions[i]));  // 48ee31..48ee77
         const bool indirect = weaponIntCol(gun, t.weapons, "Indirect?", 0) != 0;
         for (size_t j = 0; j < attackerSlots.size(); ++j) {
             const int victimIdx = attackerSlots[j];
             const BattleUnit& victim = state.units[size_t(victimIdx)];
+            // ebx: A1 starts from A0's rounded amount, since 48efde overwrites it with each slot's.
             double power = amount;
-            // 48eecb reads the defender outcome array at the attacker slot's index (0x519e40 + 4j).
+            // 48eecb reads the defender outcome array at the attacker slot's index (0x519e40 + 4j). For A1 that is
+            // this attack's second defender (DO[1], 48e9cc..48e9e8); against a lone gun the original reads a cell
+            // an earlier attack left, which the port reads as empty (DEVIATION #470).
             if (j < predictions.size() && predictions[j] != MoraleOutcome::kStandFast) power *= 0.5;
             power *= rangedTargetMultiplier(attackerSlots.size(), weaponIntCol(victim, t.weapons, "Range", 0),
                                             StackTargetChoice::kJustArtillery);  // 48eee6..48ef36
@@ -1499,45 +1517,54 @@ void resolveCounterBattery(AttackStepInputs& in, int attackerIdx, int attackerHe
             // 00462700(A, D, amount, AO, 0, 0) and 00462a60(A, frac, 1, 99999, 0, ...): Prepared cover
             // eligible, the attacker's casualties, the leader always rolled. Nothing tests the attacker's men
             // (48efcc..48f0ac): a second gun still shoots, rolls and wears an attacker the first destroyed.
-            const ShotResult shot = fireShot(in, gunIdx, victimIdx, roundHalfAway(power),
+            amount = roundHalfAway(power);  // 48efd6..48efde
+            // A1's men-lost accumulator is 0x519e5c (48f02a); the Casualties row sums both slots.
+            int slotCasualties = 0;
+            const ShotResult shot = fireShot(in, gunIdx, victimIdx, amount,
                                              SeverityInputs{.victimSlotOutcome = attackerSlotOutcomes[j]},
-                                             /*leaderArg=*/99999, /*leaderRearBonus=*/false,
-                                             &result.attackerCasualties);
+                                             /*leaderArg=*/99999, /*leaderRearBonus=*/false, &slotCasualties);
+            result.attackerCasualties += slotCasualties;
+            if (j == 1) in.secondAttackerCasualties += slotCasualties;
             tallyLeaderCasualty(result, shot.casualties, /*victimIsAttacker=*/true);
-            // [esp+0x1c], cleared per gun (48ee79), set on any leader hit (48f078 cmp 99999 -> 48f084), gates
-            // the leaderkilled clip after its slot loop (48f0c3).
+            // [esp+0x1c], cleared per gun (48ee79), set on any slot's leader hit (48f078 cmp 99999 -> 48f084),
+            // gates the leaderkilled clip after its slot loop (48f0c3), which is A0's for either slot (48f0d9).
             if (shot.casualties.leaderRolled) result.counterBatteryShots.back().attackerLeaderKilled = true;
             applyHotLeadStatDamage(state, victimIdx, TerrainDamageClass::kAttack, shot.severity,
                                    in.rolls);  // 48f05b / 48f070
         }
-        // 48f0fa refreshes [0x519e38 + 4 * slots], the stale A1 cell with one slot; A0's own check refreshes
-        // it (48f28c).
+        // DEVIATION (#470): 48f0e1..48f0fa runs CR 0x1c on [0x519e38 + 4 * slot count], past the slots: the
+        // stale 0x519e3c with one slot, and DO[0]'s value (0x519e40) read as a roster unit number with two. Not
+        // ported. A0's and A1's own checks refresh them (48f28c).
         payOneSupply(state.units[size_t(gunIdx)]);  // 48f110..48f11e
     }
-    // Presentation outcome (AttackResult::attackerOutcomeKind): casualties alone destroyed the attacker.
-    if (state.units[size_t(attackerIdx)].men <= 0) result.attackerOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
+    // Presentation outcome (AttackResult::attackerOutcomeKind, secondAttackerOutcomeKind): casualties alone
+    // destroyed the slot.
+    for (size_t j = 0; j < attackerSlots.size(); ++j) {
+        if (state.units[size_t(attackerSlots[j])].men > 0) continue;
+        (j == 0 ? result.attackerOutcomeKind : result.secondAttackerOutcomeKind) = CombatOutcomeKind::kSurrenderDestroy;
+    }
 }
 
 // The ranged and short exchange of resolveAttack (kShortNoReturn = 0048dee0, kRangedMutual = 0048e740),
 // between its shared prologue and epilogue; the melee exchange is resolveMeleeAttack.
 BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts, int attackerIdx, int attackerHexAtStart,
-                                const std::vector<int>& defenders, bool indirectLos, AttackResult& result,
-                                std::vector<std::pair<int, int>>& defenderCasualtiesByIdx) {
+                                const std::vector<int>& defenders, bool indirectLos, bool counterBattery,
+                                AttackResult& result, std::vector<std::pair<int, int>>& defenderCasualtiesByIdx) {
     BattleState& state = in.state;
     const RuleTables t = in.tables;
     const int primaryDefenderIdx = defenders.empty() ? -1 : defenders[0];
     const bool shortRange = result.dispatch == CombatDispatch::kShortNoReturn;
-    const bool withdraw = opts.withdrawArtillery &&
-        canWithdrawArtillery(state, attackerIdx, result.defenderHexIdAtStart, t.unitTypes, t.weapons);
-    // [0x4f9ee4] and [0x4f9ee0] are order-time answers (490d20..490e4d); a stale or invented flag is dropped.
-    const bool counterBattery =
-        opts.counterBattery && !withdraw && !shortRange &&
-        counterBatteryCandidate(state, attackerIdx, opts.indirect ? opts.indirect->aimedHexId : result.defenderHexIdAtStart,
-                                result.defenderHexIdAtStart, t.unitTypes, t.weapons) >= 0;
-    // The attacker slot [0x519e48], seeded from the attacker's +0xac at CR 1 setup (496024/49602a), as melee
-    // seeds it (MeleeExchange). The order path has no +0xac gate, so a routed (2) unit can open a ranged or
-    // short attack (#86; combat.md Stage 29). 0048dee0 never writes the slot; 0048e740 only in its check.
-    int attackerSlot = state.units[size_t(attackerIdx)].outcomeCode;
+    const bool withdraw = withdrawArtilleryAnswered(state, attackerIdx, opts, result.defenderHexIdAtStart, t);
+    // The attacker slots [0x519e38 + 4j] and their outcomes [0x519e48 + 4j]: A0, then A1 when setup seeded one.
+    // Each outcome starts from its unit's +0xac at CR 1 setup (496024/49602a; A1's 4960a2), as melee seeds A0
+    // (MeleeExchange). The order path has no +0xac gate, so a routed (2) unit can open a ranged or short attack
+    // (#86; combat.md Stage 29), and a routed stack mate is seeded 2. 0048dee0 never writes the slot; 0048e740
+    // only in its check.
+    std::vector<int> slotUnits{attackerIdx};
+    if (in.secondAttackerIdx >= 0) slotUnits.push_back(in.secondAttackerIdx);
+    std::vector<int> slotOutcomes;
+    for (int idx : slotUnits) slotOutcomes.push_back(state.units[size_t(idx)].outcomeCode);
+    int& attackerSlot = slotOutcomes[0];
     // 48e983..48e9b4 computes one unused defender amount per slot.
     // Only the 00466490 draw survives, before the shared forward shot.
     if (!shortRange)
@@ -1629,8 +1656,11 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
         }
     }
     // 0048e740 has no ordinary return fire (Q16): the attacker is hit only here (#11).
-    if (counterBattery) resolveCounterBattery(in, attackerIdx, attackerHexAtStart, defenders, predictions, attackerSlot,
-                                             result);
+    if (counterBattery)
+        resolveCounterBattery(in, attackerHexAtStart, defenders, predictions, slotUnits, slotOutcomes, result);
+    // Port bound: a slot the duel destroyed is not checked or resolved (the original has no men test).
+    std::vector<bool> slotStands;
+    for (int idx : slotUnits) slotStands.push_back(state.units[size_t(idx)].men > 0);
 
     BrokenSides broken;
     int& attackerOpponentIdx = broken.attackerOpponentIdx;
@@ -1658,19 +1688,18 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
     }
 
     // The attacker check (0048e740 48f251..48f330), kRangedMutual only: it runs iff some defender has Range > 1
-    // and stood (48f251), against the last such defender, after CR 0x1c on the attacker (48f28c) -- 00463f20
-    // reads the checked unit's stat9 (463f66). One attacker slot in the port. It starts from the seed: a
+    // and stood (48f251), against the last such defender, for A0 and then A1 (48f25b), each after CR 0x1c on
+    // that slot (48f28c) -- 00463f20 reads the checked unit's stat9 (463f66). Each starts from its seed: a
     // routCheck rout sets 2 with its store (48f2a7, 48f2be); otherwise a seeded 2 stays 2 and skips 00463f20
-    // (48f30e), and any other slot takes 00463f20's result (48f323). Port bound: skipped for an attacker the
-    // counter-battery block destroyed (the original has no men test). The attacker never goes
-    // through 00498be0: the rout store and 00498990 follow below.
-    const bool attackerStands = result.attackerOutcomeKind == CombatOutcomeKind::kNone;
-    if (attackerStands && standingOpponent) {
-        refreshUnitMorale(state, attackerIdx, t);
-        const auto held = attackerSlot == 2 ? MoraleOutcome::kRout : MoraleOutcome::kStandFast;
-        attackerSlot = static_cast<int>(moraleCheckWithRoutStore(state, attackerIdx, attackerOpponentIdx, t, in.rolls,
-                                                                 in.rng, /*coverRearState=*/false, held,
-                                                                 /*routCheckRuns=*/true, RoutPass::kRangedAttacker));
+    // (48f30e), and any other slot takes 00463f20's result (48f323). The attacker never goes through
+    // 00498be0: the rout store and 00498990 follow below.
+    for (size_t j = 0; j < slotUnits.size(); ++j) {
+        if (!slotStands[j] || !standingOpponent) continue;
+        refreshUnitMorale(state, slotUnits[j], t);
+        const auto held = slotOutcomes[j] == 2 ? MoraleOutcome::kRout : MoraleOutcome::kStandFast;
+        slotOutcomes[j] = static_cast<int>(moraleCheckWithRoutStore(state, slotUnits[j], attackerOpponentIdx, t,
+                                                                    in.rolls, in.rng, /*coverRearState=*/false, held,
+                                                                    /*routCheckRuns=*/true, RoutPass::kRangedAttacker));
     }
 
     // 48f336..48f417 resolves all long slots after both sides check. Short fire
@@ -1698,22 +1727,37 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
         if (kind == CombatOutcomeKind::kNone) broken.defenders = false;
     }
 
-    // 48f42f..48f4cf: a non-zero attacker slot, from the check or the seed when the check did not run. The
-    // flat -1 was charged before the morale loop, so a withdrawal takes min(2, what is left).
-    if (result.dispatch == CombatDispatch::kRangedMutual && attackerStands && attackerSlot != 0) {
-        if (attackerSlot == 2) collapseRoutedUnit(attacker);  // 48f450, 48f46c
-        // 48f481..48f4b4. A seeded break can have no standing opponent.
-        applyBreakLoss(state, attacker, attackerSlot == 2);
-        if (attackerOpponentIdx >= 0)
-            applyBreakWin(state, state.units[size_t(attackerOpponentIdx)], attackerSlot == 2);
-        // g_ComboAttackerHex: 0048e740 never lifts its attacker (Q6), so it is the unit's hex.
-        const MoraleOutcomeResult morale = relocateBrokenAttacker(state, attackerIdx, attackerSlot, attackerHexAtStart,
-                                                                  result.defenderHexIdAtStart, t, in.rolls);
-        result.attackerOutcomeKind = morale.kind;
-        result.attackerRetreatHexId = morale.retreatHexId;
-        result.supplyCaptured[1] += morale.supplyCaptured;  // counter 1: 6026d0
-        recordRoutFlight(in, result, attackerIdx, morale.flight);
-        broken.attacker = true;  // the one attacker slot's outcome is non-zero (48f51b)
+    // 48f42f..48f4cf, A0 then A1: a non-zero attacker slot, from the check or the seed when the check did not run.
+    // The flat -1 was charged before the morale loop, so a withdrawal takes min(2, what is left). 00498990(j)
+    // relocates slot j from the attacker's hex; while both slots are still on it, 004dca30 refuses the own-hex
+    // probe (occupancy 2, 4dcaa5). Port bound: the original does not take an A0 the duel destroyed off the hex
+    // before this, so it still counts there and A1's own-hex probe is refused; the port evicts every unit at 0
+    // men when the casualties land (applyCasualtySeverity), so A1 sees occupancy 1.
+    if (result.dispatch == CombatDispatch::kRangedMutual) {
+        broken.attacker = true;  // 48f50d..48f534: every attacker slot non-zero
+        for (size_t j = 0; j < slotUnits.size(); ++j) {
+            const int unitIdx = slotUnits[j];
+            const int slot = slotOutcomes[j];
+            if (!slotStands[j] || slot == 0) {
+                broken.attacker = false;
+                continue;
+            }
+            BattleUnit& unit = state.units[size_t(unitIdx)];
+            if (slot == 2) collapseRoutedUnit(unit);  // 48f450, 48f46c
+            // 48f481..48f4b4. A seeded break can have no standing opponent.
+            applyBreakLoss(state, unit, slot == 2);
+            if (attackerOpponentIdx >= 0) applyBreakWin(state, state.units[size_t(attackerOpponentIdx)], slot == 2);
+            // g_ComboAttackerHex: 0048e740 never lifts its attacker (Q6), so it is the unit's hex.
+            const MoraleOutcomeResult morale = relocateBrokenAttacker(state, unitIdx, slot, attackerHexAtStart,
+                                                                      result.defenderHexIdAtStart, t, in.rolls);
+            if (j == 0) {
+                result.attackerOutcomeKind = morale.kind;
+                result.attackerRetreatHexId = morale.retreatHexId;
+            } else {
+                result.secondAttackerOutcomeKind = morale.kind;
+            }
+            recordAttackerOutcome(in, result, unitIdx, morale);
+        }
     }
     // 0048dee0 has no attacker block, but runs 00498990(0) unconditionally (48e549..48e54c). A seed of 0 re-admits
     // the attacker on its own hex, which never fails on shipped data (#51); a seed of 1 cannot reach 0048dee0
@@ -1723,13 +1767,29 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
     if (result.dispatch == CombatDispatch::kShortNoReturn && attackerSlot == 2) {
         const MoraleOutcomeResult morale = relocateBrokenAttacker(state, attackerIdx, attackerSlot, attackerHexAtStart,
                                                                   result.defenderHexIdAtStart, t, in.rolls);
-        result.supplyCaptured[1] += morale.supplyCaptured;  // counter 1: 6026d0
-        recordRoutFlight(in, result, attackerIdx, morale.flight);
+        recordAttackerOutcome(in, result, attackerIdx, morale);
     }
     broken.attackerSlot = attackerSlot;
     return broken;
 }
 }  // namespace
+
+std::vector<AttackerSlotOutcome> attackerSlotOutcomes(const AttackResult& result) {
+    std::vector<AttackerSlotOutcome> out;
+    const auto add = [&](int unitIdx, CombatOutcomeKind kind) {
+        if (unitIdx < 0) return;
+        if (kind == CombatOutcomeKind::kSurrenderDestroy) {
+            out.push_back({unitIdx, kind, -1});
+            return;
+        }
+        const auto& breaks = result.attackerBreaks;
+        const auto entry = std::find_if(breaks.rbegin(), breaks.rend(), [&](const auto& b) { return b.unitIdx == unitIdx; });
+        if (entry != breaks.rend()) out.push_back({unitIdx, entry->kind, entry->retreatHexId});
+    };
+    add(result.attackerIdx, result.attackerOutcomeKind);
+    add(result.secondAttackerIdx, result.secondAttackerOutcomeKind);
+    return out;
+}
 
 AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId, const LiveRuleTables& liveTables, Rng& rng,
                            UndoStack* undo, const AttackOptions& opts) {
@@ -1925,13 +1985,23 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // own this-attack casualties, not just `result.defenderCasualties`'s aggregate total.
     std::vector<std::pair<int, int>> defenderCasualtiesByIdx;  // (defenderIdx, thisAttackCasualties)
     AttackStepInputs in{state, liveTables, rng, rolls, attackerIdx, opts.testSeam, {}, {}, {}};
+    // This attack's own 0x6b Yes, decided at order time (490d20..490e4d) from the state before the attack.
+    const bool counterBattery = counterBatteryAnswered(state, attackerIdx, opts, result, tables);
+    // 49601e..4960b8: on the Yes, when the attacker's hex holds two units, the other becomes A1 (#11 ruling B).
+    // DEVIATION (#470): the original seeds A1 from [0x4f9ee4], which keeps the last ranged order's answer until
+    // the next one (416c5e) -- across turns, loads and battles -- in every wrapper, melee and short included.
+    // The port seeds it only from this attack's own answer.
+    if (counterBattery) {
+        const std::vector<int>& occupants = state.unitsAt(attackerHexAtStart);
+        if (occupants.size() == 2) in.secondAttackerIdx = occupants[0] == attackerIdx ? occupants[1] : occupants[0];
+    }
+    result.secondAttackerIdx = in.secondAttackerIdx;
     // CR 1 setup's stat9 refresh (#99), once per attack in all four wrappers (48ad05, 48c64f, 48dffe,
     // 48e841): 00495ea0 stores 00467860 into +0x7c for every defender slot (49618a / 49619f), then every
-    // attacker slot (49620f / 496224), each just ahead of its own "before" term. No per-slot gate. The
-    // attacker loop's second iteration ([0x519e7c] == 2, slot A1 at 0x519e3c) stores one too and is not
-    // ported: the one-attacker-slot bound (#11).
+    // attacker slot, A0 then A1 (49620f / 496224), each just ahead of its own "before" term. No per-slot gate.
     for (int defenderIdx : defenders) refreshUnitMorale(state, defenderIdx, tables);
     refreshUnitMorale(state, attackerIdx, tables);
+    if (in.secondAttackerIdx >= 0) refreshUnitMorale(state, in.secondAttackerIdx, tables);
     // The Firepower row's "before" sums: CR 1 setup, every slot, before any exchange step (4961ef, 496274).
     const FirepowerRowSums firepowerBefore = reportFirepowerSums(in, defenders);
     std::vector<int> tailDefenders = defenders;  // the wrapper tail's defender loop (melee may narrow it)
@@ -1944,7 +2014,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     } else {
         const bool indirectLos = shot && losUnitToHex(state, attackerIdx, resolveHexId, map, transFx);
         broken = resolveFireExchange(in, opts, attackerIdx, attackerHexAtStart, defenders, indirectLos,
-                                     result, defenderCasualtiesByIdx);
+                                     counterBattery, result, defenderCasualtiesByIdx);
     }
 
     BattleUnit& attacker = state.units[size_t(attackerIdx)];
@@ -2004,15 +2074,20 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
             isMeleeDispatch(result.dispatch)                     ? meleeSlotOutcomeKind(result.attackerSlotOutcome)
             : result.dispatch == CombatDispatch::kShortNoReturn ? meleeSlotOutcomeKind(broken->attackerSlot)
                                                                  : result.attackerOutcomeKind;
-        // Casualty-ratio half's own real inputs (W2-A, combat.h's own
-        // citation): the attacker's post-attack (origMen, men,
-        // thisAttackCas=result.attackerCasualties -- the SAME single
-        // return-fire-round accumulation captured above, matching
-        // DAT_00519e58's own single-attacker accumulation) plus one entry
-        // per REAL defender this loop actually processed (never a
-        // fabricated per-unit split of the aggregate total).
+        // Casualty-ratio half's inputs (W2-A, combat.h's citation): each attacker slot's post-attack (origMen,
+        // men, this attack's losses: A0's 0x519e58 is the Casualties sum less A1's 0x519e5c) plus one entry per
+        // defender this loop processed.
         const int attackerMen = aggregateMen(attackerIdx);
-        const CasualtyRatioInput attackerCasualtyRatio{attacker.origMen, attackerMen, result.attackerCasualties};
+        std::vector<SlotOutcomeInput> attackerOutcomes{{attackerMen, aggregateAttackerOutcome}};
+        std::vector<CasualtyRatioInput> attackerCasualtyRatios{
+            {attacker.origMen, attackerMen, result.attackerCasualties - in.secondAttackerCasualties}};
+        // A1's slot (0x519e3c / 0x519e4c / 0x519e5c): 4621b0..4621f8, 46224a..4622a7, 46231d..46238c.
+        if (in.secondAttackerIdx >= 0) {
+            const int mateMen = aggregateMen(in.secondAttackerIdx);
+            attackerOutcomes.push_back({mateMen, result.secondAttackerOutcomeKind});
+            attackerCasualtyRatios.push_back(
+                {state.units[size_t(in.secondAttackerIdx)].origMen, mateMen, in.secondAttackerCasualties});
+        }
         std::vector<CasualtyRatioInput> defenderCasualtyRatios;
         defenderCasualtyRatios.reserve(defenderCasualtiesByIdx.size());
         for (const auto& [defIdx, defCas] : defenderCasualtiesByIdx)
@@ -2029,7 +2104,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         // on an enemy-occupied hex.
         // 462390..46240e and 46257c..462668 weigh every slot, including the second
         // defender when only that unit broke. The primary still selects the side.
-        std::vector<DefenderOutcomeInput> defenderOutcomes;
+        std::vector<SlotOutcomeInput> defenderOutcomes;
         if (broken) {
             defenderOutcomes = std::move(broken->defenderOutcomes);
         } else {
@@ -2037,8 +2112,8 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
                 defenderOutcomes.push_back(
                     {aggregateMen(defenders[i]), meleeSlotOutcomeKind(result.defenderSlotOutcome[i])});
         }
-        const MoraleDelta morale = comboMoraleAndVp(attackerMen, aggregateAttackerOutcome, defenderOutcomes,
-                                                    attackerCasualtyRatio, defenderCasualtyRatios,
+        const MoraleDelta morale = comboMoraleAndVp(attackerOutcomes, defenderOutcomes,
+                                                    attackerCasualtyRatios, defenderCasualtyRatios,
                                                     /*attackerDefenderSameSide=*/result.friendlyFire);
         // 00462190:166-175: g_AttackerGlobalMoraleChange (the report's Morale/VPs
         // source, 0048fb20:113 / 00429a10:108) is inside the same-side gate.
@@ -2067,6 +2142,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     };
     for (int defenderIdx : defenders) result.defenderTrappedStrength += trappedStrength(defenderIdx);
     result.attackerTrappedStrength = trappedStrength(attackerIdx);
+    if (in.secondAttackerIdx >= 0) result.attackerTrappedStrength += trappedStrength(in.secondAttackerIdx);
     result.defenderCasualties += result.defenderTrappedStrength;
     result.attackerCasualties += result.attackerTrappedStrength;
 

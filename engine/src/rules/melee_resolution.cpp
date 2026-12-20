@@ -79,8 +79,8 @@ const MeleeWrapperSpec& meleeWrapperSpecFor(CombatDispatch dispatch) {
 namespace {
 
 // One exchange's slot arrays (CR 1 00495ea0 zeroes them at setup; V-melee "Slot layout") and the steps
-// over them. Slot i is the defender in ctx.defenders[i]; the second-attacker slot A1 (0x519e3c) is not
-// modelled, so its outcome cell 0x519e4c reads 0 (port bound 2).
+// over them. Slot i is the defender in ctx.defenders[i]. The second-attacker slot A1 (0x519e3c) is seeded only
+// inside a counterfired ranged attack (DEVIATION #470), so in melee its outcome cell 0x519e4c reads 0.
 struct MeleeExchange {
     MeleeContext& ctx;
     AttackStepInputs& in;
@@ -184,7 +184,7 @@ struct MeleeExchange {
         for (size_t i = 0; i < n; ++i) {
             if (!active(i)) continue;
             const int amount = scaleBySlotOutcome(defenderFire[i], defenderOutcome[i]);
-            const int victimOutcome = i == 0 ? attackerOutcome : 0;  // 0x519e4c: A1, not modelled (bound 2)
+            const int victimOutcome = i == 0 ? attackerOutcome : 0;  // 0x519e4c: no A1 in melee (DEVIATION #470)
             const double severity =
                 attackSeverity(state, att, def(i), amount, t.unitTypes, t.weapons, t.terrFx, t.transFx, t.tileInfo,
                                t.map, SeverityInputs{.preparedCoverEligible = false, .victimSlotOutcome = victimOutcome});
@@ -392,8 +392,8 @@ struct MeleeExchange {
     // The attacker outcome block before the lift (48b3c4.. / 48cd46..): a non-zero slot will relocate; a 2
     // writes formation 0 and +0xac -- 2 in 0048aba0 (48b3e2 / 48b403), and in 0048c510 the cell
     // [0x519e48 + 4n] (48cd6d / 48cd95): with two defenders defender 0's men lost to the attacker's volley,
-    // with one the second-attacker slot's outcome, 0 in the port (owner ruling 3, port bound 2). The slot
-    // itself stays 2.
+    // with one the second-attacker slot's outcome, which the port keeps at 0 in melee (DEVIATION #470). The
+    // slot itself stays 2.
     // Exchange 2 (48bfcd / 48d986) stores the slot itself, 2, in both wrappers (48d9ad is not indexed), and
     // 0048aba0 then applies CR 0x18 (48c006): history stat += 004685c0(A0, 9) = -3, clamped to [-20, 15]
     // (0048f760). It is the only live CR 0x18 site (spec B12).
@@ -404,7 +404,7 @@ struct MeleeExchange {
         if (exchange == 2 || !spec.routStoreReadsSlotQuirk)
             a.outcomeCode = kOutcomeRouted;
         else
-            a.outcomeCode = n == 2 ? defenderMenLost[0] : 0;
+            a.outcomeCode = n == 2 ? defenderMenLost[0] : 0;  // 0x519e4c: no A1 in melee (DEVIATION #470)
         if (exchange == 2 && spec.historyRoutRuleInExchange2) a.historyStat = std::clamp(a.historyStat - 3, -20, 15);
     }
 
@@ -432,8 +432,7 @@ struct MeleeExchange {
         applyOrderHistory(state, a, -2);
         const MoraleOutcomeResult moved =
             relocateBrokenAttacker(state, att, attackerOutcome, ctx.attackerHex, ctx.targetHex, t, in.rolls);
-        result.supplyCaptured[1] += moved.supplyCaptured;  // counter 1: 6026d0
-        recordRoutFlight(in, result, att, moved.flight);
+        recordAttackerOutcome(in, result, att, moved);
         if (moved.kind != CombatOutcomeKind::kNone) {
             result.attackerOutcomeKind = moved.kind;
             result.attackerRetreatHexId = moved.retreatHexId;

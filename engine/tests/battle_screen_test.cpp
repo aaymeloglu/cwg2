@@ -2541,6 +2541,7 @@ TEST_CASE("[RE 00498990 498b21..498b53]: a withdrawing attacker (kRetreat) shows
     attackerRetreat.ok = true;
     attackerRetreat.attackerCasualties = 4;
     attackerRetreat.attackerOutcomeKind = CombatOutcomeKind::kRetreat;
+    attackerRetreat.attackerBreaks = {{-1, CombatOutcomeKind::kRetreat}};
     s.presentAttackResult(h.ctx, attackerRetreat);
     REQUIRE(s.turnModalOpen());
     const std::vector<std::string> retreatModals = drainAllModals(h, s);
@@ -2552,6 +2553,7 @@ TEST_CASE("[RE 00498990 498b21..498b53]: a withdrawing attacker (kRetreat) shows
     // AttackResult::routNotices), which this result does not carry.
     AttackResult attackerRout = attackerRetreat;
     attackerRout.attackerOutcomeKind = CombatOutcomeKind::kRout;
+    attackerRout.attackerBreaks.front().kind = CombatOutcomeKind::kRout;
     s.presentAttackResult(h.ctx, attackerRout);
     const std::vector<std::string> routModals = drainAllModals(h, s);
     CHECK_FALSE(shows(routModals, kWithdrewNotice));
@@ -2559,6 +2561,7 @@ TEST_CASE("[RE 00498990 498b21..498b53]: a withdrawing attacker (kRetreat) shows
 
     AttackResult attackerDestroyed = attackerRetreat;
     attackerDestroyed.attackerOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
+    attackerDestroyed.attackerBreaks.clear();  // casualties alone: no 00498990 entry
     s.presentAttackResult(h.ctx, attackerDestroyed);
     const std::vector<std::string> destroyedModals = drainAllModals(h, s);
     CHECK_FALSE(shows(destroyedModals, kWithdrewNotice));
@@ -2806,6 +2809,7 @@ TEST_CASE("Combat notices respect the acting half and keep the report last", "[n
         r.defenderRetreated = true;
         r.defenderBreaks = {{1, CombatOutcomeKind::kRetreat, 1012}};
         r.attackerOutcomeKind = CombatOutcomeKind::kRetreat;
+        r.attackerBreaks = {{-1, CombatOutcomeKind::kRetreat, -1, false, 0, 2}};
         r.defenderLeaderReplaced = true;
         r.leaderCasualties = {LeaderCasualtyEvent{1, 1, 1, 0, false, false, true}};
         r.routNotices = {routNotice(kRoutFledId, kWarningTitleId, 2, 1),
@@ -2896,6 +2900,7 @@ TEST_CASE("Stage 44: an attack's 00497760 notices show with their titles, in cal
     w.ok = true;
     w.defenderCasualties = 3;
     w.attackerOutcomeKind = CombatOutcomeKind::kRetreat;
+    w.attackerBreaks = {{-1, CombatOutcomeKind::kRetreat, -1, false, 0, 2}};
     w.routNotices = {routNotice(kRoutFledId, kWarningTitleId, 3, /*side=*/0),
                      routNotice(kRoutFledId, kWarningTitleId, 2, /*side=*/1)};
     s.presentAttackResult(h.ctx, w);
@@ -2919,6 +2924,7 @@ TEST_CASE("Stage 44: the withdrawal (29) follows the trapped notice (31/33): 004
     r.defenderCasualties = 30;
     r.defenderBreaks = {{1, CombatOutcomeKind::kSurrenderDestroy, -1, true}};
     r.attackerOutcomeKind = CombatOutcomeKind::kRetreat;
+    r.attackerBreaks = {{-1, CombatOutcomeKind::kRetreat}};
     r.attackerHexIdAtStart = 1010;
     r.defenderHexIdAtStart = 2020;  // not adjacent: 33
     s.presentAttackResult(h.ctx, r);
@@ -2927,6 +2933,173 @@ TEST_CASE("Stage 44: the withdrawal (29) follows the trapped notice (31/33): 004
     CHECK(modals[0].second == std::string(kTrappedDesertedText));
     CHECK(modals[1].second == std::string(kAttackersWithdrewText));
     CHECK(modals[2].second == BattleScreen::formatAttackResultModal(r));
+}
+
+// #11 ruling B: a counterfired battery (A0, state 0) and its stack mate A1 (state 2). Each routing slot's
+// 00497760 is one flight from its own hex (101) to 104 and one notice, recorded as resolveAttack does: the
+// entry's routFlightsEnd / routNoticesEnd are the list sizes after that slot's call.
+AttackResult secondAttackerResult(std::vector<AttackResult::AttackerBreak> breaks) {
+    AttackResult r;
+    r.ok = true;
+    r.dispatch = CombatDispatch::kRangedMutual;
+    r.attackerIdx = 0;
+    r.secondAttackerIdx = 2;
+    r.defenderIdx = 1;
+    r.defenderCasualties = 5;
+    r.attackerHexIdAtStart = 101;
+    r.defenderHexIdAtStart = 102;
+    for (auto& b : breaks) {
+        if (b.kind == CombatOutcomeKind::kRout) {
+            r.routFlights.push_back({b.unitIdx, RoutExit::kFled, 101, 104, 104, {102, 103, 104}});
+            r.routNotices.push_back(routNotice(kRoutFledId, kWarningTitleId, 3, 0));
+        }
+        b.routFlightsEnd = r.routFlights.size();
+        b.routNoticesEnd = r.routNotices.size();
+        if (b.unitIdx == 0) r.attackerOutcomeKind = b.kind;
+    }
+    r.attackerBreaks = std::move(breaks);
+    return r;
+}
+
+TEST_CASE("#11: each attacker slot's 00498990 presentation follows in slot order, A0 then A1: a flight's walk "
+          "and notice, or a withdrawal's own string 29 [RE 48f42f..48f4cf, 498b21..498b53, 498bc6]",
+          "[a1shell]") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    auto& units = BattleScreenTestApi::modelForTest(s).state.units;
+    REQUIRE(units.size() == 2);
+    units.push_back(units.at(0));  // A1: the battery's stack mate
+    using K = CombatOutcomeKind;
+    const std::string withdrew = kAttackersWithdrewText, fled = kRoutFledText;
+    // Everything the queue presents, in order: "walk <unit>" for each flight's walk, then each notice's text.
+    const auto presented = [&](const AttackResult& r) {
+        s.presentAttackResult(h.ctx, r);
+        std::vector<std::string> out;
+        const std::string last = BattleScreen::formatAttackResultModal(r);
+        for (int guard = 0; guard < 4000 && (out.empty() || out.back() != last); ++guard) {
+            if (const int unit = BattleScreenTestApi::walkingUnit(s); unit >= 0) {
+                out.push_back("walk " + std::to_string(unit));
+                finishWalks(s, h.ctx);
+            } else if (s.turnModalOpen()) {
+                out.push_back(BattleScreenTestApi::turnModalText(s));
+                cwg2::test::pressEnter(s, h.ctx);
+            } else {
+                s.update(h.ctx, 0.01);  // the shot and the gun's answer (490a24, 49100a)
+            }
+        }
+        REQUIRE(out.back() == last);
+        out.pop_back();
+        return out;
+    };
+    using V = std::vector<std::string>;
+    // Battery leaves, mate leaves: one string 29 per slot.
+    CHECK(presented(secondAttackerResult({{0, K::kRetreat, 101}, {2, K::kRetreat, 101}})) == V{withdrew, withdrew});
+    // Battery withdraws, mate routs: A0's 29 precedes A1's flight.
+    CHECK(presented(secondAttackerResult({{0, K::kRetreat, 101}, {2, K::kRout, 101, true}})) ==
+          V{withdrew, "walk 2", fled});
+    // Battery routs, mate withdraws: A0's flight precedes A1's 29.
+    CHECK(presented(secondAttackerResult({{0, K::kRout, 101, true}, {2, K::kRetreat, 101}})) ==
+          V{"walk 0", fled, withdrew});
+    // Battery and mate rout: each slot's flight and notice in turn.
+    CHECK(presented(secondAttackerResult({{0, K::kRout, 101, true}, {2, K::kRout, 101, true}})) ==
+          V{"walk 0", fled, "walk 2", fled});
+    // Battery holds: A1's entry alone.
+    CHECK(presented(secondAttackerResult({{2, K::kRetreat, 101}})) == V{withdrew});
+    CHECK(presented(secondAttackerResult({{2, K::kRout, 101, true}})) == V{"walk 2", fled});
+}
+
+TEST_CASE("#11: A1's clip uses its own unit type, its placement hex for a Retreat and e70 for a Rout taken "
+          "by flight; the battery's own clip and leaderkilled type stay A0's [RE 498b38, 497cdc, 48f0d9]",
+          "[a1shell]") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    auto& model = BattleScreenTestApi::modelForTest(s);
+    auto& units = model.state.units;
+    using K = CombatOutcomeKind;
+    const auto input = [&](const AttackResult& r) {
+        return BattleScreenTestApi::combatPresentationInputForTest(s, h.ctx, r);
+    };
+    AttackResult probe;
+    probe.attackerIdx = 0;
+    const int mateType = input(probe).attackerUnitType;
+    units.push_back(units.at(0));  // A1: the battery's infantry stack mate
+    units.at(0).unitTypeIdx = 2;   // A0: 9003, artillery
+    MapHex* woods = hexAt(model.set.map, 103);
+    REQUIRE(woods);
+    woods->u2 |= 0x8000;  // 103 is Woods; 101 (A0's hex) and 102 (e70) stay Grass
+    REQUIRE(videoTerrainBucket(hexAt(model.set.map, 102)->u2) == VideoTerrain::kGrass);
+
+    // Battery holds, mate withdraws to the Woods hex.
+    AttackResult r = secondAttackerResult({{2, K::kRetreat, 103}});
+    CombatPresentationInput in = input(r);
+    CHECK(in.attackerOutcome.kind == K::kNone);
+    CHECK(in.attackerUnitType == int(VideoUnitType::kArtyHvyArty));  // every attacker leaderkilled clip's type
+    REQUIRE(in.secondAttackerOutcome);
+    CHECK(in.secondAttackerOutcome->side == in.attackerSide);
+    CHECK(in.secondAttackerOutcome->unitType == mateType);
+    CHECK(mateType != in.attackerUnitType);
+    CHECK(in.secondAttackerOutcome->outcome.kind == K::kRetreat);
+    CHECK(in.secondAttackerOutcome->outcome.retreatHexTerrain == VideoTerrain::kWoods);
+
+    // Battery withdraws to the Woods hex, mate routs: its Rout clip only once its flight took the flight exit,
+    // on e70.
+    r = secondAttackerResult({{0, K::kRetreat, 103}, {2, K::kRout, 101, false}});
+    in = input(r);
+    CHECK(in.attackerOutcome.kind == K::kRetreat);
+    CHECK(in.attackerOutcome.retreatHexTerrain == VideoTerrain::kWoods);
+    REQUIRE(in.secondAttackerOutcome);
+    CHECK(in.secondAttackerOutcome->outcome.kind == K::kNone);
+    r.attackerBreaks.back().fled = true;
+    woods->u2 &= ~0x8000;
+    hexAt(model.set.map, 102)->u2 |= 0x8000;  // now e70 is Woods and 101 Grass
+    in = input(r);
+    CHECK(in.secondAttackerOutcome->outcome.kind == K::kRout);
+    CHECK(in.secondAttackerOutcome->outcome.ownHexTerrain == VideoTerrain::kWoods);
+
+    // Battery routs by flight, mate holds: no A1 clip.
+    in = input(secondAttackerResult({{0, K::kRout, 101, true}}));
+    CHECK(in.attackerOutcome.kind == K::kRout);
+    CHECK(in.attackerOutcome.ownHexTerrain == VideoTerrain::kWoods);
+    CHECK_FALSE(in.secondAttackerOutcome);
+
+    // A1 destroyed by the duel: no 00498990 entry and no clip; no attacker destroy clip site exists (#474).
+    r = secondAttackerResult({});
+    r.secondAttackerOutcomeKind = K::kSurrenderDestroy;
+    CHECK_FALSE(input(r).secondAttackerOutcome);
+
+    // A1's own entry, not position: an entry for a unit that is neither slot is ignored.
+    in = input(secondAttackerResult({{1, K::kRetreat, 103}}));
+    CHECK_FALSE(in.secondAttackerOutcome);
+    CHECK(in.attackerOutcome.kind == K::kNone);
+}
+
+TEST_CASE("#11: A0's clip follows its 00498990 entry: 0048dee0's seeded-2 attacker gets its Rout clip when it "
+          "flees, and casualties alone still destroy [RE 48e549, 497cdc]",
+          "[a1shell]") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    using K = CombatOutcomeKind;
+    AttackResult r;
+    r.ok = true;
+    r.dispatch = CombatDispatch::kShortNoReturn;
+    r.attackerIdx = 0;
+    r.defenderIdx = 1;
+    r.attackerBreaks = {{0, K::kRout, 101, true}};  // attackerOutcomeKind stays kNone (00498990(0) at 48e549)
+    r.routFlights = {{0, RoutExit::kFled, 101, 104, 104}};
+    const auto input = [&] { return BattleScreenTestApi::combatPresentationInputForTest(s, h.ctx, r); };
+    CHECK(input().attackerOutcome.kind == K::kRout);
+    CHECK_FALSE(input().secondAttackerOutcome);
+    r.attackerBreaks.front().fled = false;
+    CHECK(input().attackerOutcome.kind == K::kNone);
+    // The 48cd74 quirk's tail delete after its kRout entry: the port's surrender clips, on A0's own hex (#474).
+    r.attackerOutcomeKind = K::kSurrenderDestroy;
+    r.attackerBreaks.front() = {0, K::kRout, 101, true};
+    CHECK(input().attackerOutcome.kind == K::kSurrenderDestroy);
+    CHECK(input().attackerOutcome.ownHexTerrain == input().attackerHexTerrain);
 }
 
 TEST_CASE("Stage 44: the rally sweep's 00497760 notices show after the handover and before the new side's "
@@ -3104,6 +3277,7 @@ TEST_CASE("Stage 44: a routed attacker's Rout clip takes the defender hex's terr
     r.attackerHexIdAtStart = 101;
     r.defenderHexIdAtStart = 102;
     r.attackerOutcomeKind = CombatOutcomeKind::kRout;
+    r.attackerBreaks = {{-1, CombatOutcomeKind::kRout, -1, true}};
     r.defenderBreaks = {{1, CombatOutcomeKind::kRout}};
     const CombatPresentationInput rout = BattleScreenTestApi::combatPresentationInputForTest(s, h.ctx, r);
     CHECK(rout.attackerOutcome.ownHexTerrain == VideoTerrain::kWoods);
@@ -3236,6 +3410,7 @@ TEST_CASE("Stage 52 #279: a defender's Retreat clip takes the terrain of the hex
     r.defenderBreaks.clear();
     r.attackerOutcomeKind = CombatOutcomeKind::kRetreat;
     r.attackerRetreatHexId = 102;
+    r.attackerBreaks = {{-1, CombatOutcomeKind::kRetreat, 102}};
     CHECK(BattleScreenTestApi::combatPresentationInputForTest(s, h.ctx, r).attackerOutcome.retreatHexTerrain ==
           VideoTerrain::kWoods);
 }
@@ -3294,6 +3469,7 @@ TEST_CASE("Stage 44: the Rout clip is queued only for a role whose rout took the
     r.attackerIdx = 0;
     r.defenderIdx = 1;
     r.attackerOutcomeKind = CombatOutcomeKind::kRout;
+    r.attackerBreaks = {{0, CombatOutcomeKind::kRout}};
     r.defenderBreaks = {{1, CombatOutcomeKind::kRout}};
     const auto kinds = [&](const AttackResult& a) {
         const CombatPresentationInput in = BattleScreenTestApi::combatPresentationInputForTest(s, h.ctx, a);
@@ -3315,8 +3491,11 @@ TEST_CASE("Stage 44: the Rout clip is queued only for a role whose rout took the
     r.routFlights = {RoutFlight{1, RoutExit::kEarlyDelete, 103}};
     CHECK(retreatFirst());
     CHECK(kinds(r).second == CombatOutcomeKind::kNone);
-    // A flight whose stop hex is its own still queued the clip (497cdc precedes 00498000).
+    // A flight whose stop hex is its own still queued the clip (497cdc precedes 00498000). Each slot reads its
+    // own entry's exit (AttackerBreak::fled), not any flight of the unit's.
     r.routFlights = {RoutFlight{0, RoutExit::kFled, 101, 101, 101}};
+    CHECK(kinds(r).first == CombatOutcomeKind::kNone);
+    r.attackerBreaks.front().fled = true;
     CHECK(kinds(r) == std::pair{CombatOutcomeKind::kRout, CombatOutcomeKind::kNone});
     // Other outcome kinds are left alone.
     r.routFlights.clear();

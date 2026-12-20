@@ -8360,8 +8360,8 @@ it is the counterfire answer. During a melee it holds the last ranged attack's a
 attacker supply 12 → 11, defender supply unchanged. Consistent with "no counter-battery block
 when the defender's Range ≤ 1"; no capture exercises a Range > 1 defender.
 
-**Port:** see "Counter-battery question and duel (#11)" at the end of this file. The second attacker
-slot A1 is not modelled.
+**Port:** see "Counter-battery question and duel (#11)" at the end of this file, and "A1 and
+`[0x4f9ee4]` persistence" for the second attacker slot.
 
 ### Q17. The `+0xac` lifecycle (writers 1D V-ranged; the order-path readers 2D)
 
@@ -9600,7 +9600,8 @@ attacker input is `meleeSlotOutcomeKind(seed)`. Ranged: `moraleCheckWithRoutStor
 follows it. A lone unlifted battery is admitted on its own hex by `00498990` step 1, so it does not move: the
 withdrawal in play is `00497760(A, 1)` (#45, unported); a stacked one is moved by step 2 or 3.
 
-Bounds kept: one attacker slot (A1, `[0x519e7c]` == 2, seeded from the stack mate at `4960a2`, #11); an
+Bounds kept: A1 (`[0x519e7c]` == 2, seeded from the stack mate at `4960a2`) only on this attack's own
+counter-battery Yes (#11 ruling B, DEVIATION #470); an
 attacker destroyed by the port's return round takes no attacker block (no such round in the original); the
 `0048dee0` attacker tail (#51). See the later #67 pre-fire pins.
 
@@ -9843,7 +9844,7 @@ short wrapper `0048dee0` has neither the block nor return fire.
 through the same pending defender question (`BattleScreenInput::
 askCounterBattery`), so a human defender answers during a computer
 turn and both computer seats roll. `resolveCounterBattery` is the
-block with one attacker slot. Like the bytes it never tests the
+block over the attacker slots (A0, and A1 below). Like the bytes it never tests the
 attacker's men, so a second gun still shoots at, rolls the leader of
 and wears an attacker the first destroyed (`00462a60` calls `00462b80`
 whatever the casualties, `462b46..462b63`). `AttackResult::
@@ -9853,23 +9854,37 @@ gun's counter-fire clip from that gun's own unit type, followed by the
 attacker's leaderkilled clip when that gun's shots hit the leader (#459).
 In a gun-and-infantry hex the gun sits in slot 1 (`495f9d..495fc0`), so
 the clip does not use the primary defender. The 0x6b answer is not kept
-for a later melee (see "A1 and `[0x4f9ee4]` persistence" below). The
+for a later attack (see "A1 and `[0x4f9ee4]` persistence" below). The
 screen draws the second animation pair (`490e6c..4911c7`, #308; av.md
 "Ranged fire and impact"). `--grind-unit` asks neither artillery question, so
 a ranged grind attacker takes no counter-battery fire.
 
 Port bounds:
 - Step 6, the CR 0x1c refresh of `[0x519e38 + 4*[0x519e7c]]`
-  (`48f0e1..48f0fa`), is not ported. With one slot it refreshes the
-  unused `0x519e3c`, which holds roster unit 0 from load or the last
-  A1. It belongs with the A1 pins (not ported).
+  (`48f0e1..48f0fa`), is not ported (DEVIATION #470). With one slot it
+  refreshes the stale `0x519e3c` (roster unit 0 from load, or the last
+  A1); with two, DO[0]'s value read as a roster unit number.
 - Computer against computer: the original appears to show the
   audience-2 boxes on every computer half. The port instead rolls the
   computer answer for the defending seat, as it has since #445.
 
-#### A1 and `[0x4f9ee4]` persistence (pinned, not ported)
+#### A1 and `[0x4f9ee4]` persistence
 
-Deferred by ruling C (2026-12-19); the options are posted on #11.
+Ruled B on #11 (2026-12-20); item 6 below is the re-read the port rests
+on. **Port.** `resolveAttack` seeds A1 (`AttackResult::
+secondAttackerIdx`) only when this attack's own 0x6b answer is Yes and
+the attacker's hex holds two units. It then runs everything item 6
+lists for it: the CR 1 refresh and Firepower terms, the duel with A0's
+carried rounded amount (`resolveCounterBattery`), the check after A0's,
+the resolution through `relocateBrokenAttacker`, the strip, `00462190`
+(`comboMoraleAndVp`'s attacker slots), `0048f7a0` and the tail. A1's
+x0.5 reads this attack's DO[1] when there are two defenders (ruling R1,
+a faithful quirk); its seed is the mate's own `+0xac` (R3, as A0's,
+#86). `AttackResult::attackerBreaks` lists each slot `00498990` broke,
+in order, for the screen. DEVIATION (#470, deviations.md row 47): no
+lingering answer and no A1 in melee or short attacks; DO[1] against a
+lone gun reads 0; `48f0fa` is skipped (R2). Items 1-3 below describe
+the original.
 
 1. **The flag outlives the order.** `[0x4f9ee4]` (the 0x6b answer) is a
    process global. Writers:
@@ -9915,22 +9930,93 @@ Deferred by ruling C (2026-12-19); the options are posted on #11.
      and `49627c`;
    - `00462190`: A1's casualty ratio and outcome weight;
    - `0048f7a0`: the after-report Firepower and Casualties;
-   - `00498be0`: the trap marking at `498e58` and `498e75`;
-   - `0048e740`'s tail: two attacker-slot loops, each deleting a slot whose
-     `+0xac` matches (`48f618`/`48f622` bounded at `48f640`, and
-     `48f6ad`/`48f6b7` bounded at `48f6c5`, through `0046c670`). The
-     `0x519e7c` references at `48f8ab` and `48f94a` are `0048f7a0`'s
-     report loops listed above.
+   - `00498be0`: the attacker-slot trap marking at `498e58` and `498e75`.
+     It is unreachable from `0048e740` (item 6);
+   - `0048e740`'s tail: the attacker-slot loop deletes a slot whose
+     `+0xac` is 5 (`48f6ad`/`48f6b7`, bounded at `48f6c3`, through
+     `0046c670`). `48f618`/`48f622` is the defender loop (bounded at
+     `48f62e`). The `0x519e7c` references at `48f8ab` and `48f94a` are
+     `0048f7a0`'s report loops listed above.
    
    Inside `0048e740`, A1 takes the duel fire with the ×1.25 / ×0.25 stack
    terms. Slot 1 starts from slot 0's rounded amount, because `48efde`
    overwrites ebx. A1 also gets its own check (`48f25b`), resolution and
    relocation through `00498990(1)` (`48f41e`), break awards and history,
-   and the `48f51b` strip. In the port, `AttackResult` and the shell assume
-   one attacker (outcome, retreat hex, walks, notices, clips), so an A1
-   break needs presentation work too.
+   and the `48f51b` strip.
+
+   **Port.** `AttackResult` carries A1 beside A0: `secondAttackerIdx`,
+   `secondAttackerOutcomeKind` (kSurrenderDestroy when the duel zeroed it,
+   else its `00498990` kind) and one `attackerBreaks` entry per slot that
+   `00498990` broke, A0 then A1. The shell presents each entry in that
+   order: its flight's walk and notices up to the entry's
+   `routFlightsEnd` / `routNoticesEnd`, or string 29 for a withdrawal
+   (`498b21..498b53`), then its own Retreat clip (`498b38`, on the hex
+   `00497550` placed it) or Rout clip (`497cdc`, on e70, only when the
+   flight took the flight exit), with its own unit type. A destroyed A1
+   queues no clip: no attacker surrender or destroy clip site exists in an
+   attack (#474 covers A0's). The combat log writes one BRK line per
+   broken slot, A0 then A1 (`attackerSlotOutcomes`).
 5. **Network copy.** `00496490`'s second pair (`49694d`) runs only when
    `g_NetPlayerCount >= 2`.
+6. **A1 inside one attack, re-read for ruling B (2026-12-20).**
+   - Setup: `[0x519e7c]` starts at 1 (`496035`). With the flag set and
+     the attacker's hex count `[+0x6363a0]` at 2 it becomes 2
+     (`496074`), and the loop over both occupants (`49607a..4960b8`)
+     skips A0 (`[0x6027a8]`, `49607c`). Each attacker slot gets
+     `00467860` into `+0x7c` (`49620f`/`496224`) and then its
+     Firepower-before term (`496274`, into `0x6026ac`), A0 then A1.
+   - Duel terms: `004654d0(D, A0, ...)` (`48ee24`) reads victim terms
+     from A0 only. The target factors key on the slot count
+     (`48eeeb..48ef36`): with A1 present, a Range > 1 A0 takes ×1.25,
+     not the lone ×1.5, and a Range ≤ 1 A1 takes ×0.25. A1's ×0.5 reads
+     DO[1] (`48eecb`, `0x519e44`). That is this attack's own second
+     defender when the hex holds two and stale against a lone gun. A1's
+     severity slot is `[0x519e4c]` (`48efee`) and its casualties go to
+     `0x519e5c` (`48f02a`). Hot lead (`48f05b`, `48f070`) and the leader
+     history (`48f080..48f0a4`) take A1. A hit on A1's leader still
+     queues the leaderkilled clip on A0 (`48f0d9`).
+   - Marker: when `00462700`'s fraction exceeds 0.1 (`[0x4ea488]`),
+     `48f016..48f022` runs `004b7ec0([esi+8], [0x519e74], 0)`. `esi` is
+     the gun's defender-slot pointer (from `0x519e30`, `48edac`), so it
+     marks `[0x519e38 + 4·gunSlot]`, not slot j: A0 for a gun in slot 0,
+     and for a gun in slot 1 `0x519e3c`, which is A1 or, with one slot,
+     the stale cell. It writes only the attacker hex's display id. The
+     port models no `004b7ec0`.
+   - Check (`48f25b..48f330`) runs only when a Range > 1 defender stood
+     (`48f251`). It handles A0 completely, then A1, against the same
+     D[L18]. Each slot gets CR 0x1c (`48f28c`), then `00463df0`. A rout
+     sets slot 2 and `+0x74` (`48f2a7`, `48f2be`) and runs the marker
+     `004b7ec0` on A0 for either slot (`48f2d0`). It then calls
+     `004671a0(A_j, 0, 6)` and `hist(A_j, 99999, 0, 4)` and
+     `hist(D[L18], A_j, 0, 5)`. A slot other than 2 then takes
+     `00463f20` (`48f30e..48f323`).
+   - Resolution (`48f42f..48f4cf`) runs per non-zero slot, after every
+     defender:
+     - slot 2: `+0xb0` 0 and `+0xac` 2, then `hist` codes 8/9;
+     - slot 1: `hist` codes 6/7;
+     - either slot then calls `00498990(j)`.
+     
+     `00498990` indexes `[0x519e38 + 4j]` and `[0x519e48 + 4j]`
+     throughout (`4989b8`, `498a7b`, `498b21`, `498bb4`) from hex
+     `[0x519e74]`. `004dca30` refuses an occupancy of 2 (`4dcaa5`), so
+     the own-hex probe fails while both units are still on the hex.
+     An A0 the duel destroyed has not been taken off the hex by then, so
+     it counts too. Port bound: the port evicts a unit when its
+     men reach 0 (`applyCasualtySeverity`), so A1 sees occupancy 1 there.
+   - Strip (`48f51b`): every attacker slot must be non-zero.
+   - `00462190` copies each slot's record (`4621b0..4621f8`). It weighs
+     each slot's casualty ratio (`0x519e58 + 4j`: `46224a..4622a7`,
+     `46250d..`) and its outcome (`0x519e48 + 4j`: `46231d..46238c`,
+     `4625f9..462668`), rounding each slot separately.
+   - `0048f7a0` adds each slot's Firepower-after (`48f914`) and trapped
+     strength (`48f93e`).
+   - Tail (`48f63e..48f6c9`): only A0's entry steps `+0xd4` (`48f65b`).
+     Every slot whose `+0xac` is 5 is deleted (`48f6ad`/`48f6b7`). The
+     selection is A0 only (`48f6cb..48f738`).
+   - `00498be0`'s attacker marking (`498e54..498e79`) is unreachable from
+     `0048e740`. It needs argument 2 non-zero (`ebx` from `[esp+0x24]`
+     at `498c56`, tested at `498e1d`). `48f3ea` pushes `esi`, which is
+     zeroed at `48f336`.
 
 Example in player terms: your battery and an infantry regiment share a
 hex. The battery shells an enemy battery, and the enemy answers Yes to

@@ -148,6 +148,15 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
         return;  // the remaining sweep presumes a resolved attack
     }
 
+    // The attacker slots: A0, then A1 (#11 ruling B), with each slot's last 00498990 entry.
+    std::vector<int> attackerSlots{attackerIdx};
+    if (result.secondAttackerIdx >= 0) attackerSlots.push_back(result.secondAttackerIdx);
+    const auto slotEntry = [&](int unitIdx) -> const AttackResult::AttackerBreak* {
+        const auto& breaks = result.attackerBreaks;
+        const auto it = std::find_if(breaks.rbegin(), breaks.rend(), [&](const auto& b) { return b.unitIdx == unitIdx; });
+        return it == breaks.rend() ? nullptr : &*it;
+    };
+
     // ---- A1a bounds + A1b monotonic men ----
     long totalMenLost = 0;
     for (size_t i = 0; i < after.units.size(); ++i) {
@@ -180,7 +189,18 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
     // The totals also hold 0048f7a0's trapped-strength add (#93), which removes no men; take it out.
     const long shotLosses = long(result.defenderCasualties - result.defenderTrappedStrength) +
                             (result.attackerCasualties - result.attackerTrappedStrength);
-    CHECK(totalMenLost == shotLosses + elimDelta);
+    // 00497760's early delete (4977c9..497855) takes a unit off with the men it held and tallies none (#224):
+    // those men are the only other loss, at least 1 and at most its men before, per early-deleted unit.
+    long earlyDeletedMenBefore = 0;
+    int earlyDeletes = 0;
+    for (const RoutFlight& f : result.routFlights) {
+        if (f.exit != RoutExit::kEarlyDelete) continue;
+        earlyDeletedMenBefore += before.units[size_t(f.unitIdx)].men;
+        ++earlyDeletes;
+    }
+    const long untallied = totalMenLost - (shotLosses + elimDelta);
+    CHECK(untallied >= earlyDeletes);
+    CHECK(untallied <= earlyDeletedMenBefore);
 
     // ---- A1d killed/wounded rounding bound ----
     const long kwDelta = long(after.losses.killed[0] - before.losses.killed[0]) +
@@ -188,7 +208,9 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
                          (after.losses.wounded[0] - before.losses.wounded[0]) +
                          (after.losses.wounded[1] - before.losses.wounded[1]);
     const long casualtyRole = shotLosses;
-    const int maxHits = int(before.unitsAt(targetHexId).size()) + 1;  // per-defender hits + the one return-fire round
+    // Per-defender hits, plus the return fire: one round, or with A1 one hit on each slot per gun (48ee89..48f0bd).
+    const int defenderSlots = int(before.unitsAt(targetHexId).size());
+    const int maxHits = defenderSlots + (result.secondAttackerIdx >= 0 ? 2 * defenderSlots : 1);
     // [RE applyCasualtySeverity] killed and wounded are INDEPENDENT round(menKilled*1/3) / round(menKilled*2/3)
     // splits, so their sum drifts from the men-lost role total by at most 1 per casualty application. Never
     // asserted EQUAL (that laundered rounding bugs); bounded instead.
@@ -198,14 +220,17 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
     long targetMenBefore = 0;
     for (int idx : before.unitsAt(targetHexId)) targetMenBefore += before.units[size_t(idx)].men;
     CHECK(result.defenderCasualties <= targetMenBefore);  // [INV] can't kill more defenders than were in the hex
-    if (attackerIdx >= 0 && size_t(attackerIdx) < before.units.size())
-        CHECK(result.attackerCasualties <= before.units[size_t(attackerIdx)].men);  // [INV] return fire <= attacker strength
+    if (attackerIdx >= 0 && size_t(attackerIdx) < before.units.size()) {
+        long attackerMenBefore = 0;
+        for (int idx : attackerSlots) attackerMenBefore += before.units[size_t(idx)].men;
+        CHECK(result.attackerCasualties <= attackerMenBefore);  // [INV] return fire <= the attacker slots' strength
+    }
 
     // ---- A2b THE ANTI-+9900 BOUND ----
     // Each Firepower cell is a difference of slot sums of round(00465a20 x k) (#97): 00465a20 caps at
-    // 9999 and k is at most 0.05, so a slot term is at most 500; one attacker slot, two defender slots.
-    // The +9900 bug leaked attackFirePowerTotal's clamped 0x26ac internal TOTAL here instead.
-    CHECK(std::abs(result.attackerFirePowerDelta) <= kFirepowerSlotTermMax);
+    // 9999 and k is at most 0.05, so a slot term is at most 500; one or two attacker slots (A1: 48f914), two
+    // defender slots. The +9900 bug leaked attackFirePowerTotal's clamped 0x26ac internal TOTAL here instead.
+    CHECK(std::abs(result.attackerFirePowerDelta) <= int(attackerSlots.size()) * kFirepowerSlotTermMax);
     CHECK(std::abs(result.defenderFirePowerDelta) <= 2 * kFirepowerSlotTermMax);
 
     // ---- A2c supply ----
@@ -213,13 +238,15 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
     // [RE 0048e740 48ed75..48ed95] flat per-attack ammo cost
     CHECK(result.supplyCost >= 0);
     CHECK(result.supplyCost <= (result.exchanges == 2 ? 2 : 1));  // a melee exchange 2 charges a second point
-    // [RE 00498990 498b6a, 00498be0 498edb] supply conservation: the attacker pays the
-    // flat cost, then a withdrawal takes min(2, what is left); in melee every defender slot
-    // pays 1 when it has any (48afd9 / 48cc57, Stage 16 T5); a unit that retreated then
+    // [RE 00498990 498b6a, 00498be0 498edb] supply conservation: the attacker (A0) pays the
+    // flat cost; then each attacker slot 00498990 broke (its attackerBreaks entry) loses, on a withdrawal,
+    // min(2, what is left), even on its own hex; in melee every defender slot
+    // pays 1 when it has any (48afd9 / 48cc57, Stage 16 T5); a defender that retreated then
     // loses 00498be0's found-branch 2 (> 2 loses 2, else 0). A routed unit's 00497760 (497dad) then
-    // takes the rest: a routed attacker, and a moved defender now routed (a defender already routed
-    // before the attack may have withdrawn on a slot 1 instead). 00497760's early delete (a unit at its
-    // flee target, outcome 5, DEVIATION #224) takes none: the unit leaves with what it had.
+    // takes the rest: a routed attacker slot (0048dee0's seeded-2 attacker included), and a moved defender now
+    // routed (a defender already routed before the attack may have withdrawn on a slot 1 instead). 00497760's
+    // early delete (a unit at its flee target, outcome 5, DEVIATION #224) takes none: the unit leaves with what
+    // it had.
     const bool melee = isMeleeDispatch(result.dispatch);
     const std::vector<int>& targetOccupants =
         result.defenderHexIdAtStart >= 0 ? before.unitsAt(result.defenderHexIdAtStart) : std::vector<int>{};
@@ -233,15 +260,16 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
     for (size_t i = 0; i < after.units.size(); ++i) {
         const int b = before.units[i].supply;
         int expected = b;
-        if (int(i) == attackerIdx) {
-            expected = b - result.supplyCost;
-            if (result.attackerOutcomeKind == CombatOutcomeKind::kRetreat) expected -= std::min(2, expected);
-            // A seeded-2 0048dee0 attacker keeps its presentation kind but runs 00497760 too.
-            const bool fled = result.attackerOutcomeKind == CombatOutcomeKind::kRout ||
-                              (result.dispatch == CombatDispatch::kShortNoReturn &&
-                               before.units[i].outcomeCode == kOutcomeRouted);
-            if (fled && after.units[i].outcomeCode != kOutcomeRemoved) expected = 0;
+        if (std::find(attackerSlots.begin(), attackerSlots.end(), int(i)) != attackerSlots.end()) {
+            if (int(i) == attackerIdx) expected -= result.supplyCost;
+            const AttackResult::AttackerBreak* entry = slotEntry(int(i));
+            if (entry && entry->kind == CombatOutcomeKind::kRetreat) expected -= std::min(2, expected);
+            if (entry && entry->kind == CombatOutcomeKind::kRout && after.units[i].outcomeCode != kOutcomeRemoved)
+                expected = 0;
         } else {
+            // [RE 0048e740 48f110..48f11e] each counterfiring gun pays one supply when it has any.
+            for (const auto& shot : result.counterBatteryShots)
+                if (shot.gunIdx == int(i) && expected > 0) --expected;
             if (meleeDefender(int(i))) {
                 // Artillery can swap the slots. The primary is always slot 0.
                 const size_t slot = int(i) == result.defenderIdx ? 0 : 1;
@@ -275,8 +303,9 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
     // The column is the victim's role: counter 0 at the defender sites, 1 at the attacker's (pins-supply §3.2).
     if (result.supplyCaptured[0] > 0) CHECK((result.defenderRetreated || result.defenderDestroyed));
     if (result.supplyCaptured[1] > 0)
-        CHECK((result.attackerOutcomeKind == CombatOutcomeKind::kRetreat ||
-               result.attackerOutcomeKind == CombatOutcomeKind::kRout));
+        CHECK(std::any_of(result.attackerBreaks.begin(), result.attackerBreaks.end(), [](const auto& b) {
+            return b.kind == CombatOutcomeKind::kRetreat || b.kind == CombatOutcomeKind::kRout;
+        }));
     CHECK(result.defenderSupplyCost == defenderSupplyPaid);
 
     // ---- A2c' stat7 / stat8 writers ----
@@ -343,6 +372,7 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
     // exactly the condition under which the ratio half's own per-unit
     // `thisAttackCas` terms are all 0 too.
     if (result.attackerOutcomeKind == CombatOutcomeKind::kNone &&
+        result.secondAttackerOutcomeKind == CombatOutcomeKind::kNone &&
         result.defenderOutcomeKind == CombatOutcomeKind::kNone &&
         result.dispatch != CombatDispatch::kMelee && result.dispatch != CombatDispatch::kRearAttack &&
         result.attackerCasualties == 0 && result.defenderCasualties == 0) {
@@ -391,24 +421,49 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
         result.attackerOutcomeKind == CombatOutcomeKind::kRetreat) {
         CHECK(result.dispatch != CombatDispatch::kShortNoReturn);
         CHECK(result.attackerRetreatHexId >= 0);
+        const AttackResult::AttackerBreak* entry = slotEntry(attackerIdx);
+        REQUIRE(entry);
+        CHECK(entry->kind == result.attackerOutcomeKind);
+        CHECK(entry->retreatHexId == result.attackerRetreatHexId);
     }
-    if (result.attackerOutcomeKind == CombatOutcomeKind::kRetreat)
-        CHECK(result.attackerRetreatHexId == after.units[size_t(attackerIdx)].hexId);
-    // [INV] a kRout attacker's 00497760 starts where 00498990 left it; a flight ends on its final hex, an
-    // early delete removes it.
-    if (result.attackerOutcomeKind == CombatOutcomeKind::kRout) {
-        const auto flight = std::find_if(result.routFlights.begin(), result.routFlights.end(),
-                                         [&](const RoutFlight& f) { return f.unitIdx == attackerIdx; });
-        REQUIRE(flight != result.routFlights.end());
-        CHECK(flight->fromHexId == result.attackerRetreatHexId);
-        const BattleUnit& attacker = after.units[size_t(attackerIdx)];
-        if (flight->exit == RoutExit::kFled) CHECK(flight->toHexId == attacker.hexId);
-        if (flight->exit == RoutExit::kEarlyDelete) CHECK(attacker.outcomeCode == kOutcomeRemoved);
+    // [INV] A1 exists only in a counterfired 0048e740 (49601e..4960b8), on A0's hex; its kind and its 00498990
+    // entry agree as A0's do; a destroyed A1 has no entry.
+    if (result.secondAttackerIdx >= 0) {
+        CHECK(result.dispatch == CombatDispatch::kRangedMutual);
+        CHECK(result.counterBatteryFired());
+        CHECK(result.secondAttackerIdx != attackerIdx);
+        CHECK(before.units[size_t(result.secondAttackerIdx)].hexId == result.attackerHexIdAtStart);
+        const AttackResult::AttackerBreak* entry = slotEntry(result.secondAttackerIdx);
+        if (result.secondAttackerOutcomeKind == CombatOutcomeKind::kSurrenderDestroy) CHECK_FALSE(entry);
+        else CHECK((entry ? entry->kind : CombatOutcomeKind::kNone) == result.secondAttackerOutcomeKind);
+    } else {
+        CHECK(result.secondAttackerOutcomeKind == CombatOutcomeKind::kNone);
     }
-    // Return-fire casualties zeroed it: the port's relocation never removes the attacker
-    // (00498990 cannot; 00497760's early delete can, and is outcome 5, #224).
-    if (result.attackerOutcomeKind == CombatOutcomeKind::kSurrenderDestroy)
-        CHECK(after.units[size_t(attackerIdx)].men == 0);
+    for (const AttackResult::AttackerBreak& b : result.attackerBreaks)
+        CHECK(std::find(attackerSlots.begin(), attackerSlots.end(), b.unitIdx) != attackerSlots.end());
+    for (const int slot : attackerSlots) {
+        const BattleUnit& unit = after.units[size_t(slot)];
+        // [INV] a withdrawn slot is where 00498990 left it.
+        if (const AttackResult::AttackerBreak* entry = slotEntry(slot)) {
+            CHECK(entry->retreatHexId >= 0);
+            if (entry->kind == CombatOutcomeKind::kRetreat) CHECK(entry->retreatHexId == unit.hexId);
+            // [INV] a routed slot's 00497760 starts where 00498990 left it; a flight ends on its final hex, an
+            // early delete removes it.
+            if (entry->kind == CombatOutcomeKind::kRout) {
+                const auto flight = std::find_if(result.routFlights.begin(), result.routFlights.end(),
+                                                 [&](const RoutFlight& f) { return f.unitIdx == slot; });
+                REQUIRE(flight != result.routFlights.end());
+                CHECK(flight->fromHexId == entry->retreatHexId);
+                if (flight->exit == RoutExit::kFled) CHECK(flight->toHexId == unit.hexId);
+                if (flight->exit == RoutExit::kEarlyDelete) CHECK(unit.outcomeCode == kOutcomeRemoved);
+            }
+        }
+        // Return-fire casualties zeroed it: the port's relocation never removes an attacker slot
+        // (00498990 cannot; 00497760's early delete can, and is outcome 5, #224).
+        const CombatOutcomeKind kind =
+            slot == attackerIdx ? result.attackerOutcomeKind : result.secondAttackerOutcomeKind;
+        if (kind == CombatOutcomeKind::kSurrenderDestroy) CHECK(unit.men == 0);
+    }
 
     // ---- A4 modal ----
     assertModalWellFormed(result);
