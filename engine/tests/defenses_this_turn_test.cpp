@@ -177,7 +177,9 @@ TEST_CASE("resolveAttack's tail counts a defense for melee and ranged alike; eve
     CombatFixture fx;
     FixedRng rng(40);
     SECTION("melee: one per attack") {
-        BattleModel model = healthyCombatModel(fx, {{1000, 0, 202, 9001, 501, 2000}, {2000, 1, 203, 9001, 501, 2000}});
+        // The line defender fires without the x1/3 (4656c0 needs formation 0, #456); 1000 men leave the
+        // attacker fit for the second attack.
+        BattleModel model = healthyCombatModel(fx, {{1000, 0, 202, 9001, 501, 2000}, {2000, 1, 203, 9001, 501, 1000}});
         BattleState& st = model.state;
         standInLine(st.units[1]);
         REQUIRE(resolveAttack(st, 0, 203, {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx}, rng,

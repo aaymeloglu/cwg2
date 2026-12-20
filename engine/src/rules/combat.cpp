@@ -410,9 +410,8 @@ double firePowerCore(const BattleState& state, int attackerIdx, int defenderIdx,
 
     // The scale-down block of 004654d0 (465689..4656d4) and 00465830 (decomp :40-47), entered when the call
     // site's literal flag (F's fourth argument, H's third) is set: x0.1 for a Range > 1 shooter, x1/3 for
-    // class 1 or 2. In both functions each factor also needs the shooter in formation 0 (465699, 4656c0); this
-    // block does not test it (#456), so the counter-battery call (48ee24) sets the flag only for formation 0.
-    if (context.scaleDownFlag) {
+    // class 1 or 2, each only while the shooter is in formation 0 (465699, 4656c0, read live; #456).
+    if (context.scaleDownFlag && attacker.formation == 0) {
         if (attackerWeaponRange > 1) firePowerD *= 0.1;
         if (attackerClass == 1 || attackerClass == 2) firePowerD *= (1.0 / 3.0);
     }
@@ -1478,9 +1477,8 @@ void resolveCounterBattery(AttackStepInputs& in, int attackerIdx, int attackerHe
         const BattleUnit& gun = state.units[size_t(gunIdx)];
         if (weaponIntCol(gun, t.weapons, "Range", 0) <= 1) continue;  // 48edbe..48edea
         result.counterBatteryShots.push_back({.gunIdx = gunIdx});      // clip 00403650(D, e70, 0) at 48ee06
-        // 48ee24: 004654d0(D, A0, [0x4f9ee4], 1, 1, 0). Its scale-down needs formation 0 (465699, 4656c0); the
-        // caller-side test folds into firePowerCore with #456.
-        const FirePowerContext fire{.scaleDownFlag = gun.formation == 0,
+        // 48ee24: 004654d0(D, A0, [0x4f9ee4], 1, 1, 0).
+        const FirePowerContext fire{.scaleDownFlag = true,
                                     .coverMode = FirePowerCoverMode::kPreparedOrNatural};
         const int amount = scaleBySlotOutcome(shotFirePower(in, gunIdx, attackerIdx, fire),
                                               static_cast<int>(predictions[i]));  // 48ee31..48ee77

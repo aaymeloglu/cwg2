@@ -9770,8 +9770,8 @@ only, and a destroyed or supply-0 defender still fires (its
 1. Clip `00403650(D[i], e70, 0)` (`48ee06`).
 2. `DF = 004654d0(D[i], A0, [0x4f9ee4], 1, 1, 0)` (`48ee24`, one
    draw, stored `48ee2e`). Its scale-down block needs the shooter in
-   formation 0 for both factors (`465699`, `4656c0`), unlike
-   `firePowerCore`'s flag.
+   formation 0 for both factors (`465699`, `4656c0`; see "Scale-down
+   formation test (#456)").
 3. ×0.25 / ×1/6 for DO[i] = 1 / 2, each rounded (`48ee31..48ee77`).
 4. For each attacker slot j < `[0x519e7c]` (`48ee9b`):
    ×0.5 when `[0x519e40+4j]` ≠ 0 (`48eecb`; the defender outcome
@@ -9842,3 +9842,19 @@ Port bounds:
 | 7. Notice (490817) before `0x69` | cab6a4b (#402) |
 | Lone-artillery x1.5 (`48eb50`) | f9a61ea (#411) |
 | Shared forward roll (`48e21e`, Stage 29 lead) | 2e2aa91 (#428) |
+
+### Scale-down formation test (#456)
+
+`004654d0` enters its scale-down block when arg 4 is non-zero (`465685`), then tests the shooter's live
+`+0xb0` for each factor: ×0.1 (`4ea1c8`) for Range > 1 only when `465699 cmp [unit+0xb0],0; jne`, and
+×1/3 (`4ea350`) for class 1 or 2 only when `4656c0` passes the same test. `00465830` does the same under
+its arg 3 (`465986`/`465990`, `4659a8..4659c5`; decomp lines 40-47). Call sites, from `--xref`:
+
+| Function | Flag set (F arg 4 / H arg 3 = 1) | Flag 0 |
+|---|---|---|
+| `004654d0` (F) | `48adc4`, `48c7cd`, `48ca8c` (melee volleys), `48ee24` (counter-battery) | `4641cc`, `4645fc`, `46490f` (morale estimates), `46549c` (`00465420`, called from `4641ea`, `46461a`, `46492d`, all 0), `48b053`, `48e129`, `48e9a3`, `48ea16` |
+| `00465830` (H) | `48b94a`, `48d385`, `48d6a5` | `48bbe4` |
+
+`48e9a3`, `48ea16` and `48ee24` pass `[0x4f9ee4]` as arg 3; the flag is the literal arg 4. Port: `firePowerCore` applies each factor
+only while the shooter's formation is 0, read when the shot is computed, and every call site passes its
+literal flag (the counter-battery call passes true).

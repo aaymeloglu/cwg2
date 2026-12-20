@@ -691,6 +691,8 @@ TEST_CASE("Two-defender exchange 2: D1 gets its own fraction in both wrappers (4
         BattleModel model = heldChargeTwoDefenders(t, rear, /*d1Breaks=*/false);
         AttackTestSeam seam;
         seam.attackerFirePower = {600, 600};
+        // Line defenders fire without the x1/3 (4656c0 needs formation 0, #456); held to what lets A0 stand.
+        seam.defenderFirePower = {60, 60, 60, 60};
         seam.noLeaderHit = true;
         AttackOptions opts = chargeOptions();
         opts.testSeam = &seam;
@@ -1045,9 +1047,12 @@ BattleModel trappedInExchangeOneBoard(CombatFixture& t) {
             const int h = hexIdOf(col, row);
             if (h != kAttackerHex && h != kDefenderHex) setHexTerrain(hexRef(t.map, h), -1, t.tileInfo);
         }
+    // Weapon 511 is 501 at a third of the power: the line defenders fire without the x1/3 (4656c0 needs a
+    // formation-0 shooter, #456), and the attacker has to stand through exchange 1.
+    t.weapons.rows.push_back({"511", "0", "17", "17", "0", "8", "1", "", "", "", "", "", ""});
     BattleModel model = healthyCombatModel(t, {{1000, 0, kAttackerHex, 9001, 501, 4000},
-                                               {2000, 1, kDefenderHex, 9001, 501, 2500},
-                                               {2001, 1, kDefenderHex, 9001, 501, 400}});
+                                               {2000, 1, kDefenderHex, 9001, 511, 2500},
+                                               {2001, 1, kDefenderHex, 9001, 511, 400}});
     for (BattleUnit& u : model.state.units) standInLine(u);
     BattleUnit& d1 = model.state.units[2];
     d1.stat7 = d1.stat8 = d1.stat10 = d1.stat11 = 94;
