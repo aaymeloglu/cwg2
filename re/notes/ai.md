@@ -157,11 +157,12 @@ call — not `state_BuildTerrainEffects` again, corrected from an earlier
 imprecise pass of this note) and returns the best-scoring one only if it
 beats the current-hex baseline, each candidate gated reachable via
 `state_RecomputeMoveRange`/`state_ExtractMovePath` first; type `5` picks a
-hex via `FUN_00434230`/`FUN_00434d70` in the direction from
-`g_ComboDefenderHex` toward `g_ComboAttackerHex` (combat.tsv's
-current-combat hex-snapshot globals — a "reposition relative to the hex
-just fought over" heuristic); types `0xb`/`0xc` fall back to
-`FUN_0043ba70`/`FUN_0043b910` (unread, Task 12). Every path that fails to
+hex via `FUN_00434230`/`FUN_00434d70` up to three hexes on in the
+direction from `g_ComboAttackerHex` toward `g_ComboDefenderHex` (corrected
+#230: the arguments are (attacker, defender) and `00434230(a, b)` is the
+direction from a toward b, the port's `hexFacingDirection`); types
+`0xb`/`0xc` use `FUN_0043ba70`/`FUN_0043b910` (pinned under "#230: the
+remaining stop-hex sites" below). Every path that fails to
 find a reachable improvement, or whose type matches no case, returns the
 sentinel `99999` (`0x1869f`) — independently confirmed by reading this
 function's own tail (`return 99999;`) against
@@ -353,10 +354,12 @@ remaining stand-in at these sites: `closestReachableHexToward`,
   command as the walk (`44c130`, `44bbd0`), so a stop on the unit's own hex
   still clears entrenchment. Order 8 is appended only by the post-attack
   block (`477473`, MP >= 2, see the funnel's Attack bullet) and runs after
-  every planned order. The port emits no order 8 and its attack always zeroes
-  MP (`combat.cpp`, the 0044d2b0 note), so the edge is dead in the port: of
-  74,483 successful AI attacks in a full sweep, all left MP 0
-  (`re/export/ai230-evidence/s230trace_summary.log`). Jump table `435a84`,
+  every planned order (the only `push 8` among the 25 `004a8580` calls; no
+  `mov [reg+4], 8` store in the image). The port emits no order 8 and its
+  attack always zeroes MP (`combat.cpp`, the 0044d2b0 note: the original zeroes it only when
+  `0044a670` finds nothing affordable), so the edge is dead in the port by
+  construction, not in the original. A full sweep has 74,483 successful AI
+  attacks (`re/export/ai230-evidence/s230trace_summary.log`). Jump table `435a84`,
   index bytes `435a94` (class − 1): class 1 → `43575f`, class 5 → `43596f`,
   classes 0xb/0xc → `435a02`, all others → 99999. Every arm floods
   `0045d5d0(unit, 0, -1, 0, 0)` (budget −1: UNITTYPE full MP), extracts with
@@ -374,9 +377,11 @@ remaining stand-in at these sites: `closestReachableHexToward`,
     (43593d `jle`), seeded −99999; returned only when the baseline is
     strictly lower (435959 `jge` → 99999).
   - Class 5 (Cavalry). `00434230([0x519e74] attacker hex, [0x519e70]
-    defender hex)` (43596f..43597c), then `00434d70(own hex, dir, 3)`: up to
-    three `004747e0` steps, stopping at an off-board step (99999 or −1). It
-    walks toward that hex and returns the stop even when it is its own hex.
+    defender hex)` (43596f..43597c), the direction from the attacker toward
+    the defender (`hexFacingDirection`), then `00434d70(own hex, dir, 3)`: up
+    to three `004747e0` steps on in that direction, stopping at an off-board
+    step (99999 or −1). It walks toward that hex and returns the stop even
+    when it is its own hex.
     The combat hexes are whatever the last attack left; order 8 runs at the
     end of the queue, so after the other planned attacks. The port does not
     keep them past an attack.
