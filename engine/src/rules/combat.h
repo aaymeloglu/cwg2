@@ -1062,6 +1062,11 @@ struct AttackResult {
     // #470). -1 otherwise. It shares the duel, checks and resolves after A0, and counts in 00462190, 0048f7a0
     // and the Casualties row (attackerCasualties is the sum over both slots).
     int secondAttackerIdx = -1;
+    // A1's own post-combat outcome, as attackerOutcomeKind is A0's: kSurrenderDestroy when the duel's
+    // casualties zeroed its men (it is then neither checked nor resolved, and queues no clip: no attacker
+    // surrender or destroy clip site exists in the original, #474), otherwise its 00498990 kind (48f4bd), or
+    // kNone. 00462190 weighs A1 by it (46231d..46238c).
+    CombatOutcomeKind secondAttackerOutcomeKind = CombatOutcomeKind::kNone;
     // Echo of the resolveAttack call's own attackerIdx, and the PRIMARY
     // defender (defenders[0] -- the SAME single-defender convention
     // attackerFirePowerDelta/defenderFirePowerDelta already use, combat.cpp's
@@ -1194,6 +1199,18 @@ struct AttackResult {
     // grind GRIND-DEC|): terrain and hot-lead pairs, found-branch rolls, the reform's fatigue.
     DecrementLog decrementLog;
 };
+
+// One attacker slot's final outcome, for the combat log's BRK lines and the invariants.
+struct AttackerSlotOutcome {
+    int unitIdx = -1;
+    CombatOutcomeKind kind = CombatOutcomeKind::kNone;
+    int retreatHexId = -1;  // the hex 00498990 left it on; -1 for kSurrenderDestroy
+};
+// A0's then A1's outcome, leaving out a slot that did not break: kSurrenderDestroy when the slot's kind
+// (attackerOutcomeKind / secondAttackerOutcomeKind) says so, otherwise the slot's last 00498990 entry in
+// attackerBreaks. The entry also covers 0048dee0's seeded-2 attacker, whose attackerOutcomeKind stays kNone
+// (48e549).
+std::vector<AttackerSlotOutcome> attackerSlotOutcomes(const AttackResult& result);
 
 struct AttackTestSeam;  // rules/attack_test_seam.h: the oracle replay's test-only injection (Stage 16 T2a)
 

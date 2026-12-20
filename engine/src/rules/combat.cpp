@@ -1460,9 +1460,6 @@ struct BrokenSides {
     bool defenders = true;
     bool attacker = false;
     int attackerSlot = 0;  // [0x519e48] at the tail: 00462190's attacker input (46231d..46237a)
-    // A1's 00462190 weight class, by A0's convention for 0048e740 (AttackResult::attackerOutcomeKind):
-    // destroyed by the duel, else what 00498990(1) made of its slot, else none.
-    CombatOutcomeKind secondAttackerKind = CombatOutcomeKind::kNone;
     // L18 for the counter at 48f5b3 and the break award. -1 represents 99999.
     int attackerOpponentIdx = -1;
 };
@@ -1540,8 +1537,12 @@ void resolveCounterBattery(AttackStepInputs& in, int attackerHex, const std::vec
         // ported. A0's and A1's own checks refresh them (48f28c).
         payOneSupply(state.units[size_t(gunIdx)]);  // 48f110..48f11e
     }
-    // Presentation outcome (AttackResult::attackerOutcomeKind): casualties alone destroyed the attacker.
-    if (state.units[size_t(attackerIdx)].men <= 0) result.attackerOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
+    // Presentation outcome (AttackResult::attackerOutcomeKind, secondAttackerOutcomeKind): casualties alone
+    // destroyed the slot.
+    for (size_t j = 0; j < attackerSlots.size(); ++j) {
+        if (state.units[size_t(attackerSlots[j])].men > 0) continue;
+        (j == 0 ? result.attackerOutcomeKind : result.secondAttackerOutcomeKind) = CombatOutcomeKind::kSurrenderDestroy;
+    }
 }
 
 // The ranged and short exchange of resolveAttack (kShortNoReturn = 0048dee0, kRangedMutual = 0048e740),
@@ -1753,11 +1754,10 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
                 result.attackerOutcomeKind = morale.kind;
                 result.attackerRetreatHexId = morale.retreatHexId;
             } else {
-                broken.secondAttackerKind = morale.kind;
+                result.secondAttackerOutcomeKind = morale.kind;
             }
             recordAttackerOutcome(in, result, unitIdx, morale);
         }
-        if (slotUnits.size() == 2 && !slotStands[1]) broken.secondAttackerKind = CombatOutcomeKind::kSurrenderDestroy;
     }
     // 0048dee0 has no attacker block, but runs 00498990(0) unconditionally (48e549..48e54c). A seed of 0 re-admits
     // the attacker on its own hex, which never fails on shipped data (#51); a seed of 1 cannot reach 0048dee0
@@ -1773,6 +1773,23 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
     return broken;
 }
 }  // namespace
+
+std::vector<AttackerSlotOutcome> attackerSlotOutcomes(const AttackResult& result) {
+    std::vector<AttackerSlotOutcome> out;
+    const auto add = [&](int unitIdx, CombatOutcomeKind kind) {
+        if (unitIdx < 0) return;
+        if (kind == CombatOutcomeKind::kSurrenderDestroy) {
+            out.push_back({unitIdx, kind, -1});
+            return;
+        }
+        const auto& breaks = result.attackerBreaks;
+        const auto entry = std::find_if(breaks.rbegin(), breaks.rend(), [&](const auto& b) { return b.unitIdx == unitIdx; });
+        if (entry != breaks.rend()) out.push_back({unitIdx, entry->kind, entry->retreatHexId});
+    };
+    add(result.attackerIdx, result.attackerOutcomeKind);
+    add(result.secondAttackerIdx, result.secondAttackerOutcomeKind);
+    return out;
+}
 
 AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId, const LiveRuleTables& liveTables, Rng& rng,
                            UndoStack* undo, const AttackOptions& opts) {
@@ -2067,7 +2084,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         // A1's slot (0x519e3c / 0x519e4c / 0x519e5c): 4621b0..4621f8, 46224a..4622a7, 46231d..46238c.
         if (in.secondAttackerIdx >= 0) {
             const int mateMen = aggregateMen(in.secondAttackerIdx);
-            attackerOutcomes.push_back({mateMen, broken->secondAttackerKind});
+            attackerOutcomes.push_back({mateMen, result.secondAttackerOutcomeKind});
             attackerCasualtyRatios.push_back(
                 {state.units[size_t(in.secondAttackerIdx)].origMen, mateMen, in.secondAttackerCasualties});
         }

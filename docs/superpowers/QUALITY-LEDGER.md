@@ -621,3 +621,8 @@ players' pumps; S7-4 stays WATCH (neither `play()` changed).
 - A470-R3: `AttackStepInputs::secondAttackerCasualties` is an output accumulator inside the inputs struct
   (written by `resolveCounterBattery`, read by the 00462190 ratio). Move it to the result or a local the
   resolver returns.
+- A470-R4: `CombatPresentationInput` (`rules/presentation.h`) keeps A0 as three loose fields
+  (`attackerSide`, `attackerUnitType`, `attackerOutcome`) while A1 and each defender are a `SlotPresentation`.
+  Fold A0 into a `SlotPresentation` too; `attackerUnitType` stays the leaderkilled clip's type (48f0d9).
+  `SlotPresentation::retreatBeforeRout` is defenders-only (498f61): move it out of the shared type when
+  folding, or keep it documented as unused for attacker slots.

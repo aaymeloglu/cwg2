@@ -1485,8 +1485,10 @@ CombatPresentationInput BattleScreen::buildCombatPresentationInput(AppContext& c
                                                            attackerSlotOutcome(b)};
         }
     }
-    // A0 destroyed by casualties or deleted at the tail (+0xac 5) has no 00498990 entry, and this outcome
-    // replaces any earlier break of A0's. Its clips read its own hex.
+    // An A0 whose attackerOutcomeKind is kSurrenderDestroy plays surrender then destroy on its own hex, in place
+    // of any 00498990 entry: casualties zeroed it (no entry), or the 48cd74 quirk deleted it at the tail after
+    // its kRout entry. The original queues no attacker surrender or destroy clip at all (#474). A destroyed A1
+    // gets none here, as in the original.
     if (result.attackerOutcomeKind == CombatOutcomeKind::kSurrenderDestroy)
         input.attackerOutcome = {CombatOutcomeKind::kSurrenderDestroy, input.attackerHexTerrain};
 

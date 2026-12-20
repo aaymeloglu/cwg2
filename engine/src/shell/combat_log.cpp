@@ -131,15 +131,11 @@ void CombatLog::logAttack(int turn, int half, const std::string& attackerLabel,
     if (isMeleeDispatch(result.dispatch)) writeLine("MELEE|" + stamp + "|" + meleeLogFields(result));
     for (const DecrementRecord& d : result.decrementLog) writeLine("DEC|" + stamp + "|" + decrementLogFields(d));
 
-    if (result.attackerOutcomeKind != CombatOutcomeKind::kNone) {
-        writeLine("BRK|" + stamp + "|side=att|unit=" + std::to_string(result.attackerIdx) + "(" +
-                  attackerLabel + ")|outcome=" + outcomeKindStr(result.attackerOutcomeKind) +
-                  "|toHex=" + std::to_string(result.attackerRetreatHexId));
-    }
-    for (const AttackResult::AttackerBreak& b : result.attackerBreaks) {
-        if (b.unitIdx != result.secondAttackerIdx || b.unitIdx < 0) continue;
-        writeLine("BRK|" + stamp + "|side=att|unit=" + std::to_string(b.unitIdx) + "(" + secondAttackerLabel +
-                  ")|outcome=" + outcomeKindStr(b.kind) + "|toHex=" + std::to_string(b.retreatHexId));
+    // A0 then A1 (attackerSlotOutcomes): each slot's 00498990 entry or its destruction.
+    for (const AttackerSlotOutcome& slot : attackerSlotOutcomes(result)) {
+        const std::string& label = slot.unitIdx == result.attackerIdx ? attackerLabel : secondAttackerLabel;
+        writeLine("BRK|" + stamp + "|side=att|unit=" + std::to_string(slot.unitIdx) + "(" + label +
+                  ")|outcome=" + outcomeKindStr(slot.kind) + "|toHex=" + std::to_string(slot.retreatHexId));
     }
     if (result.defenderOutcomeKind != CombatOutcomeKind::kNone) {
         writeLine("BRK|" + stamp + "|side=def|unit=" + std::to_string(result.defenderIdx) + "(" +

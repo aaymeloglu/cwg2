@@ -127,6 +127,8 @@ struct BattleScreenTestApi {
         const auto& shot = *s.rangedShot_;
         return RangedShotView{shot.unitIdx, shot.from, shot.target, shot.counterFire, shot.impact};
     }
+    // The unit the current walk animates (a retreat move or a rout flight), -1 when none is running.
+    static int walkingUnit(const BattleScreen& s) { return s.moveAnim_ ? s.moveAnim_->unitIdx : -1; }
     // How many walk voices have been ended (BattleScreenInput::stopWalkVoice; 004af080, #262).
     static int devWalkVoiceStopCount(const BattleScreen& s) { return s.input_.walkVoiceStopCountForTest(); }
     static std::optional<std::pair<std::string, double>> devLastWalkVoice(const BattleScreen& s) {

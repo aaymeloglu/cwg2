@@ -30,6 +30,7 @@ WEIGHT = "            attackerOutcomes.push_back({mateMen, broken->secondAttacke
 SUM = "    if (in.secondAttackerIdx >= 0) sums.attacker += term(in.secondAttackerIdx);\n"
 LOOP = "    for (size_t j = 0; j < slotUnits.size(); ++j) {\n        if (!slotStands[j] || !standingOpponent) continue;\n"
 SEV = "SeverityInputs{.victimSlotOutcome = attackerSlotOutcomes[j]}"
+DEAD = "        (j == 0 ? result.attackerOutcomeKind : result.secondAttackerOutcomeKind) = CombatOutcomeKind::kSurrenderDestroy;\n"
 TRAP = "    if (in.secondAttackerIdx >= 0) result.attackerTrappedStrength += trappedStrength(in.secondAttackerIdx);\n"
 
 MUTANTS = {
@@ -53,6 +54,7 @@ MUTANTS = {
                                                            "for (size_t jj = slotUnits.size(); jj-- > 0;) { const size_t j = jj;"))]),  # 48f25b
     "a1-severity-uses-a0-slot": (F, [(COMBAT, SEV, SEV.replace("[j]", "[0]"))]),  # 48efee
     "a1-trapped-strength-missing": (F, [(COMBAT, TRAP, "")]),  # 48f93e
+    "a1-destroyed-unsignalled": (F, [(COMBAT, DEAD, "        if (j == 0) result.attackerOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;\n")]),  # 48f02a
 }
 
 names = only or list(MUTANTS)

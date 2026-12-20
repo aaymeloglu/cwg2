@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "battle/battle_model.h"
+#include "combat_invariants.h"
 #include "combat_test_util.h"
 #include "rules/attack_steps.h"
 #include "rules/attack_test_seam.h"
@@ -813,3 +814,111 @@ TEST_CASE("A trapped A1 counts in 0048f7a0 (48f93e) and the tail deletes it (48f
     CHECK(st.units[0].combatCounter == batteryCounter + 1);
     CHECK(mate.combatCounter == mateCounter);
 }
+
+namespace {
+
+// A one-man mate already routed (+0xac 2: x1.5 severity, 48efee) under the capped 9999 counterfire: the duel's
+// casualties zero it (00462a60), so it is neither checked nor resolved.
+void makeMateFragile(BattleState& st) {
+    st.units[kMateIdx].men = 1;
+    st.units[kMateIdx].outcomeCode = 2;
+}
+
+AttackResult destroyedMateAttack(const DuelFixture& fx, BattleModel& model) {
+    AttackTestSeam seam;
+    seam.noLeaderHit = true;
+    seam.defenderFirePower = {9999};
+    AttackOptions opts;
+    opts.testSeam = &seam;
+    opts.counterBattery = true;
+    FixedRng rng(32767);
+    return attack(fx, model.state, opts, rng);
+}
+
+}  // namespace
+
+TEST_CASE("An A1 the duel destroys reports kSurrenderDestroy, as A0 does, with no 00498990 entry, and is weighed "
+          "so in 00462190 (48f02a, 46231d..46238c)", "[a1]") {
+    DuelFixture fx;
+    BattleModel model = stackedDuelModel(fx);
+    makeMateFragile(model.state);
+    const AttackResult r = destroyedMateAttack(fx, model);
+    REQUIRE(r.ok);
+    REQUIRE(r.secondAttackerIdx == kMateIdx);
+    REQUIRE(model.state.units[kMateIdx].men == 0);
+    CHECK(r.secondAttackerOutcomeKind == CombatOutcomeKind::kSurrenderDestroy);
+    CHECK(std::none_of(r.attackerBreaks.begin(), r.attackerBreaks.end(),
+                       [](const auto& b) { return b.unitIdx == kMateIdx; }));
+    const std::vector<AttackerSlotOutcome> slots = attackerSlotOutcomes(r);
+    REQUIRE_FALSE(slots.empty());
+    CHECK(slots.back().unitIdx == kMateIdx);
+    CHECK(slots.back().kind == CombatOutcomeKind::kSurrenderDestroy);
+    CHECK(slots.back().retreatHexId == -1);
+}
+
+TEST_CASE("attackerSlotOutcomes: A0 then A1, each from its last 00498990 entry unless destroyed", "[a1]") {
+    using K = CombatOutcomeKind;
+    AttackResult r;
+    r.attackerIdx = 0;
+    CHECK(attackerSlotOutcomes(r).empty());
+    // 0048dee0's seeded-2 attacker: an entry, while attackerOutcomeKind stays kNone (48e549).
+    r.attackerBreaks = {{0, K::kRout, 101, true}};
+    REQUIRE(attackerSlotOutcomes(r).size() == 1);
+    CHECK(attackerSlotOutcomes(r)[0].kind == K::kRout);
+    CHECK(attackerSlotOutcomes(r)[0].retreatHexId == 101);
+    // The 48cd74 quirk's tail delete after the kRout entry: destroyed wins.
+    r.attackerOutcomeKind = K::kSurrenderDestroy;
+    CHECK(attackerSlotOutcomes(r)[0].kind == K::kSurrenderDestroy);
+    // A1: its own entry, or its own kind when destroyed; an entry for another unit is nobody's.
+    r.attackerOutcomeKind = K::kNone;
+    r.secondAttackerIdx = 2;
+    r.attackerBreaks.push_back({3, K::kRetreat, 104});
+    r.attackerBreaks.push_back({2, K::kRetreat, 103});
+    auto slots = attackerSlotOutcomes(r);
+    REQUIRE(slots.size() == 2);
+    CHECK((slots[1].unitIdx == 2 && slots[1].kind == K::kRetreat && slots[1].retreatHexId == 103));
+    r.attackerBreaks.pop_back();
+    r.secondAttackerOutcomeKind = K::kSurrenderDestroy;
+    slots = attackerSlotOutcomes(r);
+    REQUIRE(slots.size() == 2);
+    CHECK((slots[1].unitIdx == 2 && slots[1].kind == K::kSurrenderDestroy));
+}
+
+TEST_CASE("The attack invariants hold with A1 in every slot outcome (combat_invariants.h)", "[a1]") {
+    DuelFixture fx;
+    const auto checked = [&](BattleModel& model, const auto& run) {
+        const BattleState before = model.state;
+        const AttackResult r = run();
+        REQUIRE(r.secondAttackerIdx == kMateIdx);
+        cwg2::harness::assertAttackInvariants(before, model.state, r, 0, kGunHex);
+    };
+    for (const auto& [a0Seed, a1Seed] : std::vector<std::pair<int, int>>{{0, 0}, {0, 1}, {1, 1}, {0, 2}, {2, 2}, {1, 2}}) {
+        CAPTURE(a0Seed, a1Seed);
+        BattleModel model = stackedDuelModel(fx);
+        gunWillNotStand(model.state);
+        model.state.units[0].outcomeCode = a0Seed;
+        model.state.units[kMateIdx].outcomeCode = a1Seed;
+        model.state.units[kMateIdx].supply = 5;
+        checked(model, [&] { return attack(fx, model.state, /*counterBattery=*/true); });
+    }
+    SECTION("both checked against the standing gun") {
+        BattleModel model = stackedDuelModel(fx);
+        model.state.units[kMateIdx].stat7 = model.state.units[kMateIdx].stat8 = 2;
+        checked(model, [&] { return attack(fx, model.state, /*counterBattery=*/true); });
+    }
+    SECTION("A1 deleted early by its flight") {
+        BattleModel model = stackedDuelModel(fx);
+        gunWillNotStand(model.state);
+        auto& mate = model.state.units[kMateIdx];
+        mate.outcomeCode = 2;
+        mate.fleeMode = 2;
+        mate.fleeTargetHexId = kAttackerHex;
+        checked(model, [&] { return attack(fx, model.state, /*counterBattery=*/true); });
+    }
+    SECTION("A1 destroyed by the duel") {
+        BattleModel model = stackedDuelModel(fx);
+        makeMateFragile(model.state);
+        checked(model, [&] { return destroyedMateAttack(fx, model); });
+    }
+}
+

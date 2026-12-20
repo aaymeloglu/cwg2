@@ -480,6 +480,33 @@ TEST_CASE("CombatLog writes A1's own BRK line, after A0's and before the defende
     lines = loggedLines(4, 1, r);
     REQUIRE(lines.size() == 4);
     CHECK(lines[2] == "BRK|t4h1|side=att|unit=2(C)|outcome=rout|toHex=103");
+    // The duel destroyed A1: no 00498990 entry, its own kind (secondAttackerOutcomeKind).
+    r.attackerBreaks.clear();
+    r.secondAttackerOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
+    lines = loggedLines(4, 1, r);
+    REQUIRE(lines.size() == 4);
+    CHECK(lines[2] == "BRK|t4h1|side=att|unit=2(C)|outcome=destroy|toHex=-1");
+}
+
+TEST_CASE("CombatLog writes A0's BRK line from its 00498990 entry: 0048dee0's seeded-2 attacker's flight shows "
+          "while attackerOutcomeKind stays none (48e549, #11)",
+          "[a1shell][log]") {
+    AttackResult r;
+    r.ok = true;
+    r.attackerIdx = 0;
+    r.defenderIdx = 1;
+    r.dispatch = CombatDispatch::kShortNoReturn;
+    r.attackerBreaks = {{0, CombatOutcomeKind::kRout, 101, true}};
+    std::vector<std::string> lines = loggedLines(4, 1, r);
+    REQUIRE(lines.size() == 3);
+    CHECK(lines[1].find("|out=att:none/") != std::string::npos);
+    CHECK(lines[2] == "BRK|t4h1|side=att|unit=0(A)|outcome=rout|toHex=101");
+    // Casualties zeroed it: its kind, with no hex.
+    r.attackerBreaks.clear();
+    r.attackerOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
+    lines = loggedLines(4, 1, r);
+    REQUIRE(lines.size() == 3);
+    CHECK(lines[2] == "BRK|t4h1|side=att|unit=0(A)|outcome=destroy|toHex=-1");
 }
 
 TEST_CASE("runAttackGrind prints one GRIND-MELEE line after each melee GRIND line and none for a ranged grind",

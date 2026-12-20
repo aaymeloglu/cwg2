@@ -2935,8 +2935,9 @@ TEST_CASE("Stage 44: the withdrawal (29) follows the trapped notice (31/33): 004
     CHECK(modals[2].second == BattleScreen::formatAttackResultModal(r));
 }
 
-// #11 ruling B: a counterfired battery (A0, state 0) and its stack mate A1 (state 2). Each attacker slot's
-// flight notices are told apart by body: A0's flee (kRoutFledId), A1's early delete (kRoutEarlyDeleteId).
+// #11 ruling B: a counterfired battery (A0, state 0) and its stack mate A1 (state 2). Each routing slot's
+// 00497760 is one flight from its own hex (101) to 104 and one notice, recorded as resolveAttack does: the
+// entry's routFlightsEnd / routNoticesEnd are the list sizes after that slot's call.
 AttackResult secondAttackerResult(std::vector<AttackResult::AttackerBreak> breaks) {
     AttackResult r;
     r.ok = true;
@@ -2947,51 +2948,66 @@ AttackResult secondAttackerResult(std::vector<AttackResult::AttackerBreak> break
     r.defenderCasualties = 5;
     r.attackerHexIdAtStart = 101;
     r.defenderHexIdAtStart = 102;
-    for (const auto& b : breaks)
-        if (b.routNoticesEnd > r.routNotices.size())
-            r.routNotices.push_back(routNotice(b.unitIdx == 0 ? kRoutFledId : kRoutEarlyDeleteId,
-                                               b.unitIdx == 0 ? kWarningTitleId : kNoticeTitleId, 3, 0));
-    r.attackerBreaks = std::move(breaks);
-    r.attackerOutcomeKind = CombatOutcomeKind::kNone;
-    for (const auto& b : r.attackerBreaks)
+    for (auto& b : breaks) {
+        if (b.kind == CombatOutcomeKind::kRout) {
+            r.routFlights.push_back({b.unitIdx, RoutExit::kFled, 101, 104, 104, {102, 103, 104}});
+            r.routNotices.push_back(routNotice(kRoutFledId, kWarningTitleId, 3, 0));
+        }
+        b.routFlightsEnd = r.routFlights.size();
+        b.routNoticesEnd = r.routNotices.size();
         if (b.unitIdx == 0) r.attackerOutcomeKind = b.kind;
+    }
+    r.attackerBreaks = std::move(breaks);
     return r;
 }
 
-TEST_CASE("#11: each attacker slot's 00498990 notices follow in slot order, A0 then A1, each withdrawal "
-          "with its own string 29 [RE 48f42f..48f4cf, 498b21..498b53, 498bc6]",
+TEST_CASE("#11: each attacker slot's 00498990 presentation follows in slot order, A0 then A1: a flight's walk "
+          "and notice, or a withdrawal's own string 29 [RE 48f42f..48f4cf, 498b21..498b53, 498bc6]",
           "[a1shell]") {
     Harness h;
     BattleScreen s(makeTestModel());
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    auto& units = BattleScreenTestApi::modelForTest(s).state.units;
+    REQUIRE(units.size() == 2);
+    units.push_back(units.at(0));  // A1: the battery's stack mate
     using K = CombatOutcomeKind;
-    const std::string withdrew = kAttackersWithdrewText, a0Fled = kRoutFledText, a1Deleted = kRoutEarlyDeleteText;
-    const auto texts = [&](const AttackResult& r) {
+    const std::string withdrew = kAttackersWithdrewText, fled = kRoutFledText;
+    // Everything the queue presents, in order: "walk <unit>" for each flight's walk, then each notice's text.
+    const auto presented = [&](const AttackResult& r) {
         s.presentAttackResult(h.ctx, r);
-        for (int i = 0; i < 8; ++i) s.update(h.ctx, 0.3);  // the shot and the gun's answer (490a24, 49100a)
         std::vector<std::string> out;
-        for (const auto& [title, text] : drainTitledModals(h, s)) out.push_back(text);
-        REQUIRE_FALSE(out.empty());
-        CHECK(out.back() == BattleScreen::formatAttackResultModal(r));
+        const std::string last = BattleScreen::formatAttackResultModal(r);
+        for (int guard = 0; guard < 4000 && (out.empty() || out.back() != last); ++guard) {
+            if (const int unit = BattleScreenTestApi::walkingUnit(s); unit >= 0) {
+                out.push_back("walk " + std::to_string(unit));
+                finishWalks(s, h.ctx);
+            } else if (s.turnModalOpen()) {
+                out.push_back(BattleScreenTestApi::turnModalText(s));
+                cwg2::test::pressEnter(s, h.ctx);
+            } else {
+                s.update(h.ctx, 0.01);  // the shot and the gun's answer (490a24, 49100a)
+            }
+        }
+        REQUIRE(out.back() == last);
         out.pop_back();
         return out;
     };
+    using V = std::vector<std::string>;
     // Battery leaves, mate leaves: one string 29 per slot.
-    CHECK(texts(secondAttackerResult({{0, K::kRetreat, 101}, {2, K::kRetreat, 101}})) ==
-          std::vector<std::string>{withdrew, withdrew});
-    // Battery withdraws, mate routs: A0's 29 precedes A1's flight notice.
-    CHECK(texts(secondAttackerResult({{0, K::kRetreat, 101}, {2, K::kRout, 101, false, 0, 1}})) ==
-          std::vector<std::string>{withdrew, a1Deleted});
-    // Battery routs, mate withdraws: A1's 29 follows A0's flight notice.
-    CHECK(texts(secondAttackerResult({{0, K::kRout, 101, true, 0, 1}, {2, K::kRetreat, 101, false, 0, 1}})) ==
-          std::vector<std::string>{a0Fled, withdrew});
-    // Battery and mate rout: each slot's flight notices in turn.
-    CHECK(texts(secondAttackerResult({{0, K::kRout, 101, true, 0, 1}, {2, K::kRout, 101, false, 0, 2}})) ==
-          std::vector<std::string>{a0Fled, a1Deleted});
+    CHECK(presented(secondAttackerResult({{0, K::kRetreat, 101}, {2, K::kRetreat, 101}})) == V{withdrew, withdrew});
+    // Battery withdraws, mate routs: A0's 29 precedes A1's flight.
+    CHECK(presented(secondAttackerResult({{0, K::kRetreat, 101}, {2, K::kRout, 101, true}})) ==
+          V{withdrew, "walk 2", fled});
+    // Battery routs, mate withdraws: A0's flight precedes A1's 29.
+    CHECK(presented(secondAttackerResult({{0, K::kRout, 101, true}, {2, K::kRetreat, 101}})) ==
+          V{"walk 0", fled, withdrew});
+    // Battery and mate rout: each slot's flight and notice in turn.
+    CHECK(presented(secondAttackerResult({{0, K::kRout, 101, true}, {2, K::kRout, 101, true}})) ==
+          V{"walk 0", fled, "walk 2", fled});
     // Battery holds: A1's entry alone.
-    CHECK(texts(secondAttackerResult({{2, K::kRetreat, 101}})) == std::vector<std::string>{withdrew});
-    CHECK(texts(secondAttackerResult({{2, K::kRout, 101, false, 0, 1}})) == std::vector<std::string>{a1Deleted});
+    CHECK(presented(secondAttackerResult({{2, K::kRetreat, 101}})) == V{withdrew});
+    CHECK(presented(secondAttackerResult({{2, K::kRout, 101, true}})) == V{"walk 2", fled});
 }
 
 TEST_CASE("#11: A1's clip uses its own unit type, its placement hex for a Retreat and e70 for a Rout taken "
@@ -3049,6 +3065,11 @@ TEST_CASE("#11: A1's clip uses its own unit type, its placement hex for a Retrea
     CHECK(in.attackerOutcome.ownHexTerrain == VideoTerrain::kWoods);
     CHECK_FALSE(in.secondAttackerOutcome);
 
+    // A1 destroyed by the duel: no 00498990 entry and no clip; no attacker destroy clip site exists (#474).
+    r = secondAttackerResult({});
+    r.secondAttackerOutcomeKind = K::kSurrenderDestroy;
+    CHECK_FALSE(input(r).secondAttackerOutcome);
+
     // A1's own entry, not position: an entry for a unit that is neither slot is ignored.
     in = input(secondAttackerResult({{1, K::kRetreat, 103}}));
     CHECK_FALSE(in.secondAttackerOutcome);
@@ -3074,10 +3095,11 @@ TEST_CASE("#11: A0's clip follows its 00498990 entry: 0048dee0's seeded-2 attack
     CHECK_FALSE(input().secondAttackerOutcome);
     r.attackerBreaks.front().fled = false;
     CHECK(input().attackerOutcome.kind == K::kNone);
-    // The 48cd74 quirk's tail delete after a relocation: the surrender clips, on A0's own hex.
+    // The 48cd74 quirk's tail delete after its kRout entry: the port's surrender clips, on A0's own hex (#474).
     r.attackerOutcomeKind = K::kSurrenderDestroy;
-    r.attackerBreaks.front().kind = K::kRetreat;
+    r.attackerBreaks.front() = {0, K::kRout, 101, true};
     CHECK(input().attackerOutcome.kind == K::kSurrenderDestroy);
+    CHECK(input().attackerOutcome.ownHexTerrain == input().attackerHexTerrain);
 }
 
 TEST_CASE("Stage 44: the rally sweep's 00497760 notices show after the handover and before the new side's "

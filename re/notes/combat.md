@@ -9942,9 +9942,20 @@ the original.
    terms. Slot 1 starts from slot 0's rounded amount, because `48efde`
    overwrites ebx. A1 also gets its own check (`48f25b`), resolution and
    relocation through `00498990(1)` (`48f41e`), break awards and history,
-   and the `48f51b` strip. In the port, `AttackResult` and the shell assume
-   one attacker (outcome, retreat hex, walks, notices, clips), so an A1
-   break needs presentation work too.
+   and the `48f51b` strip.
+
+   **Port.** `AttackResult` carries A1 beside A0: `secondAttackerIdx`,
+   `secondAttackerOutcomeKind` (kSurrenderDestroy when the duel zeroed it,
+   else its `00498990` kind) and one `attackerBreaks` entry per slot that
+   `00498990` broke, A0 then A1. The shell presents each entry in that
+   order: its flight's walk and notices up to the entry's
+   `routFlightsEnd` / `routNoticesEnd`, or string 29 for a withdrawal
+   (`498b21..498b53`), then its own Retreat clip (`498b38`, on the hex
+   `00497550` placed it) or Rout clip (`497cdc`, on e70, only when the
+   flight took the flight exit), with its own unit type. A destroyed A1
+   queues no clip: no attacker surrender or destroy clip site exists in an
+   attack (#474 covers A0's). The combat log writes one BRK line per
+   broken slot, A0 then A1 (`attackerSlotOutcomes`).
 5. **Network copy.** `00496490`'s second pair (`49694d`) runs only when
    `g_NetPlayerCount >= 2`.
 6. **A1 inside one attack, re-read for ruling B (2026-12-20).**

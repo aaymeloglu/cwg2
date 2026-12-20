@@ -29,11 +29,15 @@ APPEND = ("    if (const auto& a1 = input.secondAttackerOutcome)\n"
 A0APPEND = "    appendOutcome(steps, video, variantRng, input.attackerSide, input.attackerUnitType, input.attackerOutcome);\n"
 LEADER = ("        if (gun.attackerLeaderKilled) {\n"
           "            tryAddClip(steps, video, variantRng, in.attackerSide, in.attackerUnitType, VideoAction::kLeaderKilled,\n")
-LOGSKIP = "        if (b.unitIdx != result.secondAttackerIdx || b.unitIdx < 0) continue;\n"
+LOGLABEL = "        const std::string& label = slot.unitIdx == result.attackerIdx ? attackerLabel : secondAttackerLabel;\n"
+SLOTA1 = "    add(result.secondAttackerIdx, result.secondAttackerOutcomeKind);\n"
+SLOTSD = "        if (kind == CombatOutcomeKind::kSurrenderDestroy) {\n"
+SLOTS = "engine/src/rules/combat.cpp"
 
 MUTANTS = {
     # queueAttackRetreats: 00498990 per slot (48f42f..48f4cf), its notices then string 29 (498b21..498b53)
     "notices-flushed-before-29": (F, [(BS, FLUSH, "        queueThrough(result.retreatMoves.size(), result.routFlights.size(), result.routNotices.size());\n")]),
+    "flights-flushed-at-first-slot": (F, [(BS, FLUSH, FLUSH.replace("b.routFlightsEnd", "result.routFlights.size()"))]),
     "29-for-A0-only": (F, [(BS, W29, W29.replace("if (b.kind == CombatOutcomeKind::kRetreat)",
                                                  "if (b.kind == CombatOutcomeKind::kRetreat && b.unitIdx == result.attackerIdx)"))]),
     "29-from-A0-kind-after-all": (F, [(BS, W29, ""), (BS, TAIL, TAIL.replace(
@@ -56,8 +60,10 @@ MUTANTS = {
     "builder-leaderkilled-A1-type": (F, [(PR, LEADER, LEADER.replace(
         "in.attackerUnitType", "in.secondAttackerOutcome ? in.secondAttackerOutcome->unitType : in.attackerUnitType"))]),
     # combat_log: A1's BRK line
-    "log-A1-dropped": (F, [(LOG, LOGSKIP, "        continue;\n")]),
-    "log-any-non-A0-entry": (F, [(LOG, LOGSKIP, "        if (b.unitIdx == result.attackerIdx) continue;\n")]),
+    # combat_log BRK lines from attackerSlotOutcomes: A0's and A1's entries, or their destruction
+    "log-A1-dropped": (F, [(SLOTS, SLOTA1, "")]),
+    "log-A1-labelled-A0": (F, [(LOG, LOGLABEL, LOGLABEL.replace("? attackerLabel : secondAttackerLabel", "? attackerLabel : attackerLabel"))]),
+    "log-destroy-ignored": (F, [(SLOTS, SLOTSD, SLOTSD.replace("if (kind", "if (false && kind"))]),
 }
 names = only or list(MUTANTS)
 unknown = [n for n in names if n not in MUTANTS]
