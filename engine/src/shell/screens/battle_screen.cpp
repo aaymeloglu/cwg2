@@ -1441,6 +1441,7 @@ CombatPresentationInput BattleScreen::buildCombatPresentationInput(AppContext& c
     // citation), so it queues no leaderkilled clip either.
     input.attackerLeaderKilled = result.attackerLeaderReplaced;
     input.defenderLeaderKilled = result.defenderLeaderReplaced;
+    input.defenderCounterFired = result.counterBatteryFired;
 
     // The Rout clip is 00497760's flight clip, 00403650(unit, [0x519e70], 3) (497cdc, pins-rout-body.md §4
     // step 2): queued only on the flight exit, never on the early delete. A role whose rout did not take
@@ -1511,9 +1512,9 @@ void BattleScreen::advanceRangedShot(AppContext& ctx, double dtSeconds) {
     if (input_.pendingStackChoiceAttack()) {
         firedBeforeQuestion_ = true;
         openStackChoiceModal();  // 490bc9 asks 0x69 after the impact
-    } else if (awaitingArtilleryWithdrawal()) {
+    } else if (awaitingArtilleryQuestion()) {
         firedBeforeQuestion_ = true;
-        openArtilleryWithdrawalModal();
+        openArtilleryQuestionModal();
     } else {
         openNextModal(ctx);
     }
@@ -1930,7 +1931,7 @@ void BattleScreen::closeModal() {
         case ModalKind::kRally:
         case ModalKind::kCharge:
         case ModalKind::kIndirectFire:
-        case ModalKind::kArtilleryWithdrawal:
+        case ModalKind::kArtilleryQuestion:
         case ModalKind::kFlankWarning:
         case ModalKind::kWithdrawal:
         case ModalKind::kBoardExit:
@@ -1956,7 +1957,7 @@ void BattleScreen::renderOpenModal(AppContext& ctx, IndexedFramebuffer& fb) {
         case ModalKind::kRally:
         case ModalKind::kCharge:
         case ModalKind::kIndirectFire:
-        case ModalKind::kArtilleryWithdrawal:
+        case ModalKind::kArtilleryQuestion:
         case ModalKind::kFlankWarning:
         case ModalKind::kWithdrawal:
         case ModalKind::kBoardExit:
@@ -2272,9 +2273,9 @@ void BattleScreen::dispatchAttackOutcome(AppContext& ctx, const std::optional<At
             startRangedShot(pending->unitIdx, model_.state.units[size_t(pending->unitIdx)].hexId, pending->toHexId);
         else
             openStackChoiceModal();
-    } else if (const auto& request = input_.pendingArtilleryWithdrawal()) {
+    } else if (const auto& request = input_.pendingArtilleryQuestion()) {
         if (firedBeforeQuestion_)
-            openArtilleryWithdrawalModal();  // a stack choice just closed
+            openArtilleryQuestionModal();  // a stack choice or 0x6a just closed
         else
             startRangedShot(request->unitIdx, request->attacker.hexId, request->impact);
     } else if (input_.pendingChargeAttack()) {
@@ -2394,8 +2395,12 @@ void BattleScreen::onFlankWarningModalDismissed(AppContext& ctx) {
     dispatchAttackOutcome(ctx, r);
 }
 
-void BattleScreen::openArtilleryWithdrawalModal() {
-    openConfirmModal(ModalKind::kArtilleryWithdrawal, std::make_unique<ConfirmModal>(kArtilleryWithdrawalText));
+void BattleScreen::openArtilleryQuestionModal() {
+    const auto& pending = input_.pendingArtilleryQuestion();
+    if (!pending) return;
+    const bool duel = pending->question == BattleScreenInput::ArtilleryQuestion::kCounterBattery;
+    openConfirmModal(ModalKind::kArtilleryQuestion,
+                     std::make_unique<ConfirmModal>(duel ? kCounterBatteryText : kArtilleryWithdrawalText));
 }
 
 void BattleScreen::openIndirectFireModal() {
@@ -2460,7 +2465,7 @@ void BattleScreen::enter(AppContext& ctx) {
     attackAfterExitPrompt_.reset();
     rangedShot_.reset();
     firedBeforeQuestion_ = false;
-    input_.clearPendingArtilleryWithdrawal();
+    input_.clearPendingArtilleryQuestion();
     // Stage 6 Task 13: no overlay open at battle start.
     overlay_.reset();
     pendingOverlay_ = OverlayTransition::kNone;
@@ -2728,12 +2733,12 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
             confirmModal_->handleEvent(ctx, e);
             if (confirmModal_->dismissed()) onChargeModalDismissed(ctx);
             return;
-        case ModalKind::kArtilleryWithdrawal:
+        case ModalKind::kArtilleryQuestion:
             confirmModal_->handleEvent(ctx, e);
             if (confirmModal_->dismissed()) {
                 const bool yes = confirmModal_->confirmed();
                 closeModal();
-                dispatchAttackOutcome(ctx, input_.resolveArtilleryWithdrawal(yes));
+                dispatchAttackOutcome(ctx, input_.resolveArtilleryQuestion(yes));
             }
             return;
         case ModalKind::kIndirectFire:

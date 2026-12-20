@@ -185,6 +185,7 @@ TEST_CASE("buildCombatPresentation kRangedMutual: counter-fire role-flip + hex a
     in.dispatch = CombatDispatch::kRangedMutual;
     in.attackerLeaderKilled = true;
     in.defenderLeaderKilled = true;
+    in.defenderCounterFired = true;
     FixedVariantRng rng(0);
 
     const std::vector<std::string> clips = clipsOnly(buildCombatPresentation(in, video, rng));
@@ -197,6 +198,22 @@ TEST_CASE("buildCombatPresentation kRangedMutual: counter-fire role-flip + hex a
         clipName(kDef, VideoAction::kLeaderKilled, VideoTerrain::kGrass),   // e70
         clipName(kDef, VideoAction::kAttackerFires, VideoTerrain::kGrass),  // e70, role-flip
         clipName(kAtk, VideoAction::kLeaderKilled, VideoTerrain::kWoods),   // e74
+    };
+    CHECK(clips == want);
+}
+
+TEST_CASE("buildCombatPresentation kRangedMutual: no counter-battery block, no counter-fire clip and no "
+          "attacker leaderkilled (48ee06 and 48f0d9 sit inside 48eda6..48f131, #11)") {
+    const VideoTable video = makeFullVideoTable();
+    CombatPresentationInput in = baseInput();
+    in.dispatch = CombatDispatch::kRangedMutual;
+    in.attackerLeaderKilled = true;
+    in.defenderLeaderKilled = true;
+    FixedVariantRng rng(0);
+    const std::vector<std::string> clips = clipsOnly(buildCombatPresentation(in, video, rng));
+    const std::vector<std::string> want = {
+        clipName(kAtk, VideoAction::kAttackerFires, VideoTerrain::kWoods),  // e74
+        clipName(kDef, VideoAction::kLeaderKilled, VideoTerrain::kGrass),   // e70
     };
     CHECK(clips == want);
 }

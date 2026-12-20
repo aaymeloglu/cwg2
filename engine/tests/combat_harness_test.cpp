@@ -171,10 +171,10 @@ TEST_CASE("harness T1: adjacent melee infantry inflict MUTUAL casualties") {
 }
 
 // ===========================================================================
-// T2 -- artillery vs a short-range defender: one-sided out of reach, mutual
-// when adjacent (B1b).
+// T2 -- artillery vs a short-range defender: one-sided at range and adjacent
+// (0048e740 has no ordinary return fire, Q16; #11).
 // ===========================================================================
-TEST_CASE("harness T2: artillery is one-sided out of reach, mutual when adjacent") {
+TEST_CASE("harness T2: artillery is one-sided against a short-range defender, at range and adjacent") {
     Fixture fx(8, 3);
 
     auto runVsDefenderAt = [&](int defenderHexId) {
@@ -196,19 +196,14 @@ TEST_CASE("harness T2: artillery is one-sided out of reach, mutual when adjacent
         return r;
     };
 
-    // Defender at (3,0)=300: hex distance 3 from the attacker at (0,0) -- inside
-    // the artillery's Range 5 but well beyond the defender's own reach of 1.
-    const AttackResult distant = runVsDefenderAt(300);
-    REQUIRE(distant.ok);  // [INV] a legal attack must resolve
-    // [RE gameplay.md:77-78 + resolveAttack return fire] out-of-reach defender can't answer.
-    CHECK(distant.defenderCasualties > 0);
-    CHECK(distant.attackerCasualties == 0);
-
-    // Defender adjacent (1,0)=100: distance 1 <= the defender's reach of 1.
-    const AttackResult adjacent = runVsDefenderAt(100);
-    REQUIRE(adjacent.ok);  // [INV] a legal attack must resolve
-    CHECK(adjacent.defenderCasualties > 0);  // [RE gameplay.md:77-78] the artillery still hits at adjacency
-    CHECK(adjacent.attackerCasualties > 0);  // [RE resolveAttack return fire] in reach -> mutual fire restored
+    // Defender at (3,0)=300, distance 3, then adjacent at (1,0)=100: only a Range > 1 gun that answered
+    // 0x6b ever fires back (48edbe).
+    for (int hex : {300, 100}) {
+        const AttackResult r = runVsDefenderAt(hex);
+        REQUIRE(r.ok);  // [INV] a legal attack must resolve
+        CHECK(r.defenderCasualties > 0);  // [RE gameplay.md:77-78] the artillery hits
+        CHECK(r.attackerCasualties == 0);
+    }
 }
 
 // ===========================================================================

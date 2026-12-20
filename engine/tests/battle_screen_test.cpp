@@ -6212,7 +6212,7 @@ TEST_CASE("Wave 5 Task M: a HUMAN Range>=2 attacker on a live 2-occupant hex ope
 
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // RIGHT button -- "Just Artillery"
     CHECK_FALSE(BattleScreenTestApi::stackChoiceModalOpen(s));
-    REQUIRE(BattleScreenTestApi::artilleryWithdrawalModal(s));
+    REQUIRE(BattleScreenTestApi::artilleryQuestionModal(s));
     CHECK_FALSE(s.model().state.units[0].fired);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // defender holds
     CHECK_FALSE(s.shellAnimating());

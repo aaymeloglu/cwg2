@@ -102,10 +102,6 @@ inline bool payOneSupply(BattleUnit& unit) {
     return true;
 }
 
-// The port's return-shot reach gate (Stage 6 Task 15 Batch C3, combat.md backlog item 1-adjacent): the
-// defender fires back only if the attacker's hex is within the defender's OWN weapon reach, max(Range, 1).
-bool returnShotInReach(const BattleState& state, const SpreadTable& weapons, int shooterIdx, int targetIdx);
-
 // 00498be0's resolution of one defender slot, into the result: defenderRetreated / defenderDestroyed (the
 // notices' flags) and, for a found branch that walked, its move in retreatMoves (the Rout voice, #235, and
 // the camera follow, #260).

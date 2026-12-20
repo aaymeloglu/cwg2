@@ -1337,9 +1337,10 @@ TEST_CASE("resolveAttack: a withdrawing kRangedMutual attacker pays the flat att
     }
     SECTION("supply 1: the check reads the post-cost 0 (#50), whose +0.05 on both thresholds "
             "(46453f..46455f) turns the withdrawal into a rout; no -2 on a rout") {
+        // stat7 8 (supply 2 still withdraws): with no return fire the attacker keeps its men (#11).
         RangedDuel f(4, 5, 101, 104);
         BattleUnit& a = f.st.units[0];
-        a.stat7 = 10;
+        a.stat7 = 8;
         a.stat8 = 80;
         a.stat10 = a.stat11 = 100;
         a.supply = 1;

@@ -639,8 +639,13 @@ TEST_CASE("The defending computer chooses withdrawal on the impact hex", "[aiscr
     }
 }
 
-TEST_CASE("A human defender answers once after the computer's shot lands", "[human11]") {
-    for (bool yes : {true, false}) {
+TEST_CASE("A human defender answers 0x6a, then 0x6b unless it withdrew, after the computer's shot lands",
+          "[human11]") {
+    struct Answers {
+        bool withdraw, counterfire;
+    };
+    for (const Answers answers : {Answers{true, false}, Answers{false, true}, Answers{false, false}}) {
+        INFO("withdraw " << answers.withdraw << " counterfire " << answers.counterfire);
         Harness h(kWeaponTextIndirect);
         installDeployedGunTerrain(h);
         auto m = makeArtilleryModel(505, false);
@@ -653,6 +658,8 @@ TEST_CASE("A human defender answers once after the computer's shot lands", "[hum
         BattleScreen s(std::move(m), 1);
         enterWithGunSelected(s, h);
         const auto& units = s.model().state.units;
+        REQUIRE(units[0].spotted);  // 490e1a
+        const int menBefore = units[0].men;
         REQUIRE(s.aiUnitSelectable(0));
         REQUIRE(s.devAttackRangePtr());
         REQUIRE(s.devAttackRangePtr()->count(509));
@@ -670,29 +677,70 @@ TEST_CASE("A human defender answers once after the computer's shot lands", "[hum
         plan.orders = {attack, end};
         driver->setPlanForTest(plan);
         REQUIRE(driver->tick(h.ctx));
-        REQUIRE(s.awaitingArtilleryWithdrawal());
+        REQUIRE(s.awaitingArtilleryQuestion());
         CHECK(driver->tick(h.ctx));
         CHECK(driver->ordersProcessedThisHalf() == 1);
         REQUIRE(s.shellAnimating());
-        CHECK_FALSE(BattleScreenTestApi::artilleryWithdrawalModal(s));
+        CHECK_FALSE(BattleScreenTestApi::artilleryQuestionModal(s));
         test::finishShell(s, h.ctx);
-        const auto* modal = BattleScreenTestApi::artilleryWithdrawalModal(s);
+        const auto* modal = BattleScreenTestApi::artilleryQuestionModal(s);
         REQUIRE(modal);
         CHECK(modal->message() == kArtilleryWithdrawalText);
         s.update(h.ctx, 2.0);
         REQUIRE_FALSE(units[0].fired);
         CHECK(units[0].supply == 8);
-        if (yes)
+        if (answers.withdraw) {
             pumpAiHalf(s, h.ctx, 1);  // one Enter, stop before the next order
-        else
+        } else {
             s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));
-        CHECK_FALSE(s.awaitingArtilleryWithdrawal());
+            // 490d20..490e4d: the guns stay, so the same defender is asked to counterfire.
+            const auto* duel = BattleScreenTestApi::artilleryQuestionModal(s);
+            REQUIRE(duel);
+            CHECK(duel->message() == kCounterBatteryText);
+            CHECK_FALSE(s.shellAnimating());
+            REQUIRE_FALSE(units[0].fired);
+            s.handleEvent(h.ctx, UiEvent::key(answers.counterfire ? UiKey::Enter : UiKey::Escape));
+        }
+        CHECK_FALSE(s.awaitingArtilleryQuestion());
+        CHECK_FALSE(BattleScreenTestApi::artilleryQuestionModal(s));
         CHECK_FALSE(s.shellAnimating());
         CHECK(units[0].fired);
         CHECK(units[0].supply == 7);
-        CHECK(units[1].supply == (yes ? 6 : 8));
-        CHECK((units[1].hexId != 509) == yes);
+        // A withdrawal pays min(2, supply); the duel pays one (48f110).
+        CHECK(units[1].supply == (answers.withdraw ? 6 : answers.counterfire ? 7 : 8));
+        CHECK((units[1].hexId != 509) == answers.withdraw);
+        CHECK((units[0].men < menBefore) == answers.counterfire);
         CHECK(BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kArtyShellImpact) == 1);
+    }
+}
+
+TEST_CASE("A human attack on a computer gun rolls 0x6b after a 0x6a No, with no click", "[human11]") {
+    // 477711..477733: Yes while rand()*100 >> 15 <= 90. The 0x6a draw comes first (4776e0).
+    for (bool counterfire : {true, false}) {
+        INFO("counterfire " << counterfire);
+        uint32_t seed = 0;
+        const auto fits = [&](uint32_t sd) {
+            StdRng rng(sd);
+            if (rng.roll(0, 32767) >= 31458) return false;  // 0x6a: stay
+            return (rng.roll(0, 32767) * 100 >> 15 <= 90) == counterfire;
+        };
+        while (seed < 1000 && !fits(seed)) ++seed;
+        REQUIRE(seed < 1000);
+        Harness h(kWeaponTextIndirect);
+        auto m = makeArtilleryModel(505, false);
+        m.state.aiControlled = {false, true};
+        m.state.units[1].weaponIdx = m.state.units[0].weaponIdx;
+        for (auto& u : m.state.units) {
+            u.formation = 1;
+            u.stat7 = u.stat8 = u.stat9 = u.stat10 = u.stat11 = 95;
+        }
+        BattleScreen s(std::move(m), seed);
+        enterWithGunSelected(s, h);
+        const int menBefore = s.model().state.units[0].men;
+        REQUIRE(s.devIssueAttack(h.ctx, 5, 9).ok);
+        CHECK_FALSE(s.awaitingArtilleryQuestion());
+        CHECK(s.model().state.units[1].supply == (counterfire ? 7 : 8));
+        CHECK((s.model().state.units[0].men < menBefore) == counterfire);
     }
 }
 
@@ -711,7 +759,7 @@ TEST_CASE("A human attack on a computer gun needs no withdrawal click", "[human1
     BattleScreen s(std::move(m), seed);
     enterWithGunSelected(s, h);
     REQUIRE(s.devIssueAttack(h.ctx, 5, 9).ok);
-    CHECK_FALSE(s.awaitingArtilleryWithdrawal());
+    CHECK_FALSE(s.awaitingArtilleryQuestion());
     CHECK(s.model().state.units[1].supply == 6);
 }
 
@@ -729,7 +777,7 @@ TEST_CASE("Withdrawal resumes the same scattered shot after the target question"
     test::finishShell(s, h.ctx);
     REQUIRE(BattleScreenTestApi::stackChoiceModalOpen(s));
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));
-    REQUIRE(BattleScreenTestApi::artilleryWithdrawalModal(s));
+    REQUIRE(BattleScreenTestApi::artilleryQuestionModal(s));
     CHECK_FALSE(s.shellAnimating());
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
     const auto& u = s.model().state.units;
@@ -750,11 +798,37 @@ TEST_CASE("Changed targets invalidate a pending withdrawal without spending the 
     enterWithGunSelected(s, h);
     s.devIssueAttack(h.ctx, 5, 9);
     test::finishShell(s, h.ctx);
-    REQUIRE(s.artilleryWithdrawalModalOpen());
+    REQUIRE(s.artilleryQuestionModalOpen());
     auto& state = BattleScreenTestApi::modelForTest(s).state;
     state.moveUnit(1, 508);
     const auto before = state.units;
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
-    CHECK_FALSE(s.awaitingArtilleryWithdrawal());
+    CHECK_FALSE(s.awaitingArtilleryQuestion());
     CHECK(state.units == before);
+}
+
+TEST_CASE("Hotseat shows both artillery questions to the defending player after the impact", "[human11]") {
+    Harness h(kWeaponTextIndirect);
+    auto m = makeArtilleryModel(505, false);
+    m.state.units[1].weaponIdx = m.state.units[0].weaponIdx;
+    for (auto& u : m.state.units) {
+        u.formation = 1;
+        u.stat7 = u.stat8 = u.stat9 = u.stat10 = u.stat11 = 95;
+    }
+    BattleScreen s(std::move(m), 1);
+    enterWithGunSelected(s, h);
+    const auto& units = s.model().state.units;
+    const int menBefore = units[0].men;
+    s.devIssueAttack(h.ctx, 5, 9);
+    test::finishShell(s, h.ctx);
+    REQUIRE(BattleScreenTestApi::artilleryQuestionModal(s));
+    CHECK(BattleScreenTestApi::artilleryQuestionModal(s)->message() == kArtilleryWithdrawalText);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));
+    REQUIRE(BattleScreenTestApi::artilleryQuestionModal(s));
+    CHECK(BattleScreenTestApi::artilleryQuestionModal(s)->message() == kCounterBatteryText);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    CHECK(units[0].fired);
+    CHECK(units[0].men < menBefore);
+    CHECK(units[1].supply == 7);
+    CHECK(BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kArtyShellImpact) == 1);
 }

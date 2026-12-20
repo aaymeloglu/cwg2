@@ -8321,14 +8321,8 @@ it is the counterfire answer. During a melee it holds the last ranged attack's a
 attacker supply 12 → 11, defender supply unchanged. Consistent with "no counter-battery block
 when the defender's Range ≤ 1"; no capture exercises a Range > 1 defender.
 
-**Port today:** `combat.cpp:1851-1852` (`returnFireWrapper = attackerRange != 1 && …`) and
-`:1875` give every `kRangedMutual` attack an ordinary return round when the attacker is within the
-defender's `max(Range, 1)`; the comment at `:1897-1915` cites `48e9a3` ("line 76") as that round.
-No questions, no `0x4f9ee4`/`0x4f9ee0`, no A1. **Port needs:** remove the ordinary return round for
-`kRangedMutual`; model the counter-battery block with the order-time decisions (the two
-questions, the AI's `rand()` answers, the human dialog when the AI attacks), the per-slot Range
-> 1 re-check, A1, the defender's −1, the withdraw ×0.25 and its `00498be0`; keep the dead
-`4654d0` `rand()` draws if the port ever tracks the original stream (owner ruling; #11).
+**Port:** see "Counter-battery question and duel (#11)" at the end of this file. The second attacker
+slot A1 is not modelled.
 
 ### Q17. The `+0xac` lifecycle (writers 1D V-ranged; the order-path readers 2D)
 
@@ -9735,5 +9729,82 @@ Keep the aimed hex, scatter and stack choice for both answers. Use
 string 47 from the supplied resources. The port's Yes/No box omits
 the separate title, as for Charge. During a computer turn suspend
 order dispatch until the defender answers. No selects the normal
-exchange and Yes passes withdrawal to the same order. Q16's 0x6b
-duel and the second attacking slot remain open.
+exchange and Yes passes withdrawal to the same order. 0x6b follows
+in the same way (see below); the second attacking slot remains open.
+
+### Counter-battery question and duel (#11)
+
+**Question `0x6b` (`00490430`, `490d20..490e4d`).** It is reached
+whenever `[0x4f9ee0]` is 0 after `490d16`, including when a class 9/10
+unit in the hex skipped `0x6a` (`490cd8`), so it has its own gate. The
+earlier rungs still apply: a hostile final hex (`490c00`) holding a
+Range > 1 unit (`004911e0`, `490c59`). `490d34` zeroes `[0x4f9ee4]`.
+The candidate is occupant 0, replaced by occupant 1 when the hex holds
+two and occupant 1's Range is higher (`490d54..490dd0`; a tie keeps
+occupant 0). If occupant 0 has Range < 2 the starting candidate is the
+class flag `[esp+0x18]` (`490d8c`), a unit index; it is unreachable,
+because `004911e0` then forces occupant 1 with the higher Range. The
+candidate must be in formation 1 or class 11/12 (`490de2..490e09`),
+within its Range of the attacker as measured by `[esp+0x2c]`, the
+`00434080(attacker hex, aimed hex)` distance stored at `49055e` before
+any scatter (`490e0b`), the attacker spotted (`+0xf4`, `490e1a`) and
+the candidate's supply > 0 (`490e24`). Then `00483e50(0x6b, 2, 4,
+string 389 "Artillery Duel Question", string 50 "Defender: Should we
+counterfire the enemy's battery?")` (`490e40`); 6 sets `[0x4f9ee4]`
+(`490e4d`). The computer answers 6 when `rand()*100 >> 15 <= 0x5a`
+(`477711..477733`), its one draw after the `0x6a` draw.
+
+**`[0x4f9ee4]` as argument 3 of `004654d0`.** Unused: with the frame
+`sub esp,0x3c` plus four pushes, argument 3 is `[esp+0x58]`, and the
+only argument reads are `[esp+0x50]`, `0x54`, `0x5c`, `0x60`, `0x64`
+and the push-shifted `[esp+0x68]` at `46550d` (argument 6). The
+decompile never references `param_3`. Nothing to port.
+
+**Duel block (`48eda6..48f131`), per defender slot i.** It runs after
+the attacker's terrain pair and supply −1 (`48ed55..48ed95`) and before
+the checks (`48f137`). Entry: `[0x4f9ee4] != 0` (`48edb1`), that slot's
+Range > 1 (`48edbe..48edea`), `[0x4f9ee0] == 0` (`48edf0`). No men,
+formation or supply test: the order-time gates apply to the candidate
+only, and a destroyed or supply-0 defender still fires (its
+`004654d0` is 0 after one draw).
+1. Clip `00403650(D[i], e70, 0)` (`48ee06`).
+2. `DF = 004654d0(D[i], A0, [0x4f9ee4], 1, 1, 0)` (`48ee24`, one
+   draw, stored `48ee2e`). Its scale-down block needs the shooter in
+   formation 0 for both factors (`465699`, `4656c0`), unlike
+   `firePowerCore`'s flag.
+3. ×0.25 / ×1/6 for DO[i] = 1 / 2, each rounded (`48ee31..48ee77`).
+4. For each attacker slot j < `[0x519e7c]` (`48ee9b`):
+   ×0.5 when `[0x519e40+4j]` ≠ 0 (`48eecb`; the defender outcome
+   array indexed by the attacker slot, so DO[0] with one slot);
+   by slot j's Range r: r > 1 and one slot ×1.5 (`4ea498`), r > 1 and
+   two slots ×1.25 (`4ea4a0`), r ≤ 1 and two slots ×0.25
+   (`48eee6..48ef36`); when D[i]'s weapon `Indirect?` (`+0x90`) is
+   non-zero, LOS `00433350(D[i], e74)` against slot j's `+0xf4`:
+   spotted without LOS ×0.7, unspotted ×0.4 or with LOS ×0.55
+   (`48ef3a..48efc8`); round (`48efd6`, overwriting `ebx`, so slot 1
+   starts from slot 0's rounded amount).
+   `00462700(A[j], D[i], amount, AO[j], 0, 0)` (`48effd`: Prepared
+   cover eligible); `00462a60(A[j], frac, 1, 99999, 0, &0x519e58[j])`
+   (`48f044`: attacker counter, leader always rolled); hot-lead
+   `004674e0`/`00467640(A[j], frac)` (`48f05b`, `48f070`); on a leader
+   hit `00467c80(A[j], 99999, L, -2)` then `(D[i], A[j], L, -1)`.
+5. On any leader hit, clip `00403650(A0, e74, 6)` (`48f0d9`).
+6. CR 0x1c on `[0x519e38 + 4*[0x519e7c]]` (`48f0e1..48f0fa`): the
+   index is the inner counter after the loop, so with one slot it
+   refreshes `0x519e3c`, which only the two-slot setup writes
+   (`496086`) and which is otherwise stale (unit 0 at start). A0 is
+   not refreshed here; its check refreshes it at `48f28c`.
+7. D[i]'s supply −1 when positive (`48f110..48f11e`).
+
+`0048e740` has no other defender fire at the attacker (Q16). The
+short wrapper `0048dee0` has neither the block nor return fire.
+
+**Port.** `counterBatteryCandidate` holds the question's gates and
+`aiCounterBattery` the computer's draw; the shell asks after 0x6a
+through the same pending defender question (`BattleScreenInput::
+askCounterBattery`), so a human defender answers during a computer
+turn and both computer seats roll. `resolveCounterBattery` is the
+block with one attacker slot: it skips the shot on a destroyed
+attacker, and refreshes nothing at step 6. The 0x6b answer is not
+kept for a later melee, and the second animation pair
+(`490f9b..4911c7`, #308) is not drawn.

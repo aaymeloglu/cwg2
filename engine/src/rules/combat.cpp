@@ -155,6 +155,19 @@ bool withinWeaponReach(int fromHexId, int targetHexId, int weaponRange) {
     return hexDistance(fromHexId, targetHexId) <= weaponRange;
 }
 
+namespace {
+// 490c00 and 004911e0 (490c59): an enemy final hex that holds a Range > 1 unit.
+bool enemyHexHoldsGun(const BattleState& state, const BattleUnit& attacker, int hexId, const SpreadTable& weapons) {
+    bool hasGun = false;
+    for (int idx : state.unitsAt(hexId)) {
+        const auto& unit = state.units[size_t(idx)];
+        if (unit.side == attacker.side) return false;
+        if (attackUsesRangedLadder(unit, weapons)) hasGun = true;
+    }
+    return hasGun;
+}
+}  // namespace
+
 bool aiWithdrawArtillery(Rng& rng) {
     // 00477660, question 0x6a at 4776e0. The original compares a truncated CRT percentage.
     return (rng.roll(0, 32767) * 100 >> 15) >= 96;
@@ -164,15 +177,45 @@ bool canWithdrawArtillery(const BattleState& state, int attackerIdx, int targetH
                           const SpreadTable& unitTypes, const SpreadTable& weapons) {
     if (!attackerIndexValid(state, attackerIdx)) return false;
     const auto& attacker = state.units[size_t(attackerIdx)];
-    if (!attackUsesRangedLadder(attacker, weapons)) return false;
-    bool hasGun = false;
+    if (!attackUsesRangedLadder(attacker, weapons) || !enemyHexHoldsGun(state, attacker, targetHexId, weapons))
+        return false;
     for (int idx : state.unitsAt(targetHexId)) {
-        const auto& unit = state.units[size_t(idx)];
-        const int cls = unitClassOf(unit, unitTypes);
-        if (unit.side == attacker.side || cls == 9 || cls == 10) return false;  // 490c00, 490cc4..490cc9
-        if (attackUsesRangedLadder(unit, weapons)) hasGun = true;  // 004911e0
+        const int cls = unitClassOf(state.units[size_t(idx)], unitTypes);
+        if (cls == 9 || cls == 10) return false;  // 490cc4..490cc9
     }
-    return hasGun;
+    return true;
+}
+
+bool aiCounterBattery(Rng& rng) {
+    // 00477660, question 0x6b at 477711..477733: Yes while the truncated percentage is at most 90.
+    return (rng.roll(0, 32767) * 100 >> 15) <= 90;
+}
+
+int counterBatteryCandidate(const BattleState& state, int attackerIdx, int aimedHexId, int finalHexId,
+                            const SpreadTable& unitTypes, const SpreadTable& weapons) {
+    if (!attackerIndexValid(state, attackerIdx)) return -1;
+    const auto& attacker = state.units[size_t(attackerIdx)];
+    if (!attackUsesRangedLadder(attacker, weapons) || !enemyHexHoldsGun(state, attacker, finalHexId, weapons))
+        return -1;
+    // 490d54..490dd0: occupant 0, or occupant 1 when its Range is higher. A Range < 2 occupant 0 starts from
+    // a flag at 490d8c instead of a unit, but the gun found above then always has the higher Range.
+    const auto& occupants = state.unitsAt(finalHexId);
+    int candidate = occupants[0];
+    int range = weaponIntCol(state.units[size_t(candidate)], weapons, "Range", 0);
+    if (occupants.size() == 2) {
+        const int second = weaponIntCol(state.units[size_t(occupants[1])], weapons, "Range", 0);
+        if (range < second) {
+            candidate = occupants[1];
+            range = second;
+        }
+    }
+    const auto& gun = state.units[size_t(candidate)];
+    const int cls = unitClassOf(gun, unitTypes);
+    if (gun.formation != 1 && cls != 11 && cls != 12) return -1;      // 490de2..490e09
+    if (hexDistance(attacker.hexId, aimedHexId) > range) return -1;  // 490e0b, distance stored before scatter
+    if (!attacker.spotted) return -1;                                 // 490e1a
+    if (gun.supply <= 0) return -1;                                   // 490e24
+    return candidate;
 }
 
 StackChoiceModal stackChoiceRequired(const BattleState& state, int attackerIdx, int targetHexId,
@@ -365,56 +408,10 @@ double firePowerCore(const BattleState& state, int attackerIdx, int defenderIdx,
     // historic formula gates retain their separate behavior below.
     double firePowerD = strength * term5 * rngTerm * term4 * term2 * term3 * term1;
 
-    // The "param_4"-gated scale-down (Wave 5 Task R, FIX ROUND 2 --
-    // RE-DERIVED from raw disasm after spec review caught the fix-round-1
-    // gate's WRONG role assignment; see combat.md's own dated subsection for
-    // the full trail, including objdump evidence). FUN_004654d0's block
-    // (decomp/004654d0_FUN_004654d0.c:51-59) is entered when `param_4 != 0`.
-    // TWELVE real call sites read this round -- eleven fit the single rule
-    // below with zero exceptions; the twelfth, 0048e740:204, is the
-    // documented deliberate exclusion (unported nested duel block). (Raw C
-    // decomp for the eight wrapper-body calls, raw objdump disasm --
-    // register-level, since the decompiler elides these functions' own
-    // arguments -- for the four "round 2"/HTHCF-mode calls, which turn out to carry
-    // the IDENTICAL block, keyed on ITS OWN `param_3`, decomp/
-    // 00465830_FUN_00465830.c:40-47). Firer roles resolved via
-    // combat_DrlSetupCombatVariables.c:53 (`DAT_00519e38 = g_AttackingUnitNum`,
-    // the array at `DAT_00519e30` = the defender(s)) cross-checked against
-    // FUN_004654d0/FUN_00465830's own body (`param_1`/its function's first
-    // param is always the FIRER -- its weapon/class/supply are what's read):
-    //   0048aba0:70  defender's shot  (round 1, non-rear) -- param_4=1
-    //   0048aba0:144 attacker's shot  (round 1, non-rear) -- param_4=0
-    //   0048c510:90  attacker's shot  (round 1, REAR)     -- param_4=1
-    //   0048c510:173 defender's shot  (round 1, REAR)     -- param_4=1
-    //   0048dee0:75  attacker's shot  (Range==1 wrapper, no return round) -- param_4=0
-    //   0048e740:76  defender's shot  (Range>1 wrapper, ordinary return)  -- param_4=0
-    //   0048e740:93  attacker's shot  (Range>1 wrapper, main)             -- param_4=0
-    //   0048e740:204 a Range>1 DEFENDER's shot, NESTED duel/counter-fire call (own
-    //     weapon Range>1 guaranteed by the enclosing `1 < ...+0x8c...` guard) -- param_4=1
-    //   0048aba0 round 2 (HTHCF only, objdump @0x48b94a/0x48bbe4): defender's shot
-    //     param_3=1, attacker's shot param_3=0 -- SAME pattern as round 1
-    //   0048c510 round 2 (HTHCF only, objdump @0x48d385/0x48d6a5): attacker's shot
-    //     (rear) param_3=1, defender's shot param_3=1 -- SAME pattern as round 1
-    // Also confirmed via plain grep (Issue 1, spec review): FOUR more callers
-    // outside the four wrappers -- FUN_00464760:52, FUN_00463f20:73,
-    // FUN_00465420:18, FUN_00464330:79 -- each makes its OWN internal
-    // FUN_004654d0 call with a literal `param_4=0`. All four are morale/
-    // retreat-threshold ESTIMATE helpers the wrappers call (FUN_00464760's
-    // own comparison against `DAT_00519e48`, FUN_00463f20 populating the
-    // per-defender outcome code, etc.), not additional casualty-application
-    // rounds -- their `param_4=0` is consistent with the rule below (none of
-    // them are a defender's return shot or a rear-attack forward shot) and
-    // doesn't change it; not otherwise individually traced this pass.
-    //
-    // Excluding the 0048e740:204 nested duel call (a distinct, unanalyzed
-    // sub-mechanic -- combat.md's own dated backlog item; NOT modeled by this
-    // port's firePowerCore, which has only two call contexts), every site
-    // above -- round 1 AND round 2, both wrappers, both roles -- fits ONE
-    // rule with zero exceptions: `param_4=1` iff the OVERALL attacking unit's
-    // own weapon Range==0 AND (this shot is the defender's return fire OR
-    // this shot happens during a rear attack). Until Stage 16 T5 the port derived the
-    // flag from that rule here; the callers now pass each site's literal (a Range > 1
-    // defender firing in a melee takes the x0.1 through the same block).
+    // The scale-down block of 004654d0 (465689..4656d4) and 00465830 (decomp :40-47), entered when the call
+    // site's literal flag (F's fourth argument, H's third) is set: x0.1 for a Range > 1 shooter, x1/3 for
+    // class 1 or 2. In both functions each factor also needs the shooter in formation 0 (465699, 4656c0); this
+    // block does not test it, so the counter-battery call (48ee24) sets the flag only for formation 0.
     if (context.scaleDownFlag) {
         if (attackerWeaponRange > 1) firePowerD *= 0.1;
         if (attackerClass == 1 || attackerClass == 2) firePowerD *= (1.0 / 3.0);
@@ -1394,7 +1391,7 @@ namespace {
 // reads as "snapshot occupants -> fix up the set -> resolve" rather than
 // interleaving the fixup's own ~50-line citation block into the middle of
 // the per-attack orchestration. Returns the (possibly reordered/collapsed)
-// defender set resolveAttack's own per-defender loop, return-fire round, and
+// defender set resolveAttack's own per-defender loop, counter-battery block, and
 // primaryDefenderIdx selection all key off.
 //
 // Defender-set fixups (Stage 7 Task 9 Wave 2, owner bug #2, read in full
@@ -1474,6 +1471,58 @@ struct BrokenSides {
     int attackerOpponentIdx = -1;
 };
 
+// 0048e740's counter-battery block (48eda6..48f131; combat.md "Counter-battery question and duel"), after the
+// attacker's terrain pair and supply -1 and before either side's checks. Every Range > 1 slot fires, whatever
+// its men, formation or supply: the order-time gates judged one gun. `predictions` holds DO[] (0x519e40).
+void resolveCounterBattery(AttackStepInputs& in, int attackerIdx, int attackerHex, const std::vector<int>& defenders,
+                           const std::vector<MoraleOutcome>& predictions, int attackerSlot, AttackResult& result) {
+    BattleState& state = in.state;
+    const RuleTables t = in.tables;
+    // One attacker slot (A0). The second, A1 ([0x519e7c] == 2), is #11's next step: loop the slots here,
+    // starting each from the previous slot's rounded amount (48efde overwrites ebx).
+    const std::vector<int> attackerSlots{attackerIdx};
+    const std::vector<int> attackerSlotOutcomes{attackerSlot};
+    for (size_t i = 0; i < defenders.size(); ++i) {
+        const int gunIdx = defenders[i];
+        const BattleUnit& gun = state.units[size_t(gunIdx)];
+        if (weaponIntCol(gun, t.weapons, "Range", 0) <= 1) continue;  // 48edbe..48edea
+        result.counterBatteryFired = true;                            // clip 00403650(D, e70, 0) at 48ee06
+        // 48ee24: 004654d0(D, A0, [0x4f9ee4], 1, 1, 0). Its scale-down needs formation 0 (465699, 4656c0).
+        const FirePowerContext fire{.scaleDownFlag = gun.formation == 0,
+                                    .coverMode = FirePowerCoverMode::kPreparedOrNatural};
+        const int amount = scaleBySlotOutcome(shotFirePower(in, gunIdx, attackerIdx, fire),
+                                              static_cast<int>(predictions[i]));  // 48ee31..48ee77
+        const bool indirect = weaponIntCol(gun, t.weapons, "Indirect?", 0) != 0;
+        for (size_t j = 0; j < attackerSlots.size(); ++j) {
+            const int victimIdx = attackerSlots[j];
+            const BattleUnit& victim = state.units[size_t(victimIdx)];
+            double power = amount;
+            // 48eecb reads the defender outcome array at the attacker slot's index (0x519e40 + 4j).
+            if (j < predictions.size() && predictions[j] != MoraleOutcome::kStandFast) power *= 0.5;
+            power *= rangedTargetMultiplier(attackerSlots.size(), weaponIntCol(victim, t.weapons, "Range", 0),
+                                            StackTargetChoice::kJustArtillery);  // 48eee6..48ef36
+            if (indirect)  // 48ef3a..48efc8: LOS from the gun to the attacker's hex, the attacker slot's spotting
+                power *= indirectFireMultiplier(true, victim.spotted,
+                                                losUnitToHex(state, gunIdx, attackerHex, t.map, t.transFx));
+            if (victim.men <= 0) continue;
+            // 00462700(A, D, amount, AO, 0, 0) and 00462a60(A, frac, 1, 99999, 0, ...): Prepared cover
+            // eligible, the attacker's casualties, the leader always rolled.
+            const ShotResult shot = fireShot(in, gunIdx, victimIdx, roundHalfAway(power),
+                                             SeverityInputs{.victimSlotOutcome = attackerSlotOutcomes[j]},
+                                             /*leaderArg=*/99999, /*leaderRearBonus=*/false,
+                                             &result.attackerCasualties);
+            tallyLeaderCasualty(result, shot.casualties, /*victimIsAttacker=*/true);
+            if (state.units[size_t(victimIdx)].men > 0)  // 48f05b / 48f070
+                applyHotLeadStatDamage(state, victimIdx, TerrainDamageClass::kAttack, shot.severity, in.rolls);
+        }
+        // 48f0fa refreshes [0x519e38 + 4 * slots], the stale A1 cell with one slot; A0's own check refreshes
+        // it (48f28c).
+        payOneSupply(state.units[size_t(gunIdx)]);  // 48f110..48f11e
+    }
+    // Presentation outcome (AttackResult::attackerOutcomeKind): casualties alone destroyed the attacker.
+    if (state.units[size_t(attackerIdx)].men <= 0) result.attackerOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
+}
+
 // The ranged and short exchange of resolveAttack (kShortNoReturn = 0048dee0, kRangedMutual = 0048e740),
 // between its shared prologue and epilogue; the melee exchange is resolveMeleeAttack.
 BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts, int attackerIdx, int attackerHexAtStart,
@@ -1485,6 +1534,11 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
     const bool shortRange = result.dispatch == CombatDispatch::kShortNoReturn;
     const bool withdraw = opts.withdrawArtillery &&
         canWithdrawArtillery(state, attackerIdx, result.defenderHexIdAtStart, t.unitTypes, t.weapons);
+    // [0x4f9ee4] and [0x4f9ee0] are order-time answers (490d20..490e4d); a stale or invented flag is dropped.
+    const bool counterBattery =
+        opts.counterBattery && !withdraw && !shortRange &&
+        counterBatteryCandidate(state, attackerIdx, opts.indirect ? opts.indirect->aimedHexId : result.defenderHexIdAtStart,
+                                result.defenderHexIdAtStart, t.unitTypes, t.weapons) >= 0;
     // The attacker slot [0x519e48], seeded from the attacker's +0xac at CR 1 setup (496024/49602a), as melee
     // seeds it (MeleeExchange). The order path has no +0xac gate, so a routed (2) unit can open a ranged or
     // short attack (#86; combat.md Stage 29). 0048dee0 never writes the slot; 0048e740 only in its check.
@@ -1579,34 +1633,9 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
                 predictions[slot] = MoraleOutcome::kRout;
         }
     }
-    // Put the stand-in return round in the duel window (48eda6..48f131), before either side checks.
-    // Return shot: the port gives kRangedMutual an ordinary return round. The original 0048e740 has none --
-    // attacker casualties come only from the counter-battery block 48eda6..48f131 (combat.md Stage 16 T1
-    // Q16). Kept by owner ruling 4 (spec "Not in this stage"); kShortNoReturn (0048dee0) has none either.
-    // 48e9a3 (the decompiler's "line 76") is a dead store: its 004654d0(D, A, [0x4f9ee4], 0, 1, 0) result is
-    // never read, but each call draws one rand() (465652, Q16, ADJ item 6). The only defender fire at the
-    // attacker is the nested counter-battery call 48ee24 (":204"), #11. The port's round uses F (004654d0),
-    // mode 0 -- a port bound under ruling 4. It gates on the primary defender being alive and the attacker
-    // within its reach (returnShotInReach), and passes no rear flag (Stage 6 Task 15 F2).
-    if (!withdraw && result.dispatch == CombatDispatch::kRangedMutual && primaryDefenderIdx >= 0 &&
-        state.units[size_t(primaryDefenderIdx)].men > 0 &&
-        returnShotInReach(state, t.weapons, primaryDefenderIdx, attackerIdx)) {
-        const FirePowerContext fire{.coverMode = FirePowerCoverMode::kPreparedOrNatural};
-        const int returned = shotFirePower(in, primaryDefenderIdx, attackerIdx, fire);
-        const ShotResult shot = fireShot(in, primaryDefenderIdx, attackerIdx, returned,
-                                         SeverityInputs{.preparedCoverEligible = false},
-                                         /*leaderArg=*/0, /*leaderRearBonus=*/false, &result.attackerCasualties);
-        tallyLeaderCasualty(result, shot.casualties, /*victimIsAttacker=*/true);
-        // No attacker hot-lead here: 0048e740 has no ordinary return round (Q16); its only attacker-role
-        // hot-lead call is inside the counter-battery block (#11).
-        //
-        // The counter-battery block refreshes the attacker after its fire (CR 0x1c at 48f0fa); the port's
-        // return round, its stand-in, does the same.
-        if (state.units[size_t(attackerIdx)].men > 0) refreshUnitMorale(state, attackerIdx, t);
-        // Presentation outcome (AttackResult::attackerOutcomeKind): casualties alone destroyed the attacker.
-        if (state.units[size_t(attackerIdx)].men <= 0)
-            result.attackerOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
-    }
+    // 0048e740 has no ordinary return fire (Q16): the attacker is hit only here (#11).
+    if (counterBattery) resolveCounterBattery(in, attackerIdx, attackerHexAtStart, defenders, predictions, attackerSlot,
+                                             result);
 
     BrokenSides broken;
     int& attackerOpponentIdx = broken.attackerOpponentIdx;
@@ -1638,7 +1667,7 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
     // reads the checked unit's stat9 (463f66). One attacker slot in the port. It starts from the seed: a
     // routCheck rout sets 2 with its store (48f2a7, 48f2be); otherwise a seeded 2 stays 2 and skips 00463f20
     // (48f30e), and any other slot takes 00463f20's result (48f323). Port bound: skipped for an attacker the
-    // port's return round destroyed (the original has no such round and no men test). The attacker never goes
+    // counter-battery block destroyed (the original has no men test). The attacker never goes
     // through 00498be0: the rout store and 00498990 follow below.
     const bool attackerStands = result.attackerOutcomeKind == CombatOutcomeKind::kNone;
     if (attackerStands && standingOpponent) {

@@ -179,6 +179,11 @@ StackChoiceModal stackChoiceRequired(const BattleState& state, int attackerIdx, 
 bool canWithdrawArtillery(const BattleState& state, int attackerIdx, int targetHexId,
                           const SpreadTable& unitTypes, const SpreadTable& weapons);
 bool aiWithdrawArtillery(Rng& rng);
+// 490d20..490e4d, apart from the 0x6a answer: the gun whose side answers the counter-battery question
+// 0x6b, or -1 when it is not asked. The range test reads the distance to the aimed hex (49055e).
+int counterBatteryCandidate(const BattleState& state, int attackerIdx, int aimedHexId, int finalHexId,
+                            const SpreadTable& unitTypes, const SpreadTable& weapons);
+bool aiCounterBattery(Rng& rng);
 
 // 00463840's return value (combat.md "Stage 16 T1 pins" Q2): 0 runs 0048aba0's own body;
 // 1 (rear) and 2 (surprise) both run 0048c510 (48ac87 -> 48ac97). Also the log's `reason`.
@@ -213,7 +218,7 @@ enum class MeleeDispatchReason { kOrdinary = 0, kRear = 1, kSurprise = 2 };
 // long-range/9 strength discount, the weapon-power term reads "HandtoHand"
 // instead of "Power" (a defender fighting back uses its close-combat rating,
 // not its firing power), and an out-of-supply shooter is scaled by 1/6
-// rather than hard-zeroed. Ordinary ranged defender shots still use
+// rather than hard-zeroed. The counter-battery shot (48ee24) uses
 // FUN_004654d0 (kForward) and cover mode 0. kHandToHand selects
 // FUN_00465830 for the melee wrappers' exchange-2 shots -- see firePowerCore's
 // own per-divergence citations in combat.cpp.
@@ -950,8 +955,8 @@ struct DefenderBreak {
 // `targetHexId` (combat.md's "Live per-attack call sequence", steps 1-6).
 // Short and long fire share one forward amount across the target hex. Each
 // defender gets its own scaling, severity and casualty roll before the morale
-// pass. Long fire retains a separate return shot from the primary defender
-// if the attacker is in reach (#11). Melee follows its own exchange sequence.
+// pass. Long fire hits the attacker only through the counter-battery block,
+// when the defending side answered 0x6b Yes (#11). Melee follows its own exchange sequence.
 // A successful attack sets
 // `BattleUnit::fired`/`movedThisHalf` on the attacker on success (orders.md/
 // gameplay.md's own "fired flag blocks re-attack"/"attack also counts as
@@ -1026,6 +1031,8 @@ struct AttackResult {
     // (0048aba0); Range<=0 with reason 1 (rear) or 2 (surprise) -> kRearAttack
     // (0048c510, 48ac97); Range==1 -> kShortNoReturn; Range>1 -> kRangedMutual.
     CombatDispatch dispatch = CombatDispatch::kMelee;
+    // 0048e740's counter-battery block ran for at least one defender: its counter-fire clip (48ee06).
+    bool counterBatteryFired = false;
     // Echo of the resolveAttack call's own attackerIdx, and the PRIMARY
     // defender (defenders[0] -- the SAME single-defender convention
     // attackerFirePowerDelta/defenderFirePowerDelta and the return-fire
@@ -1228,6 +1235,7 @@ struct AttackOptions {
     // 00416c10 runs the ladder before M. Replay its stat inputs only during revalidation.
     std::optional<ApproachStats> beforeApproach;
     bool withdrawArtillery = false;  // 0x6a, defending side's answer
+    bool counterBattery = false;     // 0x6b ([0x4f9ee4]), defending side's answer
 };
 // `liveTables.map` is the battle's live map: a capture or a broken side strips that hex's Abatis (#61,
 // stripAbatisAt).

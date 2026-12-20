@@ -6,7 +6,6 @@
 
 #include "rules/attack_test_seam.h"
 #include "rules/fire_estimate.h"
-#include "rules/movement.h"  // hexDistance
 #include "rules/retreat.h"
 
 namespace cwg2 {
@@ -107,19 +106,6 @@ void applyRoleDecrement(AttackStepInputs& in, int unitIdx, TerrainDamageClass cl
     const RuleTables t = in.tables;
     applyTerrainStatDamage(in.state, unitIdx, cls, t.unitTypes, t.map, t.tileInfo, t.terrFx, t.transFx, in.rolls);
     if (severity) applyHotLeadStatDamage(in.state, unitIdx, cls, *severity, in.rolls);
-}
-
-bool returnShotInReach(const BattleState& state, const SpreadTable& weapons, int shooterIdx, int targetIdx) {
-    const BattleUnit& shooter = state.units[size_t(shooterIdx)];
-    // Melee weapons read Range==0; their reach is adjacency (1 hex). NOTE (deferred, combat.md item 1): this
-    // uses `max(range,1)` with no `+1` slack, unlike the forward reach rung (withinWeaponReach, both ladders).
-    // The asymmetry is intentional-for-now (the original's exact return-reach isn't pinned -- it stays with
-    // the future WEAPON.TXT accuracy model); do NOT "fix" it to match without that data. An artillery attack
-    // stays one-sided: a defender of Range 1 six hexes away is out of reach and the attacker takes 0. This is
-    // a behavioral range-reach gate, NOT the full WEAPON.TXT range-accuracy array (+0x9c, 16-col), which stays
-    // UNPORTED (combat.md backlog item 1).
-    const int defenderReach = std::max(weaponIntCol(shooter, weapons, "Range", 0), 1);
-    return hexDistance(shooter.hexId, state.units[size_t(targetIdx)].hexId) <= defenderReach;
 }
 
 void recordDefenderRetreat(AttackResult& result, int unitIdx, const RetreatResolution& retreat) {

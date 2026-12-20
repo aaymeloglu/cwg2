@@ -568,8 +568,9 @@ action 3 (`4909b5`), draws the muzzle through `004b4530` (`4909e7`), presents
 hex (`490a39`), draws the burst through `00443730` (`490b72`), plays action 7
 (`490b84`) and waits 300 ms (`490bc1`). Only then does it test the target for
 question 0x69 (`490bc9`). The indirect-fire confirmation 0x77 precedes both
-phases. The counter-battery branch (0x6b, `[004f9ee4]` at `490e4d`, second
-pair at `490f9b..4911c7`) depends on the unported duel choice (#11).
+phases. After a counter-battery Yes (0x6b, `[004f9ee4]` at `490e4d`) a
+second pair runs at `490f9b..4911c7`; the port asks 0x6b (#11) but does not
+draw that pair.
 
 - `0044f3f0` loads MOUSE01.LBM into `005f3dc4`. `00454bb0` cuts the keyed
   muzzle sprites through `00455ce0` (`454c18..454ca8`), and `004b4950` binds

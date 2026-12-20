@@ -773,20 +773,12 @@ TEST_CASE("resolveAttack: an ordinary melee is ONE exchange -- the defender's te
     }
 }
 
-TEST_CASE("resolveAttack: NEITHER kShortNoReturn NOR kRangedMutual's ordinary exchange wears "
-          "the attacker via the hot-lead component -- only the melee wrappers' defenders' volleys "
-          "(and the still-unported GH #11 duel block) touch attacker-role hot-lead [RE: "
-          "0048dee0/0048e740 grepped zero times for a g_ComboAttackerUnit-indexed hot-lead call "
-          "outside the duel block]") {
+TEST_CASE("resolveAttack: neither kShortNoReturn nor kRangedMutual's forward exchange wears the attacker via "
+          "hot-lead; only the melee volleys and 0048e740's counter-battery block do (48f05b / 48f070, #11)") {
     Fixture fx;
-    // `defenderWeaponId` lets the kRangedMutual case give the defender its
-    // OWN Range>1 weapon (505) so a genuine return-fire round actually runs
-    // (mutual fire is this dispatch's whole point) and produces real,
-    // nonzero severity -- unlike a Range-0 defender, which would leave the
-    // duel-block/return-fire path structurally unexercised and this test
-    // blind to a real regression there, same as the short-range case below
-    // was blind to kRangedMutual specifically before this fix round.
-    auto attackerHealthLoss = [&](int attackerWeaponId, int defenderWeaponId) {
+    // `counterBattery` gives the defending Range-5 gun the 0x6b answer: it stands in formation 1 and the
+    // attacker is spotted (490de2, 490e1a).
+    auto attackerHealthLoss = [&](int attackerWeaponId, int defenderWeaponId, bool counterBattery) {
         ScenarioSet set = makeSet(
             {
                 makeUnit(1000, 0, 0, 0, 9001, 5, 2000, 2000),  // attacker
@@ -804,17 +796,16 @@ TEST_CASE("resolveAttack: NEITHER kShortNoReturn NOR kRangedMutual's ordinary ex
             u.stat11 = 99;
             u.supply = 8;
         }
+        st.units[0].spotted = true;
+        st.units[1].formation = 1;
         passWorthiness(st.units[0]);
         FixedRng always(0);
+        AttackOptions opts;
+        opts.counterBattery = counterBattery;
         const AttackResult r = resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1,
                                              {fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx},
-                                             always, nullptr);
+                                             always, nullptr, opts);
         REQUIRE(r.ok);
-        // dispatch + attacker's own health loss + this attack's own return-
-        // fire casualty count (so the ranged-mutual call site below can
-        // confirm real, nonzero severity actually fed the return-fire round
-        // rather than silently probing a structurally-blind zero-severity
-        // case).
         return std::tuple{r.dispatch, 99 - st.units[0].stat8, r.attackerCasualties};
     };
 
@@ -822,31 +813,23 @@ TEST_CASE("resolveAttack: NEITHER kShortNoReturn NOR kRangedMutual's ordinary ex
     // round(20 * 0.5) = 10, f(10, 65) = 7, ONE exchange (neither dispatch has a second exchange).
     constexpr int terrainOnlyAttackerLoss = 7;
 
-    // weapon 502 (Range 1, kShortNoReturn -- combat_test_util.h's own
-    // citation): no return-fire round exists at all for this dispatch, so
-    // there's no severity to feed an attacker-role hot-lead call even if one
-    // existed.
-    const auto [shortDispatch, shortRangeLoss, shortCasualties] = attackerHealthLoss(502, 501);
+    // weapon 502 (Range 1, kShortNoReturn): nothing fires back.
+    const auto [shortDispatch, shortRangeLoss, shortCasualties] = attackerHealthLoss(502, 501, false);
     REQUIRE(shortDispatch == CombatDispatch::kShortNoReturn);
-    (void)shortCasualties;  // kShortNoReturn has no return-fire round, so this is always 0 -- not asserted
+    CHECK(shortCasualties == 0);
     CHECK(shortRangeLoss == terrainOnlyAttackerLoss);
 
-    // weapon 505 (Range 5, kRangedMutual) attacking, defender ALSO weapon
-    // 505 (Range 5) so return fire genuinely runs (mutual fire, this
-    // dispatch's whole point). REQUIRE nonzero attackerCasualties confirms
-    // real severity actually fed the return-fire round, so this isn't a
-    // structurally-blind probe the way a Range-0 defender would be.
-    const auto [rangedDispatch, rangedLoss, rangedCasualties] = attackerHealthLoss(505, 505);
+    // weapon 505 (Range 5, kRangedMutual) on a Range-5 gun that did not answer 0x6b: no fire back.
+    const auto [rangedDispatch, rangedLoss, rangedCasualties] = attackerHealthLoss(505, 505, false);
     REQUIRE(rangedDispatch == CombatDispatch::kRangedMutual);
-    REQUIRE(rangedCasualties > 0);
-
-    // MUTATION TARGET (the team-lead-requested tooth, now covering BOTH
-    // dispatch kinds): if a future edit wrongly added an attacker-role
-    // hot-lead call to either wrapper's own ordinary exchange, the
-    // corresponding loss would exceed this terrain-only ceiling (hot-lead
-    // is strictly additive, never negative) -- these equalities are the
-    // teeth that catch it.
+    CHECK(rangedCasualties == 0);
     CHECK(rangedLoss == terrainOnlyAttackerLoss);
+
+    // The same gun counterfiring: real severity, and hot-lead on top of the terrain loss.
+    const auto [duelDispatch, duelLoss, duelCasualties] = attackerHealthLoss(505, 505, true);
+    REQUIRE(duelDispatch == CombatDispatch::kRangedMutual);
+    REQUIRE(duelCasualties > 0);
+    CHECK(duelLoss > terrainOnlyAttackerLoss);
 }
 
 TEST_CASE("sweepRoutedUnitsForRally: a non-routed unit (outcomeCode==0) is never touched") {

@@ -92,6 +92,8 @@ struct CombatPresentationInput {
     // order the uncollapsed original's own last-occurrence positions carry.
     bool attackerLeaderKilled = false;
     bool defenderLeaderKilled = false;
+    // kRangedMutual: the counter-battery block fired (AttackResult::counterBatteryFired).
+    bool defenderCounterFired = false;
 
     CombatOutcome attackerOutcome;
     std::vector<DefenderPresentation> defenderOutcomes;  // resolution order, before the attacker
@@ -194,6 +196,9 @@ inline constexpr const char* kRallySuccessFormat =
 // Artillery Retreat Question (RT_STRING 47, audience 2).
 inline constexpr const char* kArtilleryWithdrawalText =
     "Defender: Will you withdraw your artillery,\nwhile the bombardment is just startin'?";
+
+// Artillery Duel Question (RT_STRING 50, audience 2).
+inline constexpr const char* kCounterBatteryText = "Defender: Should we counterfire the enemy's battery?";
 
 // Charge (RT_STRING 36, 37, 39, 44). Keep the trailing space on the first line of 39.
 inline constexpr const char* kChargeInsufficientMoraleText =

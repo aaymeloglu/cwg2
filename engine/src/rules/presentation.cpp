@@ -97,20 +97,11 @@ void buildShortNoReturn(std::vector<PresentationStep>& steps, const CombatPresen
     }
 }
 
-// `0048e740` -- ranged/artillery, mutual return-fire. The counter-firing
-// defender takes the SAME "Attacker-fires" action code as the original
-// attacker (av.md/spread.md: "the returning defender takes the Attacker
-// fires role for its own counter-shot") -- per-defender loop collapsed to
-// the port's single-defender model (cited on CombatPresentationInput). No
-// per-side leaderkilled collapsing needed here either (one checkpoint per
-// side). NOTE: VIDEO.TXT's own descriptive comment ("Arty Duel = attacker
-// fires, defender eats a shell, then defender fires..., then original
-// attacker eats a shell") names "Eat arty shell" clips that av.md's own
-// PINNED call-site table for this wrapper does NOT show queued anywhere --
-// the actual disassembled call sequence only ever queues Attacker-fires/
-// leaderkilled/counter-fire/leaderkilled. Per this task's brief ("av.md's
-// table is authoritative"), the call-site table wins over the prose
-// narrative gloss; no kEatArtyShell step is emitted.
+// `0048e740` -- ranged/artillery. The counter-battery block (48eda6..48f131) queues the defender's
+// counter-fire as Attacker-fires (`00403650(D, e70, 0)`, 48ee06) and the attacker's leaderkilled
+// (48f0d9); without that block the attacker takes no fire and neither clip plays. One defender
+// clip: the port collapses the per-defender loop (CombatPresentationInput). No kEatArtyShell step:
+// no call site queues ACTION 4, whatever VIDEO.TXT's "Arty Duel" comment says (av.md).
 void buildRangedMutual(std::vector<PresentationStep>& steps, const CombatPresentationInput& in,
                        const VideoTable& video, VariantRng& variantRng) {
     tryAddClip(steps, video, variantRng, in.attackerSide, in.attackerUnitType, VideoAction::kAttackerFires,
@@ -119,6 +110,7 @@ void buildRangedMutual(std::vector<PresentationStep>& steps, const CombatPresent
         tryAddClip(steps, video, variantRng, in.defenderSide, in.defenderUnitType, VideoAction::kLeaderKilled,
                   in.defenderHexTerrain);  // e70
     }
+    if (!in.defenderCounterFired) return;
     tryAddClip(steps, video, variantRng, in.defenderSide, in.defenderUnitType, VideoAction::kAttackerFires,
               in.defenderHexTerrain);  // e70 -- role-flip: defender's own counter-shot
     if (in.attackerLeaderKilled) {
