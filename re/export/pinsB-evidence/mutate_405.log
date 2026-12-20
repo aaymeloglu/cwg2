@@ -1,0 +1,9 @@
+== 2026-12-19 18:43 at cc4d820: every mutant
+baseline [hud405],[battle_screen],[menu249]: 31 test cases pass
+gate-dropped: killed by battle_screen_test.cpp
+gate-every-half: killed by battle_screen_test.cpp
+gate-no-hover: killed by battle_screen_test.cpp
+gate-no-click: killed by battle_screen_test.cpp
+strip-covers-overview: killed by battle_screen_test.cpp
+strip-catches-overview-drag: killed by battle_screen_test.cpp
+strip-everywhere: SURVIVED

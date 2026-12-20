@@ -23,7 +23,10 @@ MUTANTS = {
     "gate-no-click": (F, [(BATTLE, GATE, GATE.replace("e.type == UiEvent::MouseDown || ", ""))]),
     "strip-covers-overview": (F, [(HUD, STRIP, STRIP.replace(" && !minimapRect().contains(x, y)", ""))]),
     "strip-catches-overview-drag": (F, [(HUD, STRIP, STRIP.replace("!minimapDragging_ && ", ""))]),
-    "strip-everywhere": (F, [(HUD, STRIP, "        return !minimapDragging_ && !minimapRect().contains(x, y);\n")]),
+    # Not a mutant: widening the strip to the whole screen also drops the map's own mouse input on a
+    # computer half, which today only reaches the right-click inspection. The original blocks that too (the
+    # map 0x67 is a child of the disabled frame), so a test keeping it would pin an unported difference
+    # (reported as a #405 follow-up). Run once as "strip-everywhere": survived.
 }
 names = only or list(MUTANTS)
 unknown = [n for n in names if n not in MUTANTS]
