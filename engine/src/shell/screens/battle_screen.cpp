@@ -1644,9 +1644,9 @@ void BattleScreen::queueAttackRetreats(const AttackResult& result) {
     }
     // 00498990 follows all defenders, once per broken attacker slot, A0 then A1 (48f42f..48f4cf). A routed
     // slot runs 00497760 (498bc6); a withdrawal instead announces string 29 (498b21..498b53). Only 00498be0
-    // walks, so no attacker slot has a walk.
+    // walks, so every walk precedes the attacker slots.
     for (const auto& b : result.attackerBreaks) {
-        queueThrough(move, b.routFlightsEnd, b.routNoticesEnd);
+        queueThrough(result.retreatMoves.size(), b.routFlightsEnd, b.routNoticesEnd);
         if (b.kind == CombatOutcomeKind::kRetreat) queueNotice(3, kAttackersWithdrewText);
     }
     queueThrough(result.retreatMoves.size(), result.routFlights.size(), result.routNotices.size());
