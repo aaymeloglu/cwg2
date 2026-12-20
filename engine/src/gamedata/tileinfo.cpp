@@ -37,6 +37,10 @@ TileInfoTable parseTileInfo(const uint8_t* data, size_t size, const std::string&
     const int base = findColumn(t, "BasePat");
     const int road = findColumn(t, "Road pat");
     const int fort = findColumn(t, "Fort");
+    const int coast = findColumn(t, "Coast");
+    const int stream = findColumn(t, "Stream");
+    const int rail = findColumn(t, "Rail");
+    const int wall = findColumn(t, "Wall");
     TileInfoTable out;
     for (size_t r = 0; r < t.rows.size(); ++r) {
         // The engine's own filter (tileinfo.md): rows whose first field isn't
@@ -56,19 +60,26 @@ TileInfoTable parseTileInfo(const uint8_t* data, size_t size, const std::string&
 
         row.pattern = cellIntAt(t, int(r), pattern, 0);
         row.fortPattern = cellIntAt(t, int(r), fort, 0);
+        row.coastPattern = cellIntAt(t, int(r), coast, 0);
+        row.wallPattern = cellIntAt(t, int(r), wall, 0);
+        // loader_GetSubField (00475560): subfield k keeps only the digits and '-' of the k-th
+        // comma-separated piece, then atoi; a piece past the end is "" and reads 0.
         auto readPatterns = [&](int column, auto& values) {
             const auto text = cellStringAt(t, int(r), column, "");
+            if (text.empty()) return;
             size_t start = 0;
             for (int& value : values) {
-                if (start >= text.size()) break;
-                const size_t end = text.find(',', start);
-                if (end != start) value = parseIntLenient(text.substr(start, end - start));
-                if (end == std::string::npos) break;
-                start = end + 1;
+                std::string kept;
+                for (; start < text.size() && text[start] != ','; ++start)
+                    if ((text[start] >= '0' && text[start] <= '9') || text[start] == '-') kept += text[start];
+                ++start;
+                value = parseIntLenient(kept);
             }
         };
         readPatterns(base, row.basePatterns);
         readPatterns(road, row.roadPatterns);
+        readPatterns(stream, row.streamPatterns);
+        readPatterns(rail, row.railPatterns);
 
         // First id wins on duplicates (00412950 linear-searches rows and
         // stops at the first match).

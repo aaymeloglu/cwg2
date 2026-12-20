@@ -18,10 +18,16 @@ struct TileInfoRow {
     int cellX = 0;          // col 4, 0..8
     int cellY = 0;          // col 5, 0..7
     int overlayClass = 0;   // col 8, 0 = base tile
-    int pattern = 0;
-    std::array<int, 4> basePatterns{99, 99, 99, 99};
-    std::array<int, 4> roadPatterns{5555555, 5555555, 5555555, 5555555};
-    int fortPattern = 0;
+    int pattern = 0;        // col 6, +0x10
+    // Lists (cols 7, 9, 11, 12): a present cell sets all four entries, 0 past its last comma
+    // (loader_GetSubField 00475560). The defaults survive only when the row stops before the column.
+    std::array<int, 4> basePatterns{99, 99, 99, 99};                        // +0x14, one byte each
+    std::array<int, 4> roadPatterns{5555555, 5555555, 5555555, 5555555};    // +0x20
+    int coastPattern = 0;                                                   // col 10, +0x30
+    std::array<int, 4> streamPatterns{5555555, 5555555, 5555555, 5555555};  // +0x34
+    std::array<int, 4> railPatterns{5555555, 5555555, 5555555, 5555555};    // +0x44
+    int wallPattern = 0;                                                    // col 13, +0x54
+    int fortPattern = 0;                                                    // col 14, +0x58
 };
 
 struct TileInfoTable {

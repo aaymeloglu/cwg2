@@ -113,17 +113,7 @@ seat has the river cases. Bytes and decompiles in `re/export/decomp`.
 - **Dismantle, `00410760`.** Needs 0x2000. It clears the bit (`00474140`),
   drops every overlay with 0x2000 (`00499a90`, then `00499bf0` sort),
   retiles with `004995a0`, and restores on failure.
-- **Retile, `004995a0(cell)`.** It empties all four overlay slots
-  (`00499550`) and places each former overlay again with its class's own
-  selector: 0x20 `004a4250`, 0x10 `0040d150`, 0x80 `0040eb80`, 0x40
-  `004a4c10`, 0x100/0x200/0x4000 `004a2920`/`004a25a0`, 0x400 `004a5600`,
-  0x800 `004a6010`, 0x1000 `004a3570`, 0x2000 `00410980`, 0x8000
-  `00411380`, 0x20000 `0040dad0`, 0x80000 `00410470`. Any selector failure
-  fails the operation. The port has three of these: the fort pair and the
-  abatis one, in `abatis_strip.cpp`. Each selector takes the first matching
-  TILEINFO row, so an authored overlay variant can come back as a
-  different variant. `00411380` (0x8000) can also rewrite the base tile
-  id when the hex has no road, river or similar overlay.
+- **Retile, `004995a0(cell)`.** Ported; see "Overlay retile" below.
 - **The command, `004bc390`.** After the operation it zeroes MP. On a build
   (case 0 only) it moves the selection to the next queued unit, deletes the
   Engineer with `0046c670`, selects the next queued unit again, then calls
@@ -143,5 +133,84 @@ seat has the river cases. Bytes and decompiles in `re/export/decomp`.
   952 have no TRANSFX row, and 1,836 have no pontoon tile under `004990e0`.
   11,494 are buildable. Other overlays on river hexes: 0x8000 (1,676),
   0x100 (387), 0x200 (339), 0x80 (150), 0x400 (90), 0x1000 (80) and
-  0x800 (25). So a faithful retile needs the river selector and these seven
-  others.
+  0x800 (25).
+
+## Overlay retile (#333 PR A, 2026-12-19)
+
+`retileOverlays` (`rules/overlay_retile.cpp`) ports `004995a0` and every
+selector it calls. Nothing calls it yet: its only callers in the original
+are the pontoon pair (`00410550`, `00410760`, PR B) and the scenario editor.
+The #338 fieldwork does not use it. `004100d0` and `004102b0` call `00410470`
+and `00499a90` directly, and `0040ca10` and `0040d710` call `0040d150` and
+`0040dad0` directly (callgraph). They keep their own paths.
+
+- **Dispatch** (`4995c0`..`4996db`). Fewer than one overlay returns 1. The
+  cell is copied and its four slots emptied (`00499550`), and each former
+  slot is placed again in slot order by exact class: 0x20 `004a4250`,
+  0x10 `0040d150`, 0x80 `0040eb80(.., 1)`, 0x40 `004a4c10`,
+  0x100/0x200/0x4000 roads, 0x800 `004a6010`, 0x400 `004a5600`, 0x2000
+  `00410980`, 0x1000 `004a3570`, 0x8000 `00411380(.., 0)`, 0x20000 `0040dad0`
+  and 0x80000 `00410470`. There is no case for 0x10000 (Rocky Knoll) or
+  0x40000 (Tree/Swamp), so those overlays are not put back. Codes come from
+  the copy: stream and river use +0x7c, fort and ruin +0x88, coast +0x78,
+  rail +0x80, wall +0x84 and roads +0x74. A city base (u2 & 2) makes a
+  stream's lead digit 5 and a rail's 3. A road tile whose first Road pat
+  leads with 5 sets a flag that is never reset. While it is set, a 0x100
+  slot goes to `004a2920` instead of `004a25a0`. The first failing selector
+  fails the retile. The caller restores the cells (`00499cb0`).
+- **Selectors.** Each takes the first TILEINFO row in file order that passes
+  its tests, places it with `00499b40`, and writes its code back. The tests
+  read the live cell, and `00499b40` leaves u2 alone. TILEINFO offsets are
+  Pattern +0x10, terrFx +0x18, Overlay +0x1c, Road +0x20, Coast +0x30,
+  Stream +0x34, Rail +0x44, Wall +0x54 and Fort +0x58, all checked in bytes
+  at `40ed8e`..`40ee96` and `4a27a0`..`4a27e3`. The tests:
+  - `004a4250` (stream) and `004a5600` (rail): Pattern, then Coast or the
+    road, stream and Coast columns, then their own column against the code
+    (`00499460`).
+  - `004a4c10` (river), `004a6010` (unbuilt rail) and `004a3570` (wall): the
+    same, except that with no connected side (code sides all 0) they clear
+    their bit and set the first passing row of any class as the base tile.
+    The stream and rail selectors instead drop their overlays and keep the
+    base.
+  - `004a25a0` (roads): on a road hex only road rows. It checks Wall,
+    checks Fort on a fortified hex, and puts trees back.
+  - `004a2920` (city road): leads the code with 5, marks a connected city
+    neighbour 3, checks no Pattern and writes no code.
+  - `0040eb80` (coast): allows the ground pattern one higher (`00499070`).
+    In its Coast column only the tile's 9 is a wildcard.
+  - Fort and ruin (`0040d150`, `0040dad0`): a lead digit 0 admits rows of any
+    class, and a zero code drops the class first.
+  - `00411380` (trees): sets a trees base tile when the hex has no road,
+    stream, river, rail or wall. Otherwise it places an overlay row.
+    `004118b0` handles swamp. `00411660` runs before the stream, river, rail,
+    unbuilt-rail and wall selectors re-place trees that were alone, and
+    before the road selector re-places any trees. It puts the first passing
+    grass row under the trees.
+- **TILEINFO lists.** `00475560` fills all four list entries and reads 0
+  past the last comma (docs/formats/tileinfo.md). The loader now matches
+  it. No shipped hex has base byte 0, so the extra zeros change no
+  BasePat test. The fort rows' `{x, 0, 0, 0}` Road pat now also matches a
+  hex with no road. The campaign sweep is unchanged.
+- **Corpus** (`[corpus]` test in `overlay_retile_corpus_test.cpp`; reasons in
+  `re/export/pontoon-evidence/retile_diagnose.log`). The 213 scenarios have
+  207,007 overlay hexes. Retiled one at a time, 202,686 come back unchanged.
+  - 3,346 lose a slot with no case: 2,956 Tree/Swamp and 390 Rocky Knoll.
+  - 651 fail. In each, an authored row fails its own selector's test on the
+    authored cell:
+    - coast ground pattern or Coast column: 396;
+    - a stream's Coast column: 103;
+    - a road, bridge or rail Coast column: 102 (in 49 the coast row also
+      fails its Road test);
+    - no TRANSFX row for the hex's word: 40;
+    - a Major Road's stream test: 10.
+  - 284 keep the slot classes but change a tile. In 283 the authored row
+    fails a test: Coast column 192, BasePat 90, stream test 1. In TUTORIAL
+    hex 2608 the authored row passes, but an earlier row passes too.
+  - 40 change the base tile through `00411660`. The authored Trees or Grass
+    base fails its test.
+
+  The MHX terrain word equals `00412950`'s rebuild on all 207,007 hexes
+  (`terrain_word_rebuild.log`), so the retile reads the word the original
+  reads. 39 of the differing hexes carry the river bit (25 variants, 9
+  failures, 5 base changes). A pontoon order there will see these
+  results.

@@ -3,18 +3,14 @@
 #include <algorithm>
 
 #include "rules/movement.h"  // hexAt
+#include "rules/overlay_retile.h"
 
 namespace cwg2 {
 
 bool clearAbatis(MapHex& hex, const TileInfoTable& tileInfo) {
     if ((uint32_t(hex.u2) & kAbatisTerrFxBit) == 0) return false;  // 004102b0's own entry test
     hex.u2 = int(uint32_t(hex.u2) & ~kAbatisTerrFxBit);
-    // 00499a90 reads the overlay's cached TILEINFO row (+0x20 + 4i); rowForId is the same resolution.
-    for (int& overlayId : hex.list3) {
-        if (overlayId == kNoOverlayId) continue;
-        const int row = tileInfo.rowForId(overlayId);
-        if (row >= 0 && (tileInfo.rows[size_t(row)].terrFx & kAbatisTerrFxBit) != 0) overlayId = kNoOverlayId;
-    }
+    overlay::drop(hex, kAbatisTerrFxBit, tileInfo);
     return true;
 }
 
@@ -40,60 +36,25 @@ void stripAbatisAt(BattleState& state, ScenarioMap& liveMap, const TileInfoTable
 
 namespace {
 constexpr unsigned kFort = 0x10, kRuin = 0x20000, kRiver = 0x40;
+using overlay::matches;
 
-unsigned overlayMask(int id, const TileInfoTable& tiles) {
-    const int idx = tiles.rowForId(id);
-    return idx < 0 ? 0u : tiles.rows[size_t(idx)].terrFx;
-}
-
-// 00499b40 and 00499bf0. Each overlay has one of four slots.
+// 00499b40, with the placed tile's bit added to u2 as 00412950's rebuild would.
 bool placeOverlay(MapHex& hex, const TileInfoRow& tile, const TileInfoTable& tiles) {
-    if (hex.list3.size() > 4) return false;
-    hex.list3.resize(4, kNoOverlayId);
-    for (int& id : hex.list3) {
-        if (id != kNoOverlayId && !(overlayMask(id, tiles) & tile.terrFx)) continue;
-        id = tile.id;
-        std::sort(hex.list3.begin(), hex.list3.end(), [&](int a, int b) {
-            const auto key = [&](int value) { return value == kNoOverlayId ? 9999999u : overlayMask(value, tiles); };
-            return key(a) < key(b);
-        });
-        hex.u2 |= int(tile.terrFx);
-        return true;
-    }
-    return false;
-}
-
-bool baseMatches(const MapHex& hex, const TileInfoRow& tile) {
-    const auto& p = tile.basePatterns;
-    return p.front() == 0 || std::find(p.begin(), p.end(), hex.u5 & 255) != p.end();
+    if (!overlay::place(hex, tile, tiles)) return false;
+    hex.u2 |= int(tile.terrFx);
+    return true;
 }
 
 bool buildAbatis(MapHex& hex, const TileInfoTable& tiles) {
     if (hex.u2 & kAbatisTerrFxBit) return false;
-    for (const auto& tile : tiles.rows)
-        if ((tile.terrFx & kAbatisTerrFxBit) && baseMatches(hex, tile)) return placeOverlay(hex, tile, tiles);
-    return false;
-}
-
-using Pattern = std::array<int, 7>;
-int encode(const Pattern& digits) {
-    int code = 0;
-    for (int digit : digits) code = code * 10 + digit;
-    return code;
-}
-
-bool matches(int pattern, int actual, bool decrement = false, bool tileOnly = false) {
-    const auto p = mhxCodeDigits(pattern), a = mhxCodeDigits(actual);
-    for (size_t i = 0; i < p.size(); ++i) {
-        const int value = a[i] - int(decrement);
-        if (p[i] != 9 && (tileOnly || value != 9) && p[i] != value) return false;
-    }
+    if (!overlay::placeAbatis(hex, tiles)) return false;
+    hex.u2 |= int(kAbatisTerrFxBit);
     return true;
 }
 
 bool retileFort(MapHex& hex, const TileInfoTable& tiles, unsigned bit) {
     for (const auto& tile : tiles.rows) {
-        if (!(tile.terrFx & bit) || !baseMatches(hex, tile)) continue;
+        if (!(tile.terrFx & bit) || !overlay::baseMatches(tile, hex)) continue;
         if (!matches(tile.pattern, hex.u4) && !matches(tile.pattern, hex.u4, true)) continue;
         if (!std::any_of(tile.roadPatterns.begin(), tile.roadPatterns.end(),
                          [&](int road) { return matches(road, hex.roadCode); })) continue;
@@ -124,18 +85,18 @@ struct FortPatch {
             if (hex->u2 & (kFort | kRuin)) code[d + 1] = 1;
         }
         for (int& tile : centre.list3)
-            if (tile != kNoOverlayId && (overlayMask(tile, tiles) & (kFort | kRuin))) tile = kNoOverlayId;
+            if (tile != kNoOverlayId && (overlay::maskOf(tile, tiles) & (kFort | kRuin))) tile = kNoOverlayId;
         centre.u2 &= ~int(kFort | kRuin);
         for (int connected : {0, 1}) {
             code[0] = connected * 2;
-            centre.u17 = encode(code);
+            centre.u17 = overlay::encode(code);
             if (connected && !retileFort(centre, tiles, kRuin)) return false;
             for (size_t d = 0; d < around.size(); ++d) {
                 if (!neighbours[d]) continue;
                 auto& hex = *neighbours[d];
                 auto pattern = mhxCodeDigits(hex.u17);
                 pattern[(d + 3) % 6 + 1] = connected;
-                hex.u17 = encode(pattern);
+                hex.u17 = overlay::encode(pattern);
                 if (connected && !pattern[0]) continue;
                 if ((hex.u2 & (kFort | kRuin)) && !retileFort(hex, tiles, (hex.u2 & kFort) ? kFort : kRuin))
                     return false;

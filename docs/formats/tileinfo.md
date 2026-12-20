@@ -26,6 +26,8 @@
 | 14 | `Fort` | `+0x58` | int | 7-digit fort pattern | parser case 0xe |
 | 15 | `Rocky Knoll` | `+0x5c` | int | 7-digit rocky-knoll pattern | parser case 0xf |
 
+The four list columns (7, 9, 11, 12) are read with `loader_GetSubField` (`00475560`). It keeps only the digits and `-` of each comma-separated piece, so the quoted lists (`"2,4"`) read as numbers. The parser always fills all four entries, and a piece past the last comma reads 0: `9090090` loads as `{9090090, 0, 0, 0}`. The defaults (99 and 5555555) survive only when the row ends before the column, because `strtok` then never reaches it.
+
 Runtime-only record fields (never read from the file): `+0x60` map-used flag (set by pattern.c `004128b0` for every row the current 100×100 map references as base or overlay), `+0x64` (zeroed at initial load, role unpinned), `+0x68` pointer to the extracted 35×30 half-tile pixels, `+0x6c` pointer to the extracted 70×60 full-tile pixels.
 
 ## The sprite-cell mapping (the Task 20 question)

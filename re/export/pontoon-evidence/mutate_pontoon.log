@@ -1,0 +1,38 @@
+== 2026-12-19 19:17 at 7933aa4: every mutant
+baseline [stage333]: 14 test cases pass
+stream-centre4-with-river: killed by overlay_retile_test.cpp
+stream-centre0-always: killed by overlay_retile_test.cpp
+place-sets-u2: killed by overlay_retile_test.cpp
+retile-slots-kept: killed by overlay_retile_test.cpp
+retile-river-live-code: killed by overlay_retile_test.cpp
+retile-stream-no-city-lead: killed by overlay_retile_test.cpp
+retile-rail-no-city-lead: killed by overlay_retile_test.cpp
+stream-trans-unchecked: killed by overlay_retile_test.cpp
+stream-coast-unread: killed by overlay_retile_test.cpp
+stream-alone-keeps-bit: killed by overlay_retile_test.cpp
+river-alone-as-overlay: killed by overlay_retile_test.cpp
+road-any-row-on-road-hex: killed by overlay_retile_test.cpp
+road-fort-unread: killed by overlay_retile_test.cpp
+road-trees-not-redone: killed by overlay_retile_test.cpp
+cityroad-no-lead5: killed by overlay_retile_test.cpp
+cityroad-no-neighbour: killed by overlay_retile_test.cpp
+cityroad-major-road-admitted: killed by overlay_retile_test.cpp
+coast-no-decrement: killed by overlay_retile_test.cpp
+coast-code-wildcard: killed by overlay_retile_test.cpp
+rail-alone-keeps-overlay: killed by overlay_retile_test.cpp
+unbuilt-alone-as-overlay: killed by overlay_retile_test.cpp
+wall-code-tile-only: killed by overlay_retile_test.cpp
+pontoon-stream-unread: killed by overlay_retile_test.cpp
+trees-base-as-overlay: killed by overlay_retile_test.cpp
+trees-class-gate-dropped: killed by overlay_retile_test.cpp
+trees-base-list-only: killed by overlay_retile_test.cpp
+trees-swamp-kept: killed by overlay_retile_test.cpp
+fort-class-always: killed by overlay_retile_test.cpp
+fort-code-wildcard: killed by overlay_retile_test.cpp
+fort-zero-kept: killed by overlay_retile_test.cpp
+fort-trans-unchecked: killed by overlay_retile_test.cpp
+subfield-defaults-kept: killed by tileinfo_test.cpp
+subfield-quotes-kept: killed by tileinfo_test.cpp
+absent-cell-zeroed: killed by tileinfo_test.cpp
+stream-column-unread: killed by overlay_retile_test.cpp, tileinfo_test.cpp
+coast-column-unread: killed by overlay_retile_test.cpp, tileinfo_test.cpp

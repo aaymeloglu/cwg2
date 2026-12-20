@@ -596,3 +596,11 @@ players' pumps; S7-4 stays WATCH (neither `play()` changed).
 
 - S57-R1 paid in #317. Both `redirectsBeforeSelectable` and `aiUnitSelectable` live in
   `rules/ai_planner`. The screen supplies the live state and rule tables.
+
+## #333 deferred refactors (open; fold in at the next touch of the file)
+
+- P333-R1: `retileFort` in `rules/abatis_strip.cpp` repeats the row loop of `overlay::placeFort`
+  (`0040d150`/`0040dad0`). It lacks the lead-0 any-class branch, the zero-code drop and the TRANSFX test.
+  On shipped data `FortPatch` never reaches those, because every fort code leads 1 or 2. Fold
+  `FortPatch` onto `placeFort` at the next touch. Keep its u2 update (`placeOverlay`'s OR, which stands in
+  for `00412950`).
