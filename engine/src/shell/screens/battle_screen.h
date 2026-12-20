@@ -759,6 +759,8 @@ private:
     // handleEvent's MouseMove branch) rather than re-testing the same rects
     // here -- one source of truth for "is (x,y) HUD chrome", not two.
     void updateCursor(AppContext&, bool overChrome) const;
+    // Scrolls the camera while the pointer sits on a screen edge (004d2eb0); update()'s tail.
+    void edgeScroll(AppContext&, double dtSeconds);
 
     // Recenters the camera on `hexId` (the same FUN_004b7660-equivalent
     // formula centerCameraOnFirstPlayerUnit already uses) iff `hexId` falls

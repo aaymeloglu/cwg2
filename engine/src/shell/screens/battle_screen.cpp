@@ -767,16 +767,16 @@ void BattleScreen::toggleMenuBar() {
 }
 
 bool BattleScreen::pressHudButton(const UiEvent& e) {
-    // DEVIATION (#283): End Turn and Undo are inert on every computer turn. 004c3ca0 tests neither;
-    // in play the frame gate in routeEvent (#405) already drops a click on a computer half.
+    // No click reaches here on a computer half: the frame is disabled (#405, routeEvent). So 004c3ca0
+    // tests no side for End Turn, Undo or Zoom, and ButtonBar1's own test below never fires in play.
     const bool aiTurn = aiControlsCurrentSide();
     // TurnDisplay (004c3ca0) zone 0x367: the feedback, then the turn advance.
     if (hud_.buttonClicked(e, BattleHud::kEndTurnButtonIndex)) {
         if (model_.placingCommanderOrg) return true;
-        if (!aiTurn) startButtonPress(BattleHud::kEndTurnButtonIndex, [this](AppContext& c) { endTurn(c); });
+        startButtonPress(BattleHud::kEndTurnButtonIndex, [this](AppContext& c) { endTurn(c); });
         return true;
     }
-    // 004c3ca0, zone 0x37f, with no side test; a computer half never gets here (the frame gate).
+    // 004c3ca0, zone 0x37f.
     if (hud_.buttonClicked(e, BattleHud::kZoomButtonIndex)) {
         startButtonPress(BattleHud::kZoomButtonIndex, [this](AppContext& c) { toggleZoom(c); });
         return true;
@@ -785,7 +785,7 @@ bool BattleScreen::pressHudButton(const UiEvent& e) {
     // audio_PlaySfx(0x41b), which plays nothing (4c3fdd). Then it posts 0x9cc3 (004d03b0:801-829).
     if (hud_.buttonClicked(e, BattleHud::kUndoButtonIndex)) {
         if (model_.placingCommanderOrg) return true;
-        if (!aiTurn && !undo_.empty())
+        if (!undo_.empty())
             startButtonPress(BattleHud::kUndoButtonIndex, [this](AppContext&) { undoLastOrder(); });
         return true;
     }
@@ -2772,6 +2772,23 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
             break;
     }
 
+    // #405: 004bf710 disables the frame [005f417c] whenever the computer takes the half (4bf974 or
+    // 4bfa1d, 4bfae2 or 4bfb83), the opening half included: a battle starts through 00405080, which
+    // runs 004bf710(0) (40567c). Wrappers that enable it for a box or a clip disable it again
+    // (00483e50, 0048f7a0, 00403aa0/004040f0, 004297c0; 4bffda). A disabled window and its children get
+    // no mouse input, so no click or hover reaches the menu bar, the map (right-click inspection
+    // included) or the strip; only the floating Overview, an owned popup, still does. A release only
+    // ends a drag, so it passes. Keys are not filtered here (turn-display.md). The pointer is still
+    // tracked: edge scroll reads the cursor position, not a window message (004d2eb0).
+    if (aiControlsCurrentSide() && (e.type == UiEvent::MouseDown || e.type == UiEvent::MouseMove) &&
+        !hud_.overviewTakesMouse(e.x, e.y)) {
+        if (e.type == UiEvent::MouseMove) {
+            mouseX_ = e.x;
+            mouseY_ = e.y;
+        }
+        return;
+    }
+
     // Stage 6 Task 14: the menu bar (when visible) sees events before the map.
     // It consumes bar/dropdown clicks and, while a dropdown is open, a
     // click-away that closes it; a wired item's command comes back via
@@ -2878,22 +2895,6 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
         return;
     }
 
-    // #405: 004bf710 disables the frame [005f417c] whenever the computer takes the half (4bf974 or
-    // 4bfa1d, 4bfae2 or 4bfb83), the opening half included: a battle starts through 00405080, which
-    // runs 004bf710(0) (40567c). Wrappers that enable it for a box or a clip disable it again
-    // (00483e50, 0048f7a0, 00403aa0/004040f0, 004297c0; 4bffda). The strip's windows are its
-    // children and get no mouse input, so no click or hover reaches them; the floating Overview, an
-    // owned popup, still does. A release only ends a drag, so it passes. The pointer is still tracked
-    // for the port's edge scroll.
-    if (aiControlsCurrentSide() && (e.type == UiEvent::MouseDown || e.type == UiEvent::MouseMove) &&
-        hud_.stripWindowAt(e.x, e.y)) {
-        if (e.type == UiEvent::MouseMove) {
-            mouseX_ = e.x;
-            mouseY_ = e.y;
-            updateCursor(ctx, true);
-        }
-        return;
-    }
     // #137 [RE input_CanHumanAct 004869b0(1), the head of WM_LBUTTONDOWN in both
     // panel procs, 00478560:68 / 0044e000:67]: during an AI half every left
     // click inside a panel window is refused before its zone is hit-tested --
@@ -3167,12 +3168,19 @@ void BattleScreen::update(AppContext& ctx, double dtSeconds) {
         return;
     }
 
-    // The computer issues one order per frame after the preceding walk finishes.
+    // The computer issues one order per frame after the preceding walk finishes. Edge scroll still
+    // runs (#405): main_IdleTick (004d2e70) calls 004d2eb0 before ai_ProcessTurn on every half, and
+    // 00434a80 delivers the direction by SendMessageA to the map, which a disabled window still takes.
     if (aiDriver_ && aiControlsCurrentSide()) {
         aiDriver_->tick(ctx);
+        edgeScroll(ctx, dtSeconds);
         return;
     }
+    edgeScroll(ctx, dtSeconds);
+}
 
+void BattleScreen::edgeScroll(AppContext& ctx, double dtSeconds) {
+    if (!camera_) return;
     // input_EdgeScrollTick (004d2eb0): the SAME direction space as
     // input_ScrollMapView (see handleEvent's citation above), derived here
     // straight from the shard's screen-position geometry rather than

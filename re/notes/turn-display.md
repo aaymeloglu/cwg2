@@ -88,25 +88,36 @@ during battle they run only inside `00483e50`. The frame's other enables
 belong to modem and net code, the legacy `004c4050`, the battle end
 `004c0800`, and quitting to the menu (`0044de40`).
 
-**What the disable blocks.** A disabled window's children get no mouse input
-(EnableWindow remarks). On a computer half, no click, release or hover
-reaches the strip: the Turn Display buttons, both button bars, the panels
-and their rows, the name strips, the mode icon or the message bar. The owned
-Overview popup is not disabled, so it still recenters and drags.
+**What the disable blocks.** A disabled window and its children get no mouse
+input (EnableWindow remarks), in the client or the non-client area. On a
+computer half, no click or hover reaches:
 
-The disable has three more effects, none ported (#405 follow-up):
+* the strip: the Turn Display buttons, both button bars, the panels and
+  their rows, the name strips, the mode icon and the message bar;
+* the map `0x67`, so a right-click inspection does nothing either;
+* the menu bar, which belongs to the frame itself.
 
-* The map window `0x67` is a child, so a right-click inspection is blocked
-  too.
-* The menu bar belongs to the frame itself, so it cannot be clicked.
-* `004d2eb0` tests `WindowFromPoint`, which skips disabled windows, so edge
-  scrolling probably stops.
+The owned Overview popup is not disabled, so it still recenters and drags.
 
-Keyboard input is not settled. The message loop passes the frame to
+**Edge scroll is not blocked.** `main_IdleTick` (`004d2e70`) calls
+`input_EdgeScrollTick` (`004d2eb0`) on every half, before `ai_ProcessTurn`.
+It reads `GetCursorPos`. At a screen edge it forces the window's instance
+to 0 (`[5f4158]` is the instance), so the scroll direction depends only on
+the position and the flag `[5f28e8]`, which the display-mode code
+`004cfb20` sets (`4cfc4b`, `4cfd14`). `WindowFromPoint` only decides the
+cursor. `main_PostDeferredScrollKey` (`00434a80`) delivers the direction
+with `SendMessageA(map, WM_KEYDOWN)`, and a disabled window still processes
+sent messages. `input_ScrollMapView` (`00484350`) tests only the modem flag
+and the phase. So the view scrolls at the screen edge while the computer
+plays.
+
+**Keyboard input is not settled.** The message loop passes the frame to
 `TranslateAcceleratorA`. Its documentation lists a disabled window only as
-suppressing `WM_INITMENU`/`WM_INITMENUPOPUP`, so the accelerator's
-`WM_COMMAND` still reaches `004d03b0` and each command's own gate. That
-reading is inferred from the documentation, not tested on Wine.
+suppressing `WM_INITMENU`/`WM_INITMENUPOPUP`, which suggests the
+accelerator's `WM_COMMAND` still reaches `004d03b0` and each command's own
+gate. Whether a disabled frame keeps the keyboard focus for plain keys is
+not documented either. Neither the bytes nor a Wine run settles this, so the
+port leaves keys as they were: each command keeps its own gate.
 
 **HUD clicks.** A click on End Turn (`0x367`) in local play checks only the
 editor and reassignment flags before submitting T (`0044c1a0`, `4c3e6c`);
@@ -119,7 +130,7 @@ frame is disabled. The menu's End Turn and its shortcut use their own test
 (`0x9c96`, `4d0e91..4d0e93`, `00486980(1)`), which checks the human side in
 a single-player battle.
 
-Port: `BattleScreen::routeEvent` drops mouse events on the strip during every
-computer half (`BattleHud::stripWindowAt`). Deviation 41 (#283) blocks End
-Turn and Undo on every computer turn. That is now faithful as well, because
-its "opening" case was the `.scn` path.
+Port: on every computer half, `BattleScreen::routeEvent` drops clicks and
+hover everywhere except on the Overview (`BattleHud::overviewTakesMouse`),
+and `BattleScreen::update` keeps edge scrolling. Deviation 41 (#283) is
+withdrawn: its "opening" case was the `.scn` path.

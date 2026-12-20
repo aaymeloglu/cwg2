@@ -1,5 +1,5 @@
-"""Mutation check for #405: the disabled frame drops mouse input on the HUD strip during every computer half,
-except on the owned Overview popup. Each mutant must fail a test under its filter.
+"""Mutation check for #405: the disabled frame drops clicks and hover on every computer half everywhere
+but the owned Overview popup (strip, map, menu bar), and edge scroll keeps running. Each mutant must fail a test under its filter.
 Usage: mutate_405.py <tree> [mutant-name ...]   (no names: every mutant)
 <tree> is a worktree with its own build/. Results append to mutate_405.log. Pattern: stage45-evidence/mutate_s45.py."""
 import datetime, pathlib, re, subprocess, sys
@@ -13,17 +13,26 @@ HUD = "engine/src/shell/screens/battle_hud.h"
 
 F = "[hud405],[battle_screen],[menu249]"
 
-GATE = "    if (aiControlsCurrentSide() && (e.type == UiEvent::MouseDown || e.type == UiEvent::MouseMove) &&\n"
-STRIP = "        return !minimapDragging_ && !minimapRect().contains(x, y) && bottomBarRect().contains(x, y);\n"
+GATE = ("    if (aiControlsCurrentSide() && (e.type == UiEvent::MouseDown || e.type == UiEvent::MouseMove) &&\n"
+        "        !hud_.overviewTakesMouse(e.x, e.y)) {\n")
+OVERVIEW = "    bool overviewTakesMouse(int x, int y) const { return minimapDragging_ || minimapRect().contains(x, y); }\n"
+EDGE = "        aiDriver_->tick(ctx);\n        edgeScroll(ctx, dtSeconds);\n"
+SPARE = "        !hud_.overviewTakesMouse(e.x, e.y)) {"
 
 MUTANTS = {
+    # The frame gate in routeEvent: when it applies, and which events
     "gate-dropped": (F, [(BATTLE, GATE, GATE.replace("aiControlsCurrentSide() &&", "false &&"))]),
     "gate-every-half": (F, [(BATTLE, GATE, GATE.replace("aiControlsCurrentSide() &&", "true &&"))]),
     "gate-no-hover": (F, [(BATTLE, GATE, GATE.replace(" || e.type == UiEvent::MouseMove", ""))]),
     "gate-no-click": (F, [(BATTLE, GATE, GATE.replace("e.type == UiEvent::MouseDown || ", ""))]),
-    "strip-covers-overview": (F, [(HUD, STRIP, STRIP.replace(" && !minimapRect().contains(x, y)", ""))]),
-    "strip-catches-overview-drag": (F, [(HUD, STRIP, STRIP.replace("!minimapDragging_ && ", ""))]),
-    "strip-everywhere": (F, [(HUD, STRIP, "        return !minimapDragging_ && !minimapRect().contains(x, y);\n")]),
+    # Where it applies: everything but the owned Overview
+    "gate-spares-strip": (F, [(BATTLE, GATE, GATE.replace(SPARE, SPARE[:-3] + " &&\n        !BattleHud::bottomBarRect().contains(e.x, e.y)) {"))]),
+    "gate-spares-map-right-click": (F, [(BATTLE, GATE, GATE.replace(SPARE, SPARE[:-3] + " && !e.rightButton) {"))]),
+    "gate-spares-menu-bar": (F, [(BATTLE, GATE, GATE.replace(SPARE, SPARE[:-3] + " &&\n        !(menuBar_.barVisible() && e.y < MenuBar::kHeight)) {"))]),
+    "overview-rect-not-exempt": (F, [(HUD, OVERVIEW, OVERVIEW.replace(" || minimapRect().contains(x, y)", ""))]),
+    "overview-drag-not-exempt": (F, [(HUD, OVERVIEW, OVERVIEW.replace("minimapDragging_ || ", ""))]),
+    # Edge scroll keeps running on a computer half (004d2eb0 from main_IdleTick)
+    "edge-scroll-stops-on-computer-half": (F, [(BATTLE, EDGE, "        aiDriver_->tick(ctx);\n")]),
 }
 names = only or list(MUTANTS)
 unknown = [n for n in names if n not in MUTANTS]

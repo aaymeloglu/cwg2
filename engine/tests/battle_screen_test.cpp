@@ -6130,8 +6130,10 @@ TEST_CASE("#283: HUD End Turn and Undo cannot interfere with a computer opening 
 }
 
 // #405: 004bf710 disables the frame [005f417c] on every computer half, the opening one included
-// (00405080 -> 004bf710(0)), so no strip window takes a click. The human's half is a positive control.
-TEST_CASE("#405: no strip control takes a click on a computer opening or handover", "[hud405]") {
+// (00405080 -> 004bf710(0)), so neither the frame (its menu bar) nor any child window (the strip, the
+// map) takes a click. The human's half is a positive control.
+TEST_CASE("#405: no strip control, map right-click or menu bar click works on a computer opening or handover",
+          "[hud405]") {
     using Row = BattleHud::PanelRow;
     constexpr int leftStatX = 149, rightStatX = 320 + 160, statY = 398;  // the stat rows (Stage 34 #137)
     for (int computerSide : {0, 1}) {
@@ -6152,12 +6154,18 @@ TEST_CASE("#405: no strip control takes a click on a computer opening or handove
             CHECK(s.hud().rowExpanded(0, Row::kStat));
             s.handleEvent(h.ctx, UiEvent::mouseDown(leftStatX, statY));
             REQUIRE_FALSE(s.hud().rowExpanded(0, Row::kStat));
+            s.handleEvent(h.ctx, rightClickHex(*s.camera(), 10, 10));  // the Union unit
+            CHECK(s.hud().lastSelected(1) == 1);
+            s.devShowMenuBar();
+            s.handleEvent(h.ctx, clickHeaderOf(s.menuBar(), 1));
+            CHECK(s.menuBar().menuOpen());
+            s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));
+            REQUIRE(pressHudButton(s, h.ctx, BattleHud::kMenuButtonIndex));  // hide it again
+            REQUIRE_FALSE(s.menuBar().barVisible());
             s.devFinishEndTurn(h.ctx);
             drainAllModals(h, s);
         }
         REQUIRE(s.model().state.currentSide == computerSide);
-        CHECK(s.hud().stripWindowAt(leftStatX, statY));
-        CHECK_FALSE(s.hud().stripWindowAt(320, 100));  // the map is not the strip
         REQUIRE(s.aiSelectUnit(computerSide));
         REQUIRE(s.devIssueFormationToggle().ok);  // a pending order, so Undo has something to take
         const BattleState before = s.model().state;
@@ -6180,6 +6188,20 @@ TEST_CASE("#405: no strip control takes a click on a computer opening or handove
         }
         CHECK(butpresses(s) == sounds);
         CHECK_FALSE(s.menuBar().barVisible());
+
+        // The map: a right-click on the other side's unit inspects nothing.
+        const std::optional<int> selected = s.model().selectedUnit;
+        const int otherUnit = 1 - computerSide;  // unit 0 (Confederate) at 5,5; unit 1 (Union) at 10,10
+        const std::optional<int> otherLast = s.hud().lastSelected(otherUnit);  // its side's panel
+        s.handleEvent(h.ctx, computerSide == 0 ? rightClickHex(*s.camera(), 10, 10) : rightClickHex(*s.camera(), 5, 5));
+        CHECK(s.model().selectedUnit == selected);
+        CHECK(s.hud().lastSelected(otherUnit) == otherLast);
+
+        // The menu bar, already shown: its headers do not open.
+        s.devShowMenuBar();
+        s.handleEvent(h.ctx, clickHeaderOf(s.menuBar(), 1));
+        CHECK_FALSE(s.menuBar().menuOpen());
+
         CHECK_FALSE(s.overlayOpen());
         CHECK_FALSE(s.resupplyModalOpen());
         CHECK(BattleScreenTestApi::nameChangeModal(s) == nullptr);
@@ -6189,6 +6211,27 @@ TEST_CASE("#405: no strip control takes a click on a computer opening or handove
             CHECK_FALSE(s.hud().rowExpanded(side, Row::kLeader));
         }
         CHECK(s.model().state == before);
+    }
+}
+
+// #405: edge scroll keeps running while the computer plays. 004d2eb0 reads GetCursorPos, not a window
+// message, from main_IdleTick on every half, and 00434a80 SendMessageA's the direction to the map, which
+// the disabled frame does not stop.
+TEST_CASE("#405: edge scroll works on a computer half", "[hud405]") {
+    for (const bool computerHalf : {false, true}) {
+        CAPTURE(computerHalf);
+        Harness h;
+        BattleModel m = makeTestModel(computerHalf ? 1 : 0);
+        m.state.aiControlled[computerHalf ? 0 : 1] = true;
+        BattleScreen s(std::move(m));
+        enterPastOpeningModal(s, h);
+        REQUIRE(s.model().state.currentSide == 0);
+        REQUIRE(s.aiControlled(0) == computerHalf);
+        const int col = s.camera()->scrollCol(), row = s.camera()->scrollRow();
+        s.handleEvent(h.ctx, UiEvent::mouseMove(639, 400));  // the right edge, over the strip
+        s.update(h.ctx, .001);
+        CHECK(s.camera()->scrollCol() == col + 1);
+        CHECK(s.camera()->scrollRow() == row);
     }
 }
 
@@ -6220,15 +6263,12 @@ TEST_CASE("Task 15 fix round wave 2: the menu bar's End Turn command is greyed "
     REQUIRE(entry >= 0);
     s.handleEvent(h.ctx, clickEntryOf(s.menuBar(), 1, entry));  // the exploit click
 
-    // Inert: MenuBar itself refuses to dispatch a greyed entry ("Greyed item
-    // ... consume, stay open" -- menu_bar.cpp's own handleEvent citation),
-    // and dispatchMenuCommand's own kEndTurn case is ALSO gated as a second
-    // line of defense. Either way: no resupply modal, no half advance.
-    CHECK(s.menuBar().menuOpen());            // the dropdown stayed open (inert click)
+    // Inert: the frame, menu bar included, takes no mouse input on a computer half (#405), so the
+    // header does not even open. The greyed entry and dispatchMenuCommand's own kEndTurn gate stand
+    // behind that for the accelerator. Either way: no resupply modal, no half advance.
+    CHECK_FALSE(s.menuBar().menuOpen());
     CHECK_FALSE(s.resupplyModalOpen());
     CHECK(s.model().state.currentSide == 0);  // still the AI's half
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // close the dropdown (menu_bar.cpp's own Escape branch)
-    REQUIRE_FALSE(s.menuBar().menuOpen());
 
     // --- Positive control: end the AI's half through its own real tail
     // (devFinishEndTurn -- the driver's own half-end path; no order needs to
