@@ -333,6 +333,26 @@ bool selectAndReplaceLeader(BattleState& state, int unitIdx, Rng& rng) {
     return true;
 }
 
+bool replaceMoveQuestionLeader(BattleState& state, int unitIdx, Rng& rng) {
+    if (!validUnit(state, unitIdx)) return false;
+    const BattleUnit& unit = state.units[size_t(unitIdx)];
+    const int attached = unit.attachedOrgIdx;
+    // A carrier of its own org (MCDL2, MCDL4H) is asked about its own org's commander: 00462e60(-1, unit).
+    if (!validOrg(state, attached) || attached == unit.orgIdx) return selectAndReplaceLeader(state, unitIdx, rng);
+    // DEVIATION (#460): replace the attached org's commander, not the unit's own org's leader.
+    const int outgoing = state.orgs[size_t(attached)].commanderIdx;
+    fillOrgCommand(state, attached, rng, /*writeF18=*/false);
+    // A unit leads its own org's commander at load (15,943 of 15,943 shipped units; the 004ad3b0
+    // copy from battle 2 on), and 00463600 keeps the unit it is given so. A unit of the attached org
+    // still led by the outgoing commander (MCDL1's Campbell's Brigade) follows him out; otherwise its
+    // own question would replace the new commander. A unit whose leader had already diverged (an
+    // earlier tier-2 refill) keeps him.
+    const int commander = state.orgs[size_t(attached)].commanderIdx;
+    for (BattleUnit& u : state.rosterRecords())
+        if (u.orgIdx == attached && u.leaderIdx == outgoing) u.leaderIdx = commander;
+    return true;
+}
+
 LeaderCasualtyOutcome rollLeaderCasualty(BattleState& state, int unitIdx, double severity, bool rearAttack,
                                          const SpreadTable& unitTypes, Rng& rng) {
     BattleUnit& unit = state.units[size_t(unitIdx)];

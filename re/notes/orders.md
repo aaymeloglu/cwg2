@@ -3094,18 +3094,55 @@ unit) as the one argument read (`475463`; the pushed `[0x5f3164]` is unread).
   half, where audience 3 always shows. `00477660` would answer 6 (`4776c5`) if it were reached.
 
 Port: `moveLeaderQuestionDue` (`rules/leader_replacement.cpp`, through `unitLeaderRecordIdx`'s
-0044aed0 pick) and `BattleScreenInput::moveClick` / `resolveMoveLeaderQuestion` /
-`submitMoveClick`, at the original's points: kind 1 after `admitsAt` (`0045cd40`) and before
-`issueMoveOrder` (`0045bd70`), kind 0 and an unseen enemy's hex before `issueMoveOrder`. So the
-question comes before any `0045bd70` refusal (No_sir, NOTICE 167 / 668, the 0x74 offer), and a No
-reaches 416b7a's fall-through (an indirect weapon, or an unseen enemy) directly. The question box is the #48
+0044aed0 pick) and `BattleScreenInput::moveClick` / `resolveMoveLeaderQuestion` / `submitMoveClick`,
+at the original's points: kind 1 after `admitsAt` (`0045cd40`) and before `issueMoveOrder`
+(`0045bd70`), kind 0 and an unseen enemy's hex before `issueMoveOrder`. So the question comes before
+any `0045bd70` refusal (No_sir, NOTICE 167 / 668, the 0x74 offer), and a No reaches 416b7a's
+fall-through (an indirect weapon, or an unseen enemy) directly. The question box is the #48
 `kLeaderQuestion` modal with string 46; its title is not drawn. A unit with no resolved leader is
 not asked (the original would read whatever record index `-1` gives). An attached org's wounded
-commander is asked about, but Yes replaces the unit's own org's leader, so the next click asks
-again: faithful. Undo keeps the replacement: the original's one snapshot is taken when `0045bd70`
-submits the `'M'`, after the Yes, so it already holds the new leader; the port's deeper undo levels
-(an earlier formation toggle's) carry the unit's `leaderIdx` forward, as they do its `nameEdit`.
-An unseen enemy's hex asks too (`416aa5..416aec`): Yes goes to `0045bd70`, No to 416b7a's attack.
+commander is asked about; Yes replaces him (DEVIATION #460, below). Undo keeps the replacement: the
+original's one snapshot is taken when `0045bd70` submits the `'M'`, after the Yes, so it already
+holds the new leader; the port's deeper undo levels (an earlier formation toggle's) carry the unit's
+`leaderIdx` forward, as they do its `nameEdit`. An unseen enemy's hex asks too (`416aa5..416aec`):
+Yes goes to `0045bd70`, No to 416b7a's attack.
+
+#### Yes replaces the wounded attached commander (#460)
+
+**Original.** Yes calls `00462e60(-1, unit)` (`4754e4`), which takes the unit's own org (roster
+`+0x08`, `462e62..462e80`) whatever record the block read. When the wounded leader is the attached
+org's commander, the colonel is replaced instead, the commander stays at the same health, and every
+later move click asks again. Andy ruled this a bug (#460, option b).
+
+**Port.** `replaceMoveQuestionLeader` (`rules/leader_replacement.cpp`), called from
+`resolveMoveLeaderQuestion`:
+- No attached org, or one that is the unit's own (MCDL2 and MCDL4H's Campbell's Brigade carries its
+  own org): `selectAndReplaceLeader`, the original's `00462e60(-1, unit)`.
+- Otherwise the attached org goes through the same tiers as `00462e60(org, -1)`: `fillOrgCommand`
+  with `writeF18` false, so `00463600` applies with no unit and never writes f18. No `+0x90` or
+  `+0x94` write, as before.
+- **The HQ unit follows.** Every roster record (placed or pending) whose own org is the attached
+  org and whose leader was the outgoing commander then takes the new commander. Evidence that a
+  unit's leader is its own org's commander: 15,943 of 15,943 units in the shipped scenarios
+  (`.UDT` f6 = `.ORG` f5 of its f1 org); from battle 2 on `004ad3b0` copies org `+0x64` into the
+  unit's leader (pins-reload §6); and `00463600` writes the unit it is given (`46366f`). The corpus
+  has one such case: MCDL1's 42nd VA Reg carries Campbell's Brigade, whose own unit (1008) leads
+  with the same commander. Without the follow, clicking that unit would ask about the wounded man
+  and its Yes would replace the fresh commander. The other 3,148 attached orgs in the corpus have
+  no unit of their own, so no unit holds the outgoing commander (corpus survey:
+  `re/export/fix460-evidence/hq_corpus.py`). A unit of the attached org whose leader had already
+  diverged (an earlier tier-2 refill) keeps him, and a unit of another org never follows.
+- **The tier-2 refill keeps the original's unit -1.** 3,094 of 3,151 attached orgs have an empty
+  pool (2,269 divisions, 825 brigades), so tier 1 misses and tier 2 runs next: it promotes a
+  subordinate commander when one is at health 99 or more. The refill of his org passes unit -1
+  (`462ec8`), so that org's unit keeps the promoted man as its leader (for an attached brigade,
+  possibly the carrier's own colonel, who is then also the commander it carries). This is the chain's behaviour for every caller and is not
+  changed here.
+- Undo restores only the moved unit and carries its `leaderIdx` forward; orgs and other units are
+  not in the snapshot, so the replacement survives an undo.
+
+Tests: `leader_replacement_test.cpp` and `leader_question_screen_test.cpp`, tag `[fix460]`.
+Mutations: `re/export/fix460-evidence/mutate_460.py`.
 
 ## Stage 14 T1 fix round: terrain-value decomposition from u2 (Lane D) — PINNED; PORTED (T2B `eed7722`)
 
