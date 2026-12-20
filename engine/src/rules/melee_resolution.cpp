@@ -432,8 +432,7 @@ struct MeleeExchange {
         applyOrderHistory(state, a, -2);
         const MoraleOutcomeResult moved =
             relocateBrokenAttacker(state, att, attackerOutcome, ctx.attackerHex, ctx.targetHex, t, in.rolls);
-        result.supplyCaptured[1] += moved.supplyCaptured;  // counter 1: 6026d0
-        recordRoutFlight(in, result, att, moved.flight);
+        recordAttackerOutcome(in, result, att, moved);
         if (moved.kind != CombatOutcomeKind::kNone) {
             result.attackerOutcomeKind = moved.kind;
             result.attackerRetreatHexId = moved.retreatHexId;

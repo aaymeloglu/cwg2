@@ -45,6 +45,10 @@ struct AttackStepInputs {
     // The Firepower row's "after" sums when a wrapper has to take them before returning: the melee tails
     // sample ahead of their stat9 refresh (resolveMeleeAttack). Unset, resolveAttack samples on return.
     std::optional<FirepowerRowSums> firepowerAfter;
+    // A1 (0x519e3c, AttackResult::secondAttackerIdx), -1 without, and its own men-lost accumulator
+    // (0x519e5c): 00462190's casualty ratio is per slot. A0's is the rest of AttackResult::attackerCasualties.
+    int secondAttackerIdx = -1;
+    int secondAttackerCasualties = 0;
 };
 
 // A unit's men as 00462190's record copies and 0048f7a0 hold them: `in.menBeforeRemoval`'s entry for a
@@ -55,8 +59,8 @@ int menHeldAtTail(const AttackStepInputs& in, int unitIdx);
 // round(00465a20(unit) x k), k = 0.01, or 0.05 when the scenario `level=` ([0x4ec18c]) is 3. CR 1 setup
 // 00495ea0 takes the "before" sums (4961ef defenders, 496274 attackers) and 0048f7a0 the "after" sums
 // (48f867, 48f914), over the same slot arrays with no per-slot gate; 0048fb20 prints after - before
-// (48fe0f, 48ff8c). A trapped slot (+0xac 5) still holds its men at 0048f7a0 (menHeldAtTail). The port
-// has one attacker slot (the second, 0x519e3c, is an existing bound).
+// (48fe0f, 48ff8c). A trapped slot (+0xac 5) still holds its men at 0048f7a0 (menHeldAtTail). The attacker
+// slots are A0 and, when seeded, A1 (4961fd..496280, 48f8a7..48f94e).
 FirepowerRowSums reportFirepowerSums(const AttackStepInputs& in, const std::vector<int>& defenders);
 
 // Apply a rounded amount to one victim. 00462700 computes severity without
@@ -111,6 +115,11 @@ void recordDefenderRetreat(AttackResult& result, int unitIdx, const RetreatResol
 // man before the check. Returns true for a trapped or early-deleted slot.
 bool recordDefenderOutcome(AttackStepInputs& in, AttackResult& result, int unitIdx,
                            const MoraleOutcomeResult* morale);
+
+// 00498990's result for one attacker slot (relocateBrokenAttacker), into the result: the supply it handed over
+// (counter 1, 6026d0), its 00497760 record, and an AttackResult::AttackerBreak when it broke. A0's outcome
+// fields are the caller's.
+void recordAttackerOutcome(AttackStepInputs& in, AttackResult& result, int unitIdx, const MoraleOutcomeResult& moved);
 
 // 00497760 at an in-attack site (pins-rout-body.md §7): its record and notices join the attack's, in order; an early
 // delete's men join menBeforeRemoval, since the port leaves that removal for the attack's tail (DEVIATION

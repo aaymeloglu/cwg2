@@ -740,32 +740,34 @@ CombatOutcomeKind meleeSlotOutcomeKind(int slotOutcome) {
     }
 }
 
-MoraleDelta comboMoraleAndVp(int attackerMen, CombatOutcomeKind attackerOutcome,
-                            const std::vector<DefenderOutcomeInput>& defenderOutcomes,
-                            const CasualtyRatioInput& attackerCasualtyRatio,
+MoraleDelta comboMoraleAndVp(const std::vector<SlotOutcomeInput>& attackerOutcomes,
+                            const std::vector<SlotOutcomeInput>& defenderOutcomes,
+                            const std::vector<CasualtyRatioInput>& attackerCasualtyRatios,
                             const std::vector<CasualtyRatioInput>& defenderCasualtyRatios,
                             bool attackerDefenderSameSide) {
     // Casualty-ratio half (W2-A): each side's OWN ratioSum dampened by 0.75,
     // the OPPONENT's ratioSum added undampened -- `00462190.c:164-165`
     // (attacker write) / `:263-264` (defender write).
-    const int atkRatioSum = moraleRatioTerm(attackerCasualtyRatio);
+    const int atkRatioSum = moraleRatioSum(attackerCasualtyRatios);
     const int defRatioSum = moraleRatioSum(defenderCasualtyRatios);
 
     // Outcome-class half (W1-B, unchanged): the OPPONENT's own data at the
     // HIGH weight, minus this side's OWN data at the LOW weight. Each defender slot is rounded on its own
     // (462390..46240e).
-    int defendersHigh = 0, defendersLow = 0;
-    for (const DefenderOutcomeInput& d : defenderOutcomes) {
-        defendersHigh += roundHalfAway(d.men * moraleWeightHigh(d.outcome));
-        defendersLow += roundHalfAway(d.men * moraleWeightLow(d.outcome));
-    }
-    const int attackerClassAdj = defendersHigh - roundHalfAway(attackerMen * moraleWeightLow(attackerOutcome));
+    const auto weighed = [](const std::vector<SlotOutcomeInput>& slots, double (*weight)(CombatOutcomeKind)) {
+        int sum = 0;
+        for (const SlotOutcomeInput& slot : slots) sum += roundHalfAway(slot.men * weight(slot.outcome));
+        return sum;
+    };
+    const int defendersHigh = weighed(defenderOutcomes, moraleWeightHigh);
+    const int defendersLow = weighed(defenderOutcomes, moraleWeightLow);
+    const int attackerClassAdj = defendersHigh - weighed(attackerOutcomes, moraleWeightLow);
     // NOT `-attackerClassAdj` -- the two halves are not a zero-sum pair (an
     // earlier pass here mistakenly claimed they were; both terms can be
     // positive simultaneously, e.g. a mutual engagement where both sides
     // carry a nonzero outcome class -- matching the oracle screenshot's own
     // Attacker +22 / Defender +24, not a signed opposite pair).
-    const int defenderClassAdj = roundHalfAway(attackerMen * moraleWeightHigh(attackerOutcome)) - defendersLow;
+    const int defenderClassAdj = weighed(attackerOutcomes, moraleWeightHigh) - defendersLow;
     MoraleDelta out;
     out.attackerDelta = defRatioSum - roundHalfAway(atkRatioSum * kMoraleRatioDampenFactor) + attackerClassAdj;
     out.defenderDelta = atkRatioSum - roundHalfAway(defRatioSum * kMoraleRatioDampenFactor) + defenderClassAdj;
@@ -1454,7 +1456,7 @@ std::vector<int> fixupDefenderSet(const BattleState& state, int attackerIdx, int
 // even when 0048e740's attacker check (48f251) does not run. Port bound (#11): one attacker slot; the
 // second ([0x519e7c] == 2, A1 at 0x519e3c, seeded from the stack mate at 4960a2) is not modelled.
 struct BrokenSides {
-    std::vector<DefenderOutcomeInput> defenderOutcomes;
+    std::vector<SlotOutcomeInput> defenderOutcomes;
     bool defenders = true;
     bool attacker = false;
     int attackerSlot = 0;  // [0x519e48] at the tail: 00462190's attacker input (46231d..46237a)
@@ -1711,8 +1713,7 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
                                                                   result.defenderHexIdAtStart, t, in.rolls);
         result.attackerOutcomeKind = morale.kind;
         result.attackerRetreatHexId = morale.retreatHexId;
-        result.supplyCaptured[1] += morale.supplyCaptured;  // counter 1: 6026d0
-        recordRoutFlight(in, result, attackerIdx, morale.flight);
+        recordAttackerOutcome(in, result, attackerIdx, morale);
         broken.attacker = true;  // the one attacker slot's outcome is non-zero (48f51b)
     }
     // 0048dee0 has no attacker block, but runs 00498990(0) unconditionally (48e549..48e54c). A seed of 0 re-admits
@@ -1723,8 +1724,7 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
     if (result.dispatch == CombatDispatch::kShortNoReturn && attackerSlot == 2) {
         const MoraleOutcomeResult morale = relocateBrokenAttacker(state, attackerIdx, attackerSlot, attackerHexAtStart,
                                                                   result.defenderHexIdAtStart, t, in.rolls);
-        result.supplyCaptured[1] += morale.supplyCaptured;  // counter 1: 6026d0
-        recordRoutFlight(in, result, attackerIdx, morale.flight);
+        recordAttackerOutcome(in, result, attackerIdx, morale);
     }
     broken.attackerSlot = attackerSlot;
     return broken;
@@ -2012,7 +2012,9 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         // per REAL defender this loop actually processed (never a
         // fabricated per-unit split of the aggregate total).
         const int attackerMen = aggregateMen(attackerIdx);
-        const CasualtyRatioInput attackerCasualtyRatio{attacker.origMen, attackerMen, result.attackerCasualties};
+        const std::vector<SlotOutcomeInput> attackerOutcomes{{attackerMen, aggregateAttackerOutcome}};
+        const std::vector<CasualtyRatioInput> attackerCasualtyRatios{
+            {attacker.origMen, attackerMen, result.attackerCasualties - in.secondAttackerCasualties}};
         std::vector<CasualtyRatioInput> defenderCasualtyRatios;
         defenderCasualtyRatios.reserve(defenderCasualtiesByIdx.size());
         for (const auto& [defIdx, defCas] : defenderCasualtiesByIdx)
@@ -2029,7 +2031,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         // on an enemy-occupied hex.
         // 462390..46240e and 46257c..462668 weigh every slot, including the second
         // defender when only that unit broke. The primary still selects the side.
-        std::vector<DefenderOutcomeInput> defenderOutcomes;
+        std::vector<SlotOutcomeInput> defenderOutcomes;
         if (broken) {
             defenderOutcomes = std::move(broken->defenderOutcomes);
         } else {
@@ -2037,8 +2039,8 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
                 defenderOutcomes.push_back(
                     {aggregateMen(defenders[i]), meleeSlotOutcomeKind(result.defenderSlotOutcome[i])});
         }
-        const MoraleDelta morale = comboMoraleAndVp(attackerMen, aggregateAttackerOutcome, defenderOutcomes,
-                                                    attackerCasualtyRatio, defenderCasualtyRatios,
+        const MoraleDelta morale = comboMoraleAndVp(attackerOutcomes, defenderOutcomes,
+                                                    attackerCasualtyRatios, defenderCasualtyRatios,
                                                     /*attackerDefenderSameSide=*/result.friendlyFire);
         // 00462190:166-175: g_AttackerGlobalMoraleChange (the report's Morale/VPs
         // source, 0048fb20:113 / 00429a10:108) is inside the same-side gate.
@@ -2067,6 +2069,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     };
     for (int defenderIdx : defenders) result.defenderTrappedStrength += trappedStrength(defenderIdx);
     result.attackerTrappedStrength = trappedStrength(attackerIdx);
+    if (in.secondAttackerIdx >= 0) result.attackerTrappedStrength += trappedStrength(in.secondAttackerIdx);
     result.defenderCasualties += result.defenderTrappedStrength;
     result.attackerCasualties += result.attackerTrappedStrength;
 

@@ -881,9 +881,9 @@ TEST_CASE("00462190 weighs every defender slot's men by its own final slot outco
             return CasualtyRatioInput{u.origMen, u.men, before.units[size_t(idx)].men - u.men};
         };
         const auto slot = [&](int i) {
-            return DefenderOutcomeInput{st.units[size_t(i + 1)].men, meleeSlotOutcomeKind(r.defenderSlotOutcome[i])};
+            return SlotOutcomeInput{st.units[size_t(i + 1)].men, meleeSlotOutcomeKind(r.defenderSlotOutcome[i])};
         };
-        const auto morale = [&](const std::vector<DefenderOutcomeInput>& outcomes) {
+        const auto morale = [&](const std::vector<SlotOutcomeInput>& outcomes) {
             return comboMoraleAndVp(st.units[0].men, meleeSlotOutcomeKind(r.attackerSlotOutcome), outcomes,
                                     ratio(0), {ratio(1), ratio(2)});
         };

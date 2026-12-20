@@ -466,20 +466,32 @@ struct MoraleDelta {
     int attackerVp = 0;         // roundHalfAway(attackerPoolDelta * 0.1) -- vpHexValue/vpAccrued[attacker.side] +=
     int defenderVp = 0;         // roundHalfAway(defenderPoolDelta * 0.1) -- vpHexValue/vpAccrued[defender.side] +=
 };
-// One defender slot's outcome-class input: 00462190 weighs EVERY defender slot's men by that slot's own
-// outcome (462390..46240e, mirrored at 46257c..462668; audit F6).
-struct DefenderOutcomeInput {
+// One combat slot's outcome-class input: 00462190 weighs EVERY slot's men by that slot's own outcome, each
+// slot rounded on its own -- the attacker slots at 46231d..46238c / 4625f9..462668, the defender slots at
+// 462390..46240e / 46257c..462668 (audit F6). Its casualty-ratio half likewise sums one term per slot
+// (46224a..4622a7 attackers, 4622a9..462308 defenders).
+struct SlotOutcomeInput {
     int men = 0;
     CombatOutcomeKind outcome = CombatOutcomeKind::kNone;
 };
 // The weight class 00462190 reads from a melee slot outcome: 1, 2 and 5 weigh; any other value (the
 // 48cd74 quirk's men count included) weighs 0 (task-time pin).
 CombatOutcomeKind meleeSlotOutcomeKind(int slotOutcome);
-MoraleDelta comboMoraleAndVp(int attackerMen, CombatOutcomeKind attackerOutcome,
-                            const std::vector<DefenderOutcomeInput>& defenderOutcomes,
-                            const CasualtyRatioInput& attackerCasualtyRatio,
+// Over the attacker slots (A0, then A1 when 0048e740 seeded one: [0x519e7c] == 2) and the defender slots.
+MoraleDelta comboMoraleAndVp(const std::vector<SlotOutcomeInput>& attackerOutcomes,
+                            const std::vector<SlotOutcomeInput>& defenderOutcomes,
+                            const std::vector<CasualtyRatioInput>& attackerCasualtyRatios,
                             const std::vector<CasualtyRatioInput>& defenderCasualtyRatios,
                             bool attackerDefenderSameSide = false);
+// One attacker slot.
+inline MoraleDelta comboMoraleAndVp(int attackerMen, CombatOutcomeKind attackerOutcome,
+                                   const std::vector<SlotOutcomeInput>& defenderOutcomes,
+                                   const CasualtyRatioInput& attackerCasualtyRatio,
+                                   const std::vector<CasualtyRatioInput>& defenderCasualtyRatios,
+                                   bool attackerDefenderSameSide = false) {
+    return comboMoraleAndVp({{attackerMen, attackerOutcome}}, defenderOutcomes, {attackerCasualtyRatio},
+                            defenderCasualtyRatios, attackerDefenderSameSide);
+}
 
 // combat_DrlRecomputeUnitMorale (`FUN_00467860`, combat.md's Stage 8 Task 2
 // "CR 0x1c/0x1d dispatch topology + FUN_00467860 full unpack" section --
@@ -1050,6 +1062,11 @@ struct AttackResult {
     };
     std::vector<CounterBatteryShot> counterBatteryShots;
     bool counterBatteryFired() const { return !counterBatteryShots.empty(); }
+    // The second attacker slot A1 (0x519e3c): the attacker's stack mate, seeded only when this attack's own
+    // 0x6b answer was Yes and the attacker's hex holds two units (49601e..4960b8; #11 ruling B, DEVIATION
+    // #470). -1 otherwise. It shares the duel, checks and resolves after A0, and counts in 00462190, 0048f7a0
+    // and the Casualties row (attackerCasualties is the sum over both slots).
+    int secondAttackerIdx = -1;
     // Echo of the resolveAttack call's own attackerIdx, and the PRIMARY
     // defender (defenders[0] -- the SAME single-defender convention
     // attackerFirePowerDelta/defenderFirePowerDelta already use, combat.cpp's
@@ -1078,6 +1095,19 @@ struct AttackResult {
     // Clips and trapped notices follow every break, including a secondary
     // defender in exchange 1 before the primary breaks in exchange 2.
     std::vector<DefenderBreak> defenderBreaks;
+    // Each attacker slot 00498990 broke, in slot order (A0's 48b3c4 / 48cd46 / 48e549 / 48f4bd, then A1's
+    // 48f4bd): its outcome after the call, the hex 00497550 left it on and the ends of its entries in
+    // routFlights and routNotices, so the shell can present each slot's withdrawal (string 29, 498b53) or
+    // flight (498bc6) in turn. attackerOutcomeKind / attackerRetreatHexId below stay A0's.
+    struct AttackerBreak {
+        int unitIdx = -1;
+        CombatOutcomeKind kind = CombatOutcomeKind::kNone;  // kRetreat (slot 1) or kRout (slot 2)
+        int retreatHexId = -1;
+        bool fled = false;  // 497cdc in this resolution
+        std::size_t routFlightsEnd = 0;
+        std::size_t routNoticesEnd = 0;
+    };
+    std::vector<AttackerBreak> attackerBreaks;
     // The log and grind display the primary. Morale weighs each defender separately.
     CombatOutcomeKind defenderOutcomeKind = CombatOutcomeKind::kNone;
     int defenderRetreatHexId = -1;

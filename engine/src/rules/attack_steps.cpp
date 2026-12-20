@@ -46,6 +46,7 @@ FirepowerRowSums reportFirepowerSums(const AttackStepInputs& in, const std::vect
     };
     FirepowerRowSums sums;
     sums.attacker = term(in.attackerIdx);
+    if (in.secondAttackerIdx >= 0) sums.attacker += term(in.secondAttackerIdx);
     for (int defenderIdx : defenders) sums.defenders += term(defenderIdx);
     return sums;
 }
@@ -125,6 +126,15 @@ bool recordRoutFlight(AttackStepInputs& in, AttackResult& result, int unitIdx,
     if (flight->record.exit != RoutExit::kEarlyDelete) return false;
     in.menBeforeRemoval.emplace_back(unitIdx, flight->menBeforeRemoval);
     return true;
+}
+
+void recordAttackerOutcome(AttackStepInputs& in, AttackResult& result, int unitIdx, const MoraleOutcomeResult& moved) {
+    result.supplyCaptured[1] += moved.supplyCaptured;  // counter 1: 6026d0
+    recordRoutFlight(in, result, unitIdx, moved.flight);
+    if (moved.kind == CombatOutcomeKind::kNone) return;
+    const bool fled = moved.flight && moved.flight->record.exit == RoutExit::kFled;
+    result.attackerBreaks.push_back(
+        {unitIdx, moved.kind, moved.retreatHexId, fled, result.routFlights.size(), result.routNotices.size()});
 }
 
 bool recordDefenderOutcome(AttackStepInputs& in, AttackResult& result, int unitIdx,
