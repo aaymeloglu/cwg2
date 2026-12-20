@@ -398,8 +398,8 @@ remaining stand-in at these sites: `closestReachableHexToward`,
   Floods at 10 × distance, walks; within 9 hexes it repeats with
   `[0x4f40f8]` set.
 
-The port sends redirect-bound orders (6, 9, 0xa, and 3 for classes
-2..6/0xb/0xc, `redirectsBeforeSelectable`) straight to the funnel walk
+The port sends redirect-bound orders (6, 7, 9, 0xa, and 3 for classes
+2..6/0xb/0xc; `475b6f..475bc1`, `redirectsBeforeSelectable`) straight to the funnel walk
 instead of `00436230`. That is #17's stand-in for the whole tree, so these
 three sites are part of #17's port. The order-8 edge, case 8 and
 `00435700` are not in that tree (#454): porting them needs the attack-MP question
