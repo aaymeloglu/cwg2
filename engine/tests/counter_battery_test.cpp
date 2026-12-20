@@ -519,6 +519,7 @@ TEST_CASE("A1 exists only on this attack's own Yes from a two-unit hex (49601e..
     }
     SECTION("CR 1 refreshes A1's stat9 at setup (49620f / 496224)") {
         BattleModel model = stackedDuelModel(fx);
+        gunWillNotStand(model.state);  // no check, so no CR 0x1c at 48f28c either
         model.state.units[kMateIdx].stat9 = 1;
         REQUIRE(attack(fx, model.state, /*counterBattery=*/true).ok);
         CHECK(model.state.units[kMateIdx].stat9 != 1);
@@ -620,6 +621,20 @@ TEST_CASE("A1's 00498990(1): occupancy 2 refuses the own hex while A0 is still t
         CHECK(st.units[kMateIdx].supply == 0);
         CHECK(r.supplyCaptured[1] > 0);  // 497dad: the flight's in-attack arm
         CHECK(st.units[0].hexId == kAttackerHex);
+        // 00462190 weighs the routed mate in both deltas (46231d..46238c, 4625f9..462668).
+        const BattleUnit& battery = st.units[0];
+        const BattleUnit& mate = st.units[kMateIdx];
+        const BattleUnit& gun = st.units[1];
+        REQUIRE((mate.men > 0 && gun.men > 0));
+        const auto ratio = [](const BattleUnit& u, int menBefore) {
+            return CasualtyRatioInput{u.origMen, u.men, menBefore - u.men};
+        };
+        const MoraleDelta expected =
+            comboMoraleAndVp({{battery.men, CombatOutcomeKind::kNone}, {mate.men, CombatOutcomeKind::kRout}},
+                             {{gun.men, r.defenderOutcomeKind}}, {ratio(battery, 1000), ratio(mate, 1000)},
+                             {ratio(gun, 3000)});
+        CHECK(r.defenderMoraleChange == expected.defenderDelta);
+        CHECK(r.attackerMoraleChange == expected.attackerPoolDelta);
     }
     SECTION("the battery leaves first: the mate is admitted on its own hex and gives up two supply") {
         const auto [r, st] = run(1, 1);
@@ -710,4 +725,20 @@ TEST_CASE("A1 counts in 00462190, 0048f7a0 and the Casualties row", "[a1]") {
     const AttackResult rn = attack(fx, noMate.state, opts, rngNoMate);
     REQUIRE(rn.ok);
     CHECK(rs.attackerFirePowerDelta < rn.attackerFirePowerDelta);
+}
+
+TEST_CASE("The report's Firepower row sums both attacker slots (4961fd..496280, 48f8a7..48f94e)", "[a1]") {
+    DuelFixture fx;
+    BattleModel model = stackedDuelModel(fx);
+    FixedRng rng(20);
+    const StatRollInputs rolls{0, 0, nullptr};
+    const LiveRuleTables live{fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx};
+    AttackStepInputs in{model.state, live, rng, rolls, 0, nullptr, {}, {}, {}};
+    const int battery = reportFirepowerSums(in, {}).attacker;
+    in.attackerIdx = kMateIdx;
+    const int mate = reportFirepowerSums(in, {}).attacker;
+    REQUIRE((battery > 0 && mate > 0));
+    in.attackerIdx = 0;
+    in.secondAttackerIdx = kMateIdx;
+    CHECK(reportFirepowerSums(in, {}).attacker == battery + mate);
 }
