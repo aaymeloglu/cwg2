@@ -84,3 +84,8 @@ bridge-tail-not-done: killed by river_screen_test.cpp
 bridge-tail-no-skip: killed by river_screen_test.cpp
 bridge-tail-on-engineer: killed by river_screen_test.cpp
 bridge-order-tail-run: killed by river_screen_test.cpp
+== 2026-12-19 20:42 at 64cea9b: fort-centre-no-rebuild fort-neighbours-no-rebuild abatis-build-no-rebuild
+baseline [stage333]: 37 test cases pass
+fort-centre-no-rebuild: killed by river_works_corpus_test.cpp
+fort-neighbours-no-rebuild: SURVIVED
+abatis-build-no-rebuild: killed by river_works_corpus_test.cpp

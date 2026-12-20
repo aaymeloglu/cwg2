@@ -118,6 +118,11 @@ MUTANTS = {
     "word-first-base-only": [(RT, "        if (tile.id == hex.tileId) {  // 4129cc", "        if (!baseSeen && tile.id == hex.tileId) {  // 4129cc")],
     "word-no-break": [(RT, *cut("        if (baseSeen && (hex.list3.empty() || hex.list3[0] == kNoOverlayId)) break;  // 412a04..412a15\n"))],
     "word-base-rows-as-overlays": [(RT, *cut("        if (tile.overlayClass == 0) continue;  // 412a17..412a5f\n"))],
+    # P333-R1 fold: FortPatch and buildAbatis rebuild the words with 00412950
+    "fort-centre-no-rebuild": [(AS, *cut("        overlay::rebuildTerrainWord(centre, tiles);\n"))],
+    # Not a mutant: the neighbours' rebuild. A retiled neighbour keeps its fort or ruin bit and every CD fort
+    # row carries only that bit, so "fort-neighbours-no-rebuild" survived; it replaces placeOverlay's OR.
+    "abatis-build-no-rebuild": [(AS, "    overlay::rebuildTerrainWord(hex, tiles);  // 00412950\n", "")],
     # 004bc390 case order, probe and replay
     "case-fort-first": [(AS, "    if (u2 & kRiver) return (u2 & kPontoonTerrFxBit) ? EngineerWork::kDismantlePontoon : EngineerWork::kBuildPontoon;\n    if (u2 & kFort) return EngineerWork::kRuinFort;\n",
                          "    if (u2 & kFort) return EngineerWork::kRuinFort;\n    if (u2 & kRiver) return (u2 & kPontoonTerrFxBit) ? EngineerWork::kDismantlePontoon : EngineerWork::kBuildPontoon;\n")],

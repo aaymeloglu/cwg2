@@ -37,40 +37,25 @@ void stripAbatisAt(BattleState& state, ScenarioMap& liveMap, const TileInfoTable
 
 namespace {
 constexpr unsigned kFort = 0x10, kRuin = 0x20000, kRiver = kRiverTerrFxBit;
-using overlay::matches;
-
-// 00499b40, with the placed tile's bit added to u2 as 00412950's rebuild would.
-bool placeOverlay(MapHex& hex, const TileInfoRow& tile, const TileInfoTable& tiles) {
-    if (!overlay::place(hex, tile, tiles)) return false;
-    hex.u2 |= int(tile.terrFx);
-    return true;
-}
 
 bool buildAbatis(MapHex& hex, const TileInfoTable& tiles) {
     if (hex.u2 & kAbatisTerrFxBit) return false;
     if (!overlay::placeAbatis(hex, tiles)) return false;
-    hex.u2 |= int(kAbatisTerrFxBit);
+    overlay::rebuildTerrainWord(hex, tiles);  // 00412950
     return true;
 }
 
-bool retileFort(MapHex& hex, const TileInfoTable& tiles, unsigned bit) {
-    for (const auto& tile : tiles.rows) {
-        if (!(tile.terrFx & bit) || !overlay::baseMatches(tile, hex)) continue;
-        if (!matches(tile.pattern, hex.u4) && !matches(tile.pattern, hex.u4, true)) continue;
-        if (!std::any_of(tile.roadPatterns.begin(), tile.roadPatterns.end(),
-                         [&](int road) { return matches(road, hex.roadCode); })) continue;
-        if (matches(tile.fortPattern, hex.u17, false, true)) return placeOverlay(hex, tile, tiles);
-    }
-    return false;
-}
-
-// 0040ca10 then 0040d710. Work on seven copies so a failed tile lookup
-// cannot leak a partial change, including from the button's silent probe.
+// 0040ca10 then 0040d710, each retiling through 0040d150 (intact) or 0040dad0 (ruined), the port's
+// overlay::placeFort, and 00412950 then rebuilding the terrain words. Work on seven copies so a failed
+// tile lookup cannot leak a partial change, including from the button's silent probe.
 struct FortPatch {
     MapHex centre;
     std::array<std::optional<MapHex>, 6> neighbours;
 
-    bool prepare(const ScenarioMap& map, const TileInfoTable& tiles, int id) {
+    bool prepare(const ScenarioMap& map, const TileInfoTable& tiles, const TransFxTable& trans, int id) {
+        const auto retile = [&](MapHex& hex, unsigned bit) {
+            return overlay::placeFort(hex, tiles, trans, mhxCodeDigits(hex.u17), bit);
+        };
         const auto* original = hexAt(map, id);
         if (!original || original->hexId != id || !(original->u2 & kFort)) return false;
         centre = *original;
@@ -91,7 +76,7 @@ struct FortPatch {
         for (int connected : {0, 1}) {
             code[0] = connected * 2;
             centre.u17 = overlay::encode(code);
-            if (connected && !retileFort(centre, tiles, kRuin)) return false;
+            if (connected && !retile(centre, kRuin)) return false;
             for (size_t d = 0; d < around.size(); ++d) {
                 if (!neighbours[d]) continue;
                 auto& hex = *neighbours[d];
@@ -99,10 +84,12 @@ struct FortPatch {
                 pattern[(d + 3) % 6 + 1] = connected;
                 hex.u17 = overlay::encode(pattern);
                 if (connected && !pattern[0]) continue;
-                if ((hex.u2 & (kFort | kRuin)) && !retileFort(hex, tiles, (hex.u2 & kFort) ? kFort : kRuin))
-                    return false;
+                if ((hex.u2 & (kFort | kRuin)) && !retile(hex, (hex.u2 & kFort) ? kFort : kRuin)) return false;
             }
         }
+        overlay::rebuildTerrainWord(centre, tiles);
+        for (auto& hex : neighbours)
+            if (hex) overlay::rebuildTerrainWord(*hex, tiles);
         return true;
     }
 
@@ -123,9 +110,10 @@ void recordHex(std::vector<int>& ids, int id) {
     if (at == ids.end() || *at != id) ids.insert(at, id);
 }
 
-bool ruinFort(BattleState& state, ScenarioMap& map, const TileInfoTable& tiles, int id) {
+bool ruinFort(BattleState& state, ScenarioMap& map, const TileInfoTable& tiles, const TransFxTable& trans,
+              int id) {
     FortPatch patch;
-    if (!patch.prepare(map, tiles, id)) return false;
+    if (!patch.prepare(map, tiles, trans, id)) return false;
     patch.commit(map, &state);
     recordHex(state.ruinedFortHexes, id);
     return true;
@@ -137,7 +125,7 @@ void captureWorks(BattleState& state, ScenarioMap& map, const TileInfoTable& til
     const auto* hex = hexAt(map, id);
     if (!hex) return;
     if ((hex->u2 & kFort) && trans.find((unsigned(hex->u2) & ~kFort) | kRuin))
-        ruinFort(state, map, tiles, id);
+        ruinFort(state, map, tiles, trans, id);
     stripAbatisAt(state, map, tiles, id);
 }
 
@@ -156,7 +144,7 @@ bool canWorkAt(const ScenarioMap& map, const TileInfoTable& tiles, const TransFx
     case EngineerWork::kBuildPontoon: return buildPontoon(map, candidate, tiles, trans);
     case EngineerWork::kDismantlePontoon: return dismantlePontoon(map, candidate, tiles, trans);
     case EngineerWork::kRuinFort:
-        return trans.find((unsigned(hex->u2) & ~kFort) | kRuin) && FortPatch{}.prepare(map, tiles, id);
+        return trans.find((unsigned(hex->u2) & ~kFort) | kRuin) && FortPatch{}.prepare(map, tiles, trans, id);
     case EngineerWork::kClearAbatis: return true;
     case EngineerWork::kBuildAbatis:
         return trans.find(unsigned(hex->u2) | kAbatisTerrFxBit) && buildAbatis(candidate, tiles);
@@ -171,7 +159,7 @@ bool engineerWorkAt(BattleState& state, ScenarioMap& map, const TileInfoTable& t
     switch (engineerWorkCase(*hex)) {
     case EngineerWork::kBuildPontoon:
     case EngineerWork::kDismantlePontoon: return workRiver(&state, map, tiles, trans, id);
-    case EngineerWork::kRuinFort: return ruinFort(state, map, tiles, id);
+    case EngineerWork::kRuinFort: return ruinFort(state, map, tiles, trans, id);
     case EngineerWork::kClearAbatis: stripAbatisAt(state, map, tiles, id); return true;
     case EngineerWork::kBuildAbatis: break;
     }
@@ -187,7 +175,7 @@ bool applyTerrainChanges(ScenarioMap& map, const TileInfoTable& tileInfo, const 
         FortPatch patch;
         const auto* hex = hexAt(map, id);
         if (!hex || !trans.find((unsigned(hex->u2) & ~kFort) | kRuin)) return false;
-        if (!patch.prepare(map, tileInfo, id)) return false;
+        if (!patch.prepare(map, tileInfo, trans, id)) return false;
         patch.commit(map, nullptr);
     }
     for (int id : state.abatisBuiltHexes) {

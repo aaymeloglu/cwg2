@@ -138,8 +138,8 @@ Ported in `rules/river_works.cpp` (`buildPontoon`, `dismantlePontoon`,
   is flagged done (`0044a630`), and with Auto-Select on (and no autoplay)
   Skip is sent, which flags the new selection done and moves on. With no
   record after the Engineer the slot is stale with MP 0, so only the Skip
-  follows. Ported faithfully (`BattleScreen::finishBridge`); whether it is
-  a harmless quirk awaits a ruling, since the record can be an enemy unit.
+  follows. Ported faithfully (`BattleScreen::finishBridge`): ruled harmless
+  quirk (coordinator, run 2026-12-19), though the record can be an enemy unit.
   The earlier pin's "no MP changes" was wrong.
 - **The deleted Engineer.** `0046c670` records its men in its org through
   `004ae1d0` (f14 men, f23 the combat counter, f24 1) before the roster
