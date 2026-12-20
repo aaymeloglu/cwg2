@@ -1504,16 +1504,16 @@ void resolveCounterBattery(AttackStepInputs& in, int attackerIdx, int attackerHe
             if (indirect)  // 48ef3a..48efc8: LOS from the gun to the attacker's hex, the attacker slot's spotting
                 power *= indirectFireMultiplier(true, victim.spotted,
                                                 losUnitToHex(state, gunIdx, attackerHex, t.map, t.transFx));
-            if (victim.men <= 0) continue;
             // 00462700(A, D, amount, AO, 0, 0) and 00462a60(A, frac, 1, 99999, 0, ...): Prepared cover
-            // eligible, the attacker's casualties, the leader always rolled.
+            // eligible, the attacker's casualties, the leader always rolled. Nothing tests the attacker's men
+            // (48efcc..48f0ac): a second gun still shoots, rolls and wears an attacker the first destroyed.
             const ShotResult shot = fireShot(in, gunIdx, victimIdx, roundHalfAway(power),
                                              SeverityInputs{.victimSlotOutcome = attackerSlotOutcomes[j]},
                                              /*leaderArg=*/99999, /*leaderRearBonus=*/false,
                                              &result.attackerCasualties);
             tallyLeaderCasualty(result, shot.casualties, /*victimIsAttacker=*/true);
-            if (state.units[size_t(victimIdx)].men > 0)  // 48f05b / 48f070
-                applyHotLeadStatDamage(state, victimIdx, TerrainDamageClass::kAttack, shot.severity, in.rolls);
+            applyHotLeadStatDamage(state, victimIdx, TerrainDamageClass::kAttack, shot.severity,
+                                   in.rolls);  // 48f05b / 48f070
         }
         // 48f0fa refreshes [0x519e38 + 4 * slots], the stale A1 cell with one slot; A0's own check refreshes
         // it (48f28c).

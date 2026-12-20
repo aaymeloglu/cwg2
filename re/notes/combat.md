@@ -8449,8 +8449,8 @@ for Stage 16 beyond the `+0xac == 5` attacker deletion that follows from Q6/Q9.
 11. **`0048e740` has no ordinary return fire.** The attacker takes casualties only in the
     counter-battery block, which needs the defending side's "yes" to modal `0x6b` (the AI says
     yes ≈ 91 %, withdraws ≈ 4 % at `0x6a`). The `48e9a3` shots are dead but draw `rand()`. The
-    port's `kRangedMutual` return round has no counterpart outside #11; removing it changes
-    every ranged attack's attacker casualties (Q16). Ruling needed with #11's scope.
+    port's `kRangedMutual` return round had no counterpart; the counter-battery port (#11)
+    removed it (Q16, "Counter-battery question and duel").
 12. **Two-defender fire**: one AF against D0 split ×1.5/×0.5 in melee, the ranged forward fire
     computed once and reused; every melee defender fires; `0048aba0` charges D1 with D0's
     fraction (Q3, Q11). Fidelity ruling if two-unit hexes matter.
@@ -9255,8 +9255,8 @@ Facts derived at task time (1D, `t1/V-ranged/raw-48e740.txt`):
   (what `00463df0`/`00463f20` return at 0 men is U). Port bound: such a defender counts as broken. Since
   Stage 41 this also decides the `+0xd4` L18 step (`stepCombatCounters`): the original can give a killed
   Range > 1 defender the +1 (`00463f20` has no `+0xbc` read; `4641b4` returns 0 before any strength term).
-- `48f0fa` is CR 0x1c on the attacker slot inside the counter-battery block (the port's return round,
-  its stand-in, refreshes the attacker likewise); `0048e740` has no tail refresh of the attacker.
+- `48f0fa` is CR 0x1c inside the counter-battery block, on the stale A1 cell when one slot attacks
+  ("Counter-battery question and duel", step 6); `0048e740` has no tail refresh of the attacker.
 - Constants (raw PE): `[0x4ea478]` = 0.25, `[0x4ea480]` = 1/6 (the `0048dee0` entry-`+0xac` fire scale,
   `fmul` at `48e14c` / `48e173`), `[0x4ea498]` = 1.5 (A1 below).
 
@@ -9317,8 +9317,7 @@ Original pins:
   instruction between `48ea4f` (`xor ebx, ebx`) and `48ec5a` writes `ebx`.
 - **#73 (B2).** `48ed5d`/`48ed6d` follow the defender CR 0x1c pass (`48ed22..48ed53`) and precede the −1
   at `48ed75`; `48e34d`/`48e35d` follow the CR 0x1c pass (`48e312..48e343`) and precede the −1 at
-  `48e365`. The port's return round (its counter-battery stand-in, `48eda6..48f131`) now runs after the
-  pair, as the block it stands in for does.
+  `48e365`. The port's counter-battery block (`48eda6..48f131`, #11) runs after the pair.
 
 Both wrappers compute the shot once against D0, as recorded under the Stage 16 T1 supply-order
 facts. See Shared forward fire below for the second slot.
@@ -9803,7 +9802,10 @@ short wrapper `0048dee0` has neither the block nor return fire.
 through the same pending defender question (`BattleScreenInput::
 askCounterBattery`), so a human defender answers during a computer
 turn and both computer seats roll. `resolveCounterBattery` is the
-block with one attacker slot: it skips the shot on a destroyed
-attacker, and refreshes nothing at step 6. The 0x6b answer is not
+block with one attacker slot. Like the bytes it never tests the
+attacker's men, so a second gun still shoots at and wears an attacker
+the first destroyed (the port's own `menKilled > 0` gate in
+`applyCasualtySeverity` skips that shot's leader roll). It refreshes
+nothing at step 6. The 0x6b answer is not
 kept for a later melee, and the second animation pair
 (`490f9b..4911c7`, #308) is not drawn.

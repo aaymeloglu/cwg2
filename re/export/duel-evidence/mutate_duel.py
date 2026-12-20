@@ -37,7 +37,8 @@ HALF = "            if (j < predictions.size() && predictions[j] != MoraleOutcom
 STACK = "            power *= rangedTargetMultiplier(attackerSlots.size(), weaponIntCol(victim, t.weapons, \"Range\", 0),\n"
 INDIRECT = "            if (indirect)  // 48ef3a"
 LEADER = "                                             /*leaderArg=*/99999, /*leaderRearBonus=*/false,\n"
-HOTLEAD = "            if (state.units[size_t(victimIdx)].men > 0)  // 48f05b / 48f070\n                applyHotLeadStatDamage("
+HOTLEAD = "            applyHotLeadStatDamage(state, victimIdx, TerrainDamageClass::kAttack, shot.severity,\n"
+SHOT = "            // 00462700(A, D, amount, AO, 0, 0) and 00462a60"
 PAY = "        payOneSupply(state.units[size_t(gunIdx)]);  // 48f110..48f11e\n"
 DESTROY = "    if (state.units[size_t(attackerIdx)].men <= 0) result.attackerOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;\n}\n\n// The ranged and short"
 CLIP = "    if (!in.defenderCounterFired) return;\n"
@@ -76,7 +77,9 @@ MUTANTS = {
     "stack-term-dropped": (F, [(COMBAT, STACK, STACK.replace("attackerSlots.size()", "0"))]),
     "indirect-term-dropped": (F, [(COMBAT, INDIRECT, "            if (false)  // 48ef3a")]),
     "leader-not-rolled": (F, [(COMBAT, LEADER, LEADER.replace("99999", "1"))]),
-    "hotlead-dropped": (F, [(COMBAT, HOTLEAD, "            if (false)  // 48f05b / 48f070\n                applyHotLeadStatDamage(")]),
+    "hotlead-dropped": (F, [(COMBAT, HOTLEAD, "            if (false) applyHotLeadStatDamage(state, victimIdx, TerrainDamageClass::kAttack, shot.severity,\n")]),
+    "hotlead-needs-men": (F, [(COMBAT, HOTLEAD, "            if (victim.men > 0) applyHotLeadStatDamage(state, victimIdx, TerrainDamageClass::kAttack, shot.severity,\n")]),
+    "dead-attacker-skipped": (F, [(COMBAT, SHOT, "            if (victim.men <= 0) continue;\n" + SHOT)]),
     "supply-not-paid": (F, [(COMBAT, PAY, "")]),
     "destroyed-not-flagged": (F, [(COMBAT, DESTROY, DESTROY.replace("    if (state.units[size_t(attackerIdx)].men <= 0) result.attackerOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;\n", ""))]),
     # Presentation: the counter-fire clip (48ee06) only after the block
@@ -91,8 +94,7 @@ MUTANTS = {
     "no-question-after-ai-0x6a": (F, [(ATTACK, FIN, "    return commitAttack(unitIdx, toHexId, opts);\n}\n")]),
     "answer-inverted": (F, [(ATTACK, ANSWER, "        pending.options.counterBattery = !yes;\n")]),
     "no-question-after-human-no": (F, [(ATTACK, AFTER_NO, "    return commitAttack(pending.unitIdx, pending.aimedHex, pending.options);\n")]),
-    # Not mutants: `victim.men <= 0` skips a destroyed A1 slot and cannot be reached with one slot; the shell's
-    # aimed hex (toHexId) differs from the impact only on a scattered indirect shot, which the rules test
+    # Not a mutant: the shell's aimed hex (toHexId) differs from the impact only on a scattered indirect shot, which the rules test
     # "the range test reads the aimed hex" covers through counterBatteryCandidate.
 }
 

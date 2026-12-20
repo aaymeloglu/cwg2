@@ -2,6 +2,7 @@
 // and duel").
 #include <catch2/catch_test_macros.hpp>
 
+#include <utility>
 #include <vector>
 
 #include "battle/battle_model.h"
@@ -204,6 +205,23 @@ TEST_CASE("The duel hits the attacker only after a Yes, costs the gun one supply
     }
 }
 
+TEST_CASE("A second gun still shoots at an attacker the first destroyed: nothing tests its men (48efcc..48f0ac)",
+          "[duel11]") {
+    DuelFixture fx;
+    const auto wear = [&](BattleModel model) {
+        model.state.units[0].men = 1;
+        const AttackResult r = attack(fx, model.state, /*counterBattery=*/true);
+        REQUIRE(r.ok);
+        const BattleUnit& a = model.state.units[0];
+        CHECK(a.men == 0);
+        return std::pair{a.stat7, a.stat8};
+    };
+    const auto [oneStat7, oneStat8] = wear(duelModel(fx));
+    const auto [twoStat7, twoStat8] = wear(duelModel(fx, {{2001, 1, kGunHex, 9001, 505, 3000}}));
+    CHECK(twoStat8 < oneStat8);  // the second shot's hot-lead (004674e0 / 00467640)
+    CHECK(twoStat7 < oneStat7);
+}
+
 TEST_CASE("Every Range > 1 slot fires once the gun answered, whatever its formation or supply, and draws "
           "one 004654d0 roll; a Range-1 slot does not (48edbe, 48ee24)", "[duel11]") {
     DuelFixture fx;
@@ -314,3 +332,4 @@ TEST_CASE("The duel's amount: DO[0]'s outcome scale and x0.5, the lone-artillery
         CHECK(check(model, 1.5 * 0.7) == 0);
     }
 }
+
