@@ -108,8 +108,8 @@ void CombatLog::writeLine(const std::string& line) {
 }
 
 void CombatLog::logAttack(int turn, int half, const std::string& attackerLabel,
-                          const std::string& defenderLabel, const AttackResult& result,
-                          int attackerStat9, int defenderStat9) {
+                          const std::string& defenderLabel, const std::string& secondAttackerLabel,
+                          const AttackResult& result, int attackerStat9, int defenderStat9) {
     if (!out_.is_open()) return;
     const std::string stamp = turnHalfStamp(turn, half);
     writeLine("ATK|" + stamp + "|att=" + std::to_string(result.attackerIdx) + "(" + attackerLabel +
@@ -135,6 +135,11 @@ void CombatLog::logAttack(int turn, int half, const std::string& attackerLabel,
         writeLine("BRK|" + stamp + "|side=att|unit=" + std::to_string(result.attackerIdx) + "(" +
                   attackerLabel + ")|outcome=" + outcomeKindStr(result.attackerOutcomeKind) +
                   "|toHex=" + std::to_string(result.attackerRetreatHexId));
+    }
+    for (const AttackResult::AttackerBreak& b : result.attackerBreaks) {
+        if (b.unitIdx != result.secondAttackerIdx || b.unitIdx < 0) continue;
+        writeLine("BRK|" + stamp + "|side=att|unit=" + std::to_string(b.unitIdx) + "(" + secondAttackerLabel +
+                  ")|outcome=" + outcomeKindStr(b.kind) + "|toHex=" + std::to_string(b.retreatHexId));
     }
     if (result.defenderOutcomeKind != CombatOutcomeKind::kNone) {
         writeLine("BRK|" + stamp + "|side=def|unit=" + std::to_string(result.defenderIdx) + "(" +

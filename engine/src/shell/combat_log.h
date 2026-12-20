@@ -100,9 +100,12 @@ public:
 
     // One ATK line for the resolved attack, then (melee dispatches only) one
     // MELEE line, then one DEC line per AttackResult::decrementLog record, then
-    // 0-2 BRK lines (one per side whose AttackResult::{attacker,defender}
+    // 0-3 BRK lines (one per side whose AttackResult::{attacker,defender}
     // OutcomeKind != kNone -- the shared rout/retreat/destroy outcome domain,
-    // presentation.h's own CombatOutcomeKind). No-op (not even a partial write) when !isOpen().
+    // presentation.h's own CombatOutcomeKind -- with the second attacker slot A1's
+    // own line, from its AttackResult::attackerBreaks entry, between them).
+    // `secondAttackerLabel` names A1 (AttackResult::secondAttackerIdx); it is unused
+    // without one. No-op (not even a partial write) when !isOpen().
     // `attackerStat9`/`defenderStat9` (Stage 8 W2-C): the POST-attack stat9
     // of each side (combatLogStat9For above, read by the caller AFTER
     // resolveAttack) -- the owner's playtest showed `morale=att:0/def:0` on
@@ -110,7 +113,8 @@ public:
     // see the underlying stat9 trajectory across a battle; this surfaces
     // the absolute value alongside it.
     void logAttack(int turn, int half, const std::string& attackerLabel, const std::string& defenderLabel,
-                   const AttackResult& result, int attackerStat9, int defenderStat9);
+                   const std::string& secondAttackerLabel, const AttackResult& result, int attackerStat9,
+                   int defenderStat9);
     // One MOV line for a SUCCESSFUL move order (BattleScreenInput::
     // issueMoveOrder only calls this on `result.ok` -- an executed order, not
     // every attempt). `outcomeCodeBefore`/`outcomeCodeAfter` surface

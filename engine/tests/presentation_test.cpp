@@ -363,6 +363,56 @@ TEST_CASE("Each defender keeps its own clip pair before the attacker", "[stack32
     CHECK(clipsOnly(buildCombatPresentation(in, video, rng)) == want);
 }
 
+TEST_CASE("#11: A1's 00498990(1) clip follows A0's, with A1's own type; the counter-fire leaderkilled clip keeps "
+          "A0's type whoever's leader fell [RE 48f42f..48f4cf, 498b38, 497cdc, 48f0d9]",
+          "[a1shell]") {
+    // A0 is a battery (type 2), A1 its infantry stack mate (type 0). Type-2 rows are named for A0.
+    VideoTable video = makeFullVideoTable();
+    const auto addTyped = [&](int unitType, VideoAction action, VideoTerrain terrain, std::string clip) {
+        VideoClipRow row;
+        row.side = kAtk;
+        row.unitType = unitType;
+        row.action = action;
+        row.terrain = terrain;
+        row.clips = {std::move(clip)};
+        video.rows.push_back(std::move(row));
+    };
+    addTyped(2, VideoAction::kAttackerFires, VideoTerrain::kWoods, "a0fires.smk");
+    addTyped(2, VideoAction::kLeaderKilled, VideoTerrain::kWoods, "a0leader.smk");
+    addTyped(2, VideoAction::kRetreat, VideoTerrain::kGrass, "a0retreat.smk");
+    addTyped(2, VideoAction::kRout, VideoTerrain::kGrass, "a0rout.smk");
+    addTyped(0, VideoAction::kRetreat, VideoTerrain::kWoods, "a1retreat.smk");
+    addTyped(0, VideoAction::kRout, VideoTerrain::kGrass, "a1rout.smk");
+    CombatPresentationInput in = baseInput();
+    in.dispatch = CombatDispatch::kRangedMutual;
+    in.attackerUnitType = 2;
+    in.counterFire = {{.unitType = 0, .attackerLeaderKilled = true}};  // A1's leader, say: 48f0d9 pushes A0
+    const std::string gun = clipName(kDef, VideoAction::kAttackerFires, VideoTerrain::kGrass);
+    const auto clips = [&] {
+        FixedVariantRng rng(0);
+        return clipsOnly(buildCombatPresentation(in, video, rng));
+    };
+    SECTION("battery withdraws, mate routs") {
+        in.attackerOutcome = {CombatOutcomeKind::kRetreat, VideoTerrain::kGrass, VideoTerrain::kGrass};
+        in.secondAttackerOutcome = SlotPresentation{kAtk, 0, {CombatOutcomeKind::kRout, VideoTerrain::kGrass}};
+        CHECK(clips() == std::vector<std::string>{"a0fires.smk", gun, "a0leader.smk", "a0retreat.smk", "a1rout.smk"});
+    }
+    SECTION("battery routs, mate withdraws to its own placement hex") {
+        in.attackerOutcome = {CombatOutcomeKind::kRout, VideoTerrain::kGrass};
+        in.secondAttackerOutcome =
+            SlotPresentation{kAtk, 0, {CombatOutcomeKind::kRetreat, VideoTerrain::kGrass, VideoTerrain::kWoods}};
+        CHECK(clips() == std::vector<std::string>{"a0fires.smk", gun, "a0leader.smk", "a0rout.smk", "a1retreat.smk"});
+    }
+    SECTION("battery holds, mate withdraws") {
+        in.secondAttackerOutcome =
+            SlotPresentation{kAtk, 0, {CombatOutcomeKind::kRetreat, VideoTerrain::kGrass, VideoTerrain::kWoods}};
+        CHECK(clips() == std::vector<std::string>{"a0fires.smk", gun, "a0leader.smk", "a1retreat.smk"});
+    }
+    SECTION("no A1 break") {
+        CHECK(clips() == std::vector<std::string>{"a0fires.smk", gun, "a0leader.smk"});
+    }
+}
+
 TEST_CASE("buildCombatPresentation: kNone outcome queues nothing for that role") {
     const VideoTable video = makeFullVideoTable();
     CombatPresentationInput in = baseInput();

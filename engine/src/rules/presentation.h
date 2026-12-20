@@ -38,11 +38,13 @@ struct CombatOutcome {
     VideoTerrain retreatHexTerrain = VideoTerrain::kGrass;
 };
 
-struct DefenderPresentation {
+// One broken slot that is not the primary attacker, with its own side and VIDEO.TXT unit type: a defender
+// slot (00498be0, then 00497760) or the second attacker slot A1 (00498990(1)).
+struct SlotPresentation {
     VideoSide side;
     int unitType;
     CombatOutcome outcome;
-    bool retreatBeforeRout = false;  // 498f61, independent of the flight exit (#291)
+    bool retreatBeforeRout = false;  // defenders only: 498f61, independent of the flight exit (#291)
 };
 
 // Every fact buildCombatPresentation needs, already reduced to VIDEO.TXT's
@@ -98,8 +100,11 @@ struct CombatPresentationInput {
     };
     std::vector<CounterFire> counterFire;
 
-    CombatOutcome attackerOutcome;
-    std::vector<DefenderPresentation> defenderOutcomes;  // resolution order, before the attacker
+    CombatOutcome attackerOutcome;                     // A0, with attackerSide / attackerUnitType
+    std::vector<SlotPresentation> defenderOutcomes;    // resolution order, before the attacker slots
+    // A1's 00498990(1) clip, after A0's (48f42f..48f4cf runs the slots in order): its Retreat clip (498b38)
+    // or its flight's Rout clip (497cdc). Absent when A1 did not break (#11 ruling B).
+    std::optional<SlotPresentation> secondAttackerOutcome;
 
     // g_VideoClipsEnabled (av.md's `&Video Clips` toggle). false -> empty
     // clip list, modal only (matching video_PlayQueuedClips's own toggle
