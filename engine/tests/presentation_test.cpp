@@ -203,7 +203,7 @@ TEST_CASE("buildCombatPresentation kRangedMutual: counter-fire role-flip + hex a
 }
 
 TEST_CASE("buildCombatPresentation kRangedMutual: no counter-battery block, no counter-fire clip and no "
-          "attacker leaderkilled (48ee06 and 48f0d9 sit inside 48eda6..48f131, #11)") {
+          "attacker leaderkilled (48ee06 and 48f0d9 sit inside 48eda6..48f131, #11)", "[duel11]") {
     const VideoTable video = makeFullVideoTable();
     CombatPresentationInput in = baseInput();
     in.dispatch = CombatDispatch::kRangedMutual;

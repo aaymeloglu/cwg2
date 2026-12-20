@@ -774,7 +774,7 @@ TEST_CASE("resolveAttack: an ordinary melee is ONE exchange -- the defender's te
 }
 
 TEST_CASE("resolveAttack: neither kShortNoReturn nor kRangedMutual's forward exchange wears the attacker via "
-          "hot-lead; only the melee volleys and 0048e740's counter-battery block do (48f05b / 48f070, #11)") {
+          "hot-lead; only the melee volleys and 0048e740's counter-battery block do (48f05b / 48f070, #11)", "[duel11]") {
     Fixture fx;
     // `counterBattery` gives the defending Range-5 gun the 0x6b answer: it stands in formation 1 and the
     // attacker is spotted (490de2, 490e1a).

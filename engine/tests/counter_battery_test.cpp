@@ -6,8 +6,11 @@
 
 #include "battle/battle_model.h"
 #include "combat_test_util.h"
+#include "rules/attack_steps.h"
+#include "rules/attack_test_seam.h"
 #include "rules/battle_state.h"
 #include "rules/combat.h"
+#include "rules/los.h"
 #include "rules/movement.h"
 #include "rules/rng.h"
 #include "rules/rule_tables.h"
@@ -21,12 +24,13 @@ namespace {
 constexpr int kAttackerHex = 200;  // (2, 0)
 constexpr int kGunHex = 203;       // (2, 3): distance 3, inside Range 5
 
-// makeWeapons() plus 508 (Range 2) and 510 (Range 5, distance Power 1, so a small gun stays under 00475250's
-// 0x26ac cap); makeUnitTypes() plus class 10 / 11.
+// makeWeapons() plus 508 (Range 2), 510 (Range 5, distance Power 1, so a small gun stays under 00475250's
+// 0x26ac cap) and 511 (Range 5, Indirect? 1); makeUnitTypes() plus class 10 / 11.
 struct DuelFixture : CombatFixture {
     DuelFixture() {
         weapons.rows.push_back({"508", "2", "200", "200", "0", "8", "1", "30", "24", "18", "", "", ""});
         weapons.rows.push_back({"510", "5", "1", "1", "0", "8", "1", "1", "1", "1", "1", "1", "1"});
+        weapons.rows.push_back({"511", "5", "200", "200", "1", "8", "1", "30", "24", "18", "12", "6", "3"});
         unitTypes.rows.push_back({"9010", "5", "10", "1"});
         unitTypes.rows.push_back({"9011", "5", "11", "1"});
     }
@@ -162,6 +166,14 @@ TEST_CASE("The duel hits the attacker only after a Yes, costs the gun one supply
         CHECK((r.attackerCasualties > 0) == counterBattery);
         CHECK(model.state.units[1].supply == (counterBattery ? 7 : 8));
     }
+    SECTION("an attacker the duel wipes out is destroyed") {
+        BattleModel model = duelModel(fx);
+        model.state.units[0].men = 1;
+        const AttackResult r = attack(fx, model.state, /*counterBattery=*/true);
+        REQUIRE(r.ok);
+        REQUIRE(model.state.units[0].men == 0);
+        CHECK(r.attackerOutcomeKind == CombatOutcomeKind::kSurrenderDestroy);
+    }
     SECTION("withdrawal: no duel") {
         BattleModel model = duelModel(fx);
         const AttackResult r = attack(fx, model.state, /*counterBattery=*/true, /*withdraw=*/true);
@@ -214,6 +226,16 @@ TEST_CASE("Every Range > 1 slot fires once the gun answered, whatever its format
         CHECK(model.state.units[1].supply == 7);
         CHECK(second.supply == 0);
     }
+    SECTION("the attacker's leader is rolled for (00462a60 arg 4 = 99999)") {
+        BattleModel plain = duelModel(fx);
+        BattleModel quietPlain = plain;
+        const size_t shot = draws(plain, true) - draws(quietPlain, false);
+        BattleModel led = duelModel(fx);
+        led.state.leaders.push_back(LeaderState{});
+        led.state.units[0].leaderIdx = 0;
+        BattleModel quietLed = led;
+        CHECK(draws(led, true) - draws(quietLed, false) == shot + 1);
+    }
     SECTION("an infantry slot beside the gun") {
         BattleModel model = duelModel(fx, {{2001, 1, kGunHex, 9001, 501, 500}});
         BattleModel quiet = model;
@@ -243,4 +265,52 @@ TEST_CASE("004654d0's x0.1 needs the gun in formation 0 (465699): a deployed cla
     const int deployed = casualties(1);
     CHECK(limbered > 0);
     CHECK(deployed > 3 * limbered);
+}
+
+TEST_CASE("The duel's amount: DO[0]'s outcome scale and x0.5, the lone-artillery x1.5 and the indirect LOS "
+          "term (48ee31..48efc8)", "[duel11]") {
+    DuelFixture fx;
+    // A run without the duel leaves the attacker as the block finds it: the forward shot and the terrain pair
+    // come first, and the attacker's own check changes neither men nor stat7 / stat8.
+    const auto check = [&](BattleModel& model, double expectedMultiplier) {
+        AttackTestSeam seam;
+        seam.noLeaderHit = true;
+        seam.defenderFirePower = {400};
+        AttackOptions opts;
+        opts.testSeam = &seam;
+        BattleState before = model.state;
+        FixedRng quiet(20);
+        const AttackResult q = attack(fx, before, opts, quiet);
+        REQUIRE(q.ok);
+        REQUIRE(q.attackerCasualties == 0);
+        opts.counterBattery = true;
+        FixedRng rng(20);
+        const AttackResult r = attack(fx, model.state, opts, rng);
+        REQUIRE(r.ok);
+        REQUIRE(r.counterBatteryFired);
+        const int outcome = r.defenderPreFireOutcome[0];
+        const double half = outcome != 0 ? 0.5 : 1.0;
+        const int amount = roundHalfAway(scaleBySlotOutcome(400, outcome) * half * expectedMultiplier);
+        const BattleUnit& victim = before.units[0];
+        const double severity = attackSeverity(before, 0, 1, amount, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx,
+                                               fx.tileInfo, fx.map, {.victimSlotOutcome = victim.outcomeCode});
+        CHECK(r.attackerCasualties == roundHalfAway(effectiveStrength(victim) * severity));
+        return outcome;
+    };
+    SECTION("a standing gun: x1.5 only") {
+        BattleModel model = duelModel(fx);
+        CHECK(check(model, 1.5) == 0);
+    }
+    SECTION("a gun predicted to break: its outcome scale and x0.5") {
+        BattleModel model = duelModel(fx);
+        model.state.units[1].stat8 = 1;
+        CHECK(check(model, 1.5) != 0);
+    }
+    SECTION("an indirect gun without line of sight to the attacker's hex: x0.7") {
+        for (int hex : {201, 202}) hexRef(fx.map, hex).elevGrid = 20;
+        BattleModel model = duelModel(fx);
+        model.state.units[1].weaponIdx = weaponIdxOf(fx, "511");
+        REQUIRE_FALSE(losUnitToHex(model.state, 1, kAttackerHex, fx.map, fx.transFx));
+        CHECK(check(model, 1.5 * 0.7) == 0);
+    }
 }

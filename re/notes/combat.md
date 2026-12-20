@@ -9122,9 +9122,8 @@ Health then org at every pair. Each hot-lead pair uses the victim and that shot'
 ## Stage 16 T4 port bounds (2026-11-21)
 
 - Direct ranged order on a two-unit hex: the original shows the 490817 notice before the
-  fish-in-barrel `0x69` question (`LAB_00490bc9`); the port asks `0x69` first
-  (`resolveOrDeferStackChoice` runs before `planAttack`), then the notice. Indirect orders keep
-  the original order (`finishIndirect`: notice, then `0x69`).
+  fish-in-barrel `0x69` question (`LAB_00490bc9`). The port follows that order for direct and
+  indirect orders (#308, PR #402).
 - The ranged ladder's hostile-hex test (`4907cc`) reads the target cell's owner side; the port
   reads the first occupant's side (the direct ladder already refuses a friendly target; an
   indirect scatter onto a friendly-occupied hex skips the notice like the original).

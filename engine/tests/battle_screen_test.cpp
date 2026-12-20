@@ -2721,6 +2721,21 @@ TEST_CASE("Stage 44: a routed attacker's Rout clip takes the defender hex's terr
           VideoTerrain::kGrass);
 }
 
+TEST_CASE("The counter-fire clip follows the counter-battery block (48ee06, #11)", "[duel11]") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    AttackResult r;
+    r.ok = true;
+    r.dispatch = CombatDispatch::kRangedMutual;
+    r.attackerHexIdAtStart = 101;
+    r.defenderHexIdAtStart = 102;
+    for (bool fired : {false, true}) {
+        r.counterBatteryFired = fired;
+        CHECK(BattleScreenTestApi::combatPresentationInputForTest(s, h.ctx, r).defenderCounterFired == fired);
+    }
+}
+
 TEST_CASE("Stage 52 #279: a defender's Retreat clip takes the terrain of the hex it broke on, an attacker's the "
           "hex 00498990 placed it on [RE 498f58..498f61 00403650(unit, [0x519e70], 2); 498b38 00403650(A, edi, 2)]",
           "[stage52]") {
