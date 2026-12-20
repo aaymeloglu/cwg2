@@ -70,9 +70,17 @@ also goes through `004bf710(0)` (`0040bfa0`, `40c5ab`).
 
 `0042c4a0` sets autoplay at `42c50c` for types 1, 2, 11 and 12 and calls
 `0042af70` directly, without the disable. It belongs to the `Data.dat`
-`.scn` family: it is reached only from the phase-0x3e0 START (`004ddca0`),
-and no `.scn` file ships (campaign.md "The vestige"). It is not an opening
-path in the shipped game.
+`.scn` family, and no `.scn` file ships (campaign.md "The vestige"). Its
+three callers:
+
+* `4ddcff` in `004ddca0`, the phase-0x3e0 START;
+* `45984b` in `00459790`, reached only from `0042d6a0` (`42da1d`), which
+  nothing calls;
+* `45839a` in `004582b0`, reached from `004ddca0`'s net branch (`4ddcf2`)
+  and from `004dd9f0` behind `g_ModemGameActive` (`4dda6a`).
+
+So in single-machine play it is not an opening path. Modem and net games
+are out of the port's scope.
 
 Every frame enable reachable during a computer half is paired with a
 re-disable:
@@ -110,6 +118,21 @@ with `SendMessageA(map, WM_KEYDOWN)`, and a disabled window still processes
 sent messages. `input_ScrollMapView` (`00484350`) tests only the modem flag
 and the phase. So the view scrolls at the screen edge while the computer
 plays.
+
+**The Overview forwards scroll keys.** `ui_DRLOverviewWndProc` (`004317e0`)
+passes VK `0x21`..`0x28` on to the map with `PostMessageA`, and the
+Overview keeps the keyboard focus on a computer half because it is not
+disabled. So the arrow keys still scroll the map while the computer plays.
+The port's scroll keys are not filtered by the frame gate and work on any
+half, whatever has focus, so nothing is missing.
+
+**The sprite cursor is hidden, not ported.** `004bf710` calls
+`input_HideSpriteCursor` (`0044f200`) for a computer half. While the frame
+is disabled, `004d2eb0`'s `WindowFromPoint` returns no window of the game's
+except the Overview, so it keeps the sprite hidden: the game draws no
+cursor of its own over the frame (which system cursor shows is not pinned). The port keeps drawing its sprite cursor, whose shape stops changing
+because no hover reaches the frame. Hiding it needs a visibility switch in
+`SpriteCursor` and an arrow in its place; it is left as a presentation item.
 
 **Keyboard input is not settled.** The message loop passes the frame to
 `TranslateAcceleratorA`. Its documentation lists a disabled window only as

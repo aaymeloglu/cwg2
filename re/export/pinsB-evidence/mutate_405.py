@@ -18,6 +18,12 @@ GATE = ("    if (aiControlsCurrentSide() && (e.type == UiEvent::MouseDown || e.t
 OVERVIEW = "    bool overviewTakesMouse(int x, int y) const { return minimapDragging_ || minimapRect().contains(x, y); }\n"
 EDGE = "        aiDriver_->tick(ctx);\n        edgeScroll(ctx, dtSeconds);\n"
 SPARE = "        !hud_.overviewTakesMouse(e.x, e.y)) {"
+HUD_CPP = "engine/src/shell/screens/battle_hud.cpp"
+OVERVIEW_PRESS = "    if (e.type == UiEvent::MouseDown && hud_.minimapRect().contains(e.x, e.y)) return;\n"
+HOVER = "    if (minimapRect().contains(hoverX_, hoverY_)) return -1;  // the Overview floats above the bars\n"
+CLEAR = ("    if (aiDriver_ && aiControlsCurrentSide()) {\n"
+         "        hud_.clearHover();  // a hint left from the human's half must not hide the computer's status (#405)\n")
+BATTLE_F = F
 
 MUTANTS = {
     # The frame gate in routeEvent: when it applies, and which events
@@ -31,6 +37,11 @@ MUTANTS = {
     "gate-spares-menu-bar": (F, [(BATTLE, GATE, GATE.replace(SPARE, SPARE[:-3] + " &&\n        !(menuBar_.barVisible() && e.y < MenuBar::kHeight)) {"))]),
     "overview-rect-not-exempt": (F, [(HUD, OVERVIEW, OVERVIEW.replace(" || minimapRect().contains(x, y)", ""))]),
     "overview-drag-not-exempt": (F, [(HUD, OVERVIEW, OVERVIEW.replace("minimapDragging_ || ", ""))]),
+    # The Overview is topmost: a press on it goes no further, and hover over it shows no button hint
+    "overview-press-falls-through": (BATTLE_F, [(BATTLE, OVERVIEW_PRESS, "")]),
+    "overview-hover-shows-button-hint": (F, [(HUD_CPP, HOVER, "")]),
+    # A hint from the human's half gives way to the computer's status text
+    "hover-kept-on-computer-half": (F, [(BATTLE, CLEAR, CLEAR.replace("        hud_.clearHover();  // a hint left from the human's half must not hide the computer's status (#405)\n", ""))]),
     # Edge scroll keeps running on a computer half (004d2eb0 from main_IdleTick)
     "edge-scroll-stops-on-computer-half": (F, [(BATTLE, EDGE, "        aiDriver_->tick(ctx);\n")]),
 }

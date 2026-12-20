@@ -6235,6 +6235,57 @@ TEST_CASE("#405: edge scroll works on a computer half", "[hud405]") {
     }
 }
 
+// #405: the Overview is a popup above the frame and its children. Dragged over End Turn, a press on it
+// recentres (00432230) and never reaches the button beneath, on the human's half or the computer's.
+TEST_CASE("#405: a press on the Overview over End Turn recentres and does not end the half", "[hud405]") {
+    for (const bool computerHalf : {false, true}) {
+        CAPTURE(computerHalf);
+        Harness h;
+        BattleModel m = makeTestModel(computerHalf ? 1 : 0);
+        m.state.aiControlled[computerHalf ? 0 : 1] = true;
+        BattleScreen s(std::move(m));
+        enterPastOpeningModal(s, h);
+        REQUIRE(s.model().state.currentSide == 0);
+        const Rect endTurn = BattleHud::buttonRect(BattleHud::kEndTurnButtonIndex, 0);
+        // Drag the Overview by its caption so its content covers End Turn's centre.
+        const Rect mm = s.hud().minimapRect();
+        const int cx = endTurn.x + endTurn.w / 2, cy = endTurn.y + endTurn.h / 2;
+        s.handleEvent(h.ctx, UiEvent::mouseDown(mm.x + 5, mm.y + 2));
+        s.handleEvent(h.ctx, UiEvent::mouseMove(cx - 20 + 5, cy - 20 + 2));
+        s.handleEvent(h.ctx, UiEvent::mouseUp(cx - 20 + 5, cy - 20 + 2));
+        REQUIRE(s.hud().minimapContentRect().contains(cx, cy));
+        // Hovering there shows no button hint either.
+        s.handleEvent(h.ctx, UiEvent::mouseMove(cx, cy));
+        CHECK(s.hud().messageText() != BattleHud::buttonHint(BattleHud::kEndTurnButtonIndex));
+        const int col = s.camera()->scrollCol(), row = s.camera()->scrollRow();
+        const int sounds = butpresses(s);
+        s.handleEvent(h.ctx, UiEvent::mouseDown(cx, cy));
+        CHECK_FALSE(BattleScreenTestApi::finishButtonPress(s, h.ctx));
+        drainAllModals(h, s);
+        CHECK(butpresses(s) == sounds);
+        CHECK(s.model().state.currentSide == 0);
+        CHECK((s.camera()->scrollCol() != col || s.camera()->scrollRow() != row));
+    }
+}
+
+// #405: the strip gets no WM_MOUSEMOVE on a computer half, so a button hint left from the human's half
+// gives way to the computer's status text.
+TEST_CASE("#405: a button hint from the human's half does not outlast the handover", "[hud405]") {
+    Harness h;
+    BattleModel m = makeTestModel(0);
+    m.state.aiControlled[1] = true;
+    BattleScreen s(std::move(m));
+    enterPastOpeningModal(s, h);
+    const Rect endTurn = BattleHud::buttonRect(BattleHud::kEndTurnButtonIndex, 0);
+    s.handleEvent(h.ctx, UiEvent::mouseMove(endTurn.x + 2, endTurn.y + 2));
+    REQUIRE(s.hud().messageText() == BattleHud::buttonHint(BattleHud::kEndTurnButtonIndex));
+    s.devFinishEndTurn(h.ctx);
+    drainAllModals(h, s);
+    REQUIRE(s.model().state.currentSide == 1);
+    s.update(h.ctx, .001);
+    CHECK(s.hud().messageText().rfind("Opponent", 0) == 0);
+}
+
 // --- Stage 7 Task 15 fix round wave 2: review-caught census gap -------------
 // The menu bar's own "Game Controls > End Turn" command reaches endTurn()
 // through dispatchMenuCommand(), a code path entirely separate from the HUD

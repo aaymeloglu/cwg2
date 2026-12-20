@@ -2922,6 +2922,9 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
                     e.type == UiEvent::MouseUp)) {
         hudConsumed = hud_.handleEvent(e, *camera_, &model_);
     }
+    // The Overview is a popup above the frame and its children: a press on it reaches 004317e0 alone
+    // (the recenter 00432230, or the caption drag) and nothing beneath it, on any half (#405).
+    if (e.type == UiEvent::MouseDown && hud_.minimapRect().contains(e.x, e.y)) return;
 
     if (e.type == UiEvent::MouseMove) {
         mouseX_ = e.x;
@@ -3172,6 +3175,7 @@ void BattleScreen::update(AppContext& ctx, double dtSeconds) {
     // runs (#405): main_IdleTick (004d2e70) calls 004d2eb0 before ai_ProcessTurn on every half, and
     // 00434a80 delivers the direction by SendMessageA to the map, which a disabled window still takes.
     if (aiDriver_ && aiControlsCurrentSide()) {
+        hud_.clearHover();  // a hint left from the human's half must not hide the computer's status (#405)
         aiDriver_->tick(ctx);
         edgeScroll(ctx, dtSeconds);
         return;

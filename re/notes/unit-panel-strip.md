@@ -340,14 +340,21 @@ side` in both.
 
 The only writer outside the `.LDR` reader is `00427f50(unit, v)` (a scan of
 every `+0x8c` access near a leader-table load finds no other store:
-`stage40-evidence/scan_leader_fields.py 8c`). It is unreachable in a battle.
-None of its ten call sites runs once `g_ScenarioLoaded` is set:
+`stage40-evidence/scan_leader_fields.py 8c`). It is unreachable in a
+single-machine battle. None of its ten call sites runs once
+`g_ScenarioLoaded` is set, outside modem play:
 
 | call site | caller | why it never runs in a battle |
 |---|---|---|
 | `425c02`, `425f4b`, `426d75`, `426e37` | Combat.c `00425a30`, `00425c30`, `00426c90`, `00426d90` | reached only through `combat_DoCombatRule` `00422210` (combat.md "THE VERDICT") |
-| `460d46` (v 0) | legacy move `00460550` | its callers are `0045f350` (the map click, behind `g_ScenarioLoaded == 0`, `0045eae0.c:111-114`) and the Combat.c `0042bd10` (combat.md "THE VERDICT") |
+| `460d46` (v 0) | legacy move `00460550` | its callers are `0045f350` and the Combat.c `0042bd10` (combat.md "THE VERDICT") |
 | `4b1525` (v 0) | corp.c `004b1320` | its only caller is the same `0045f350` (`45fc5b`) |
+
+`0045f350` has three callers. The map click calls it behind
+`g_ScenarioLoaded == 0` (`0045eae0.c:111-114`). `ai_CommitOrder` calls it at
+`4c21bc` and `4c21d3`; that path is dead in the DRL engine. The modem thunk
+`40c670` (← `456e18`, net case 0x18) also calls it. That last path is live
+only in modem play, and it writes v = 0.
 | `492c67`, `492e64`, `4937c5`, `49461b` (v 1) | `00492bc0`, `00492c90`, `004936e0`, `00494350` | these are `combat_DrlDoCombatRule` (`00492130`) cases 0x20, 0x1f, 0xb and 6. No call passes those rules: the 67 direct calls and the 13 calls through `00496e00` pass 1, 2, 3, 0xd–0xf, 0x12–0x1d (`pinsB-evidence/rule_census_368.log`). The 0xd–0x16 calls sit inside these dead handlers and their dead siblings. |
 
 So the flag keeps its loaded value. `save_WriteLdrLeaders` (`00407920`,
