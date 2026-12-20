@@ -156,9 +156,10 @@ Ported in `rules/river_works.cpp` (`buildPontoon`, `dismantlePontoon`,
   probe (`004bb9d0` → `004bbf30`) and then submits an ordinary Dig In
   (#87). The probe still matters to it: on a buildable river hex a deployed
   computer Engineer may now dig in, as in the original. In the headless sweep
-  the probe fired 82 times, all for one Engineer on STONES3H hex 2414, a
-  river under a road (u2 0x141) with no TRANSFX row, so every probe refused
-  and the sweep did not move
+  on main fc3b6f5 this happens only in Bull2H: the Confederate Engineer
+  (roster 27) digs in on river hexes 4229 (turn 15) and 4332 (turn 31). That
+  moves the four campaigns that open with Bull2H (BIGEAST and BIGWAR, both
+  sides); every other campaign is unchanged
   (`re/export/pontoon-evidence/headless_sweep_pontoon_probes.log`).
   `00437750` (the AI's fortification scorer, #17) also probes cases 0 and
   1. The scenario editor (`004159f0` 0x15) uses both functions too.
