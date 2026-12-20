@@ -35,3 +35,22 @@ a1-ratio-missing: killed by counter_battery_test.cpp
 a1-weight-missing: killed by counter_battery_test.cpp
 a1-report-sum-missing: killed by counter_battery_test.cpp
 13/13 killed
+== 2026-12-20 16:52 at cc8d863: every mutant
+baseline [a1],[duel11]: 24 test cases pass
+a1-never-seeded: killed by counter_battery_test.cpp
+a1-seeded-without-yes: killed by counter_battery_test.cpp
+a1-not-refreshed: killed by counter_battery_test.cpp
+amount-not-carried: killed by counter_battery_test.cpp
+slot-count-ignored: killed by counter_battery_test.cpp
+two-defender-halving-dropped: killed by counter_battery_test.cpp
+a1-check-skipped: killed by counter_battery_test.cpp
+a1-resolution-skipped: killed by counter_battery_test.cpp
+strip-on-a0-alone: killed by counter_battery_test.cpp
+a1-casualties-not-split: killed by counter_battery_test.cpp
+a1-ratio-missing: killed by counter_battery_test.cpp
+a1-weight-missing: killed by counter_battery_test.cpp
+a1-report-sum-missing: killed by counter_battery_test.cpp
+a1-check-before-a0: killed by counter_battery_test.cpp
+a1-severity-uses-a0-slot: killed by counter_battery_test.cpp
+a1-trapped-strength-missing: killed by counter_battery_test.cpp
+16/16 killed
