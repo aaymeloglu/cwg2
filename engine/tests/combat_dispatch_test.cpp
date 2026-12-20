@@ -949,33 +949,17 @@ TEST_CASE("resolveAttack: a Specialist attacking a hex holding a DEAD artillery 
     CHECK(r.supplyCost == 1);           // supply spent AND casualties actually happened
 }
 
-TEST_CASE("resolveAttack: a kRangedMutual return round uses the FORWARD firepower formula "
-          "(FUN_004654d0/\"Power\"), NOT the melee-family return-fire formula "
-          "(FUN_00465830/\"HandtoHand\") -- Item 1 fix round, reviewer catch [RE: FUN_00465830 "
-          "appears ZERO times in 0048e740's decompiled body -- grepped directly; its ordinary "
-          "defender return calls FUN_004654d0 at 0048e9a3]") {
+TEST_CASE("resolveAttack: the counter-battery shot uses the forward formula 004654d0 (distance Power, cover "
+          "mode 0), not 00465830's HandtoHand; without the 0x6b answer the attacker takes nothing (#11, 48ee24)") {
     const SpreadTable unitTypes = makeUnitTypes();
-    // Deliberately DIVERGENT Power (50) vs HandtoHand (1) on the DEFENDER's
-    // weapon so the return-fire round's own firepower obviously differs
-    // depending on which column its formula selection actually reads.
+    // Divergent distance-1 Power (50) and HandtoHand (1) on the defending gun.
     SpreadTable weapons;
-    weapons.header = {"ID", "Range", "Power", "HandtoHand", "Indirect?", "Full Supply", "Supply Cost"};
+    weapons.header = {"ID", "Range", "Power", "HandtoHand", "Indirect?", "Full Supply", "Supply Cost", "1"};
     weapons.rows = {
-        {"505", "5", "0", "0", "0", "8", "1"},   // Range=5 dispatch, minimum forward casualties
-        {"501", "1", "50", "1", "0", "8", "1"},  // defender: Range=1, within return reach
+        {"505", "5", "0", "0", "0", "8", "1", "0"},    // the attacker: minimum forward casualties
+        {"507", "5", "50", "1", "0", "8", "1", "50"},  // the defending gun, distance 1
     };
-    // makeUnitWithStats -- the DEFENDER needs a high stat7/8/10/11 cluster
-    // (not the defaults): FIX (W1-A, calcAttackNumber's stat8->stat9 bug):
-    // retreatCheck's own attackNumber now reads `stat9`, which
-    // `refreshUnitMorale` overwrites from stat7/8/10/11 (+leaderBlend,
-    // -attrition, +terrain) right before the forward round's own morale
-    // check -- a directly-set `stat9` alone no longer works (this file's own
-    // W1-A citation trail lives in combat_morale_test.cpp's fresh-defender-
-    // STANDS test). All four feeder stats at 99 (the `.UDT` domain ceiling)
-    // clears retreatConstant with real margin, so the defender stands
-    // through the forward round instead of routing/retreating BEFORE the
-    // return-fire round can run, which would break the hex-adjacency reach
-    // gate this test depends on.
+    // The defender's feeder stats at 99 keep it standing; the duel fires either way.
     ScenarioSet set = makeSet(
         {makeUnitWithStats(1000, 0, /*hex=*/0, 0, /*men=*/2000, /*origMen=*/2000),
          makeUnitWithStats(2000, 1, /*hex=*/1, 0, /*men=*/300, /*origMen=*/300, /*stat7=*/99, /*stat8=*/99,
@@ -984,13 +968,8 @@ TEST_CASE("resolveAttack: a kRangedMutual return round uses the FORWARD firepowe
     set.roster.units[0].unitTypeId = 9001;
     set.roster.units[0].weaponId = 505;
     set.roster.units[1].unitTypeId = 9001;
-    set.roster.units[1].weaponId = 501;
+    set.roster.units[1].weaponId = 507;
     set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
-    BattleState st = buildBattleState(set);
-    st.units[0].supply = 8;
-    st.units[1].supply = 8;
-    passWorthiness(st.units[0]);
-    st.units[1].dugIn = true;  // mode-0 return shot selects Prepared, not Natural
     ScenarioMap map = makeUniformMap(3, 3);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     TerrFxTable terrFx = makeUniformTerrFx();
@@ -1000,24 +979,28 @@ TEST_CASE("resolveAttack: a kRangedMutual return round uses the FORWARD firepowe
     }
     const TransFxTable transFx = makeUniformTransFx();
 
-    FixedRng rng(40);  // rngTerm=1.0; both units' leaderIdx defaults to -1 (no leader roll to confound)
-    const AttackResult r =
-        resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, {unitTypes, weapons, map, tileInfo, terrFx, transFx},
-                     rng, nullptr);
-
-    REQUIRE(r.ok);
-    CHECK(r.dispatch == CombatDispatch::kRangedMutual);
-    // The return shooter's forward/"Power" selection (term3=0.5) and
-    // mode-0 Prepared=100 give a 3x cover term. Its HandtoHand selection
-    // (term3=0.01) gives near-zero firepower, and
-    // applyCasualtySeverity's own floor-to-1 rule (menKilled==0 &&
-    // strength>1 -> 1) is the ONLY thing keeping it above zero -- so
-    // reverting the dispatch gate collapses this to exactly 1, not merely
-    // "a smaller positive number".
-    CHECK(r.attackerCasualties > 3);
-    // The 300-man return shooter keeps both cases below the firepower cap:
-    // Prepared mode 0 yields 20 casualties, while a mode-1 caller gives 8.
-    CHECK(r.attackerCasualties > 12);
+    const auto attack = [&](bool counterBattery) {
+        BattleState st = buildBattleState(set);
+        st.units[0].supply = 8;
+        st.units[1].supply = 8;
+        st.units[0].spotted = true;  // 490e1a
+        st.units[1].formation = 1;   // 490de2; formation 1 also skips the x0.1 (465699)
+        passWorthiness(st.units[0]);
+        st.units[1].dugIn = true;  // mode 0 selects Prepared on the shooter
+        FixedRng rng(40);          // rngTerm=1.0; no leaders
+        AttackOptions opts;
+        opts.counterBattery = counterBattery;
+        const AttackResult r = resolveAttack(st, 0, 1, {unitTypes, weapons, map, tileInfo, terrFx, transFx}, rng,
+                                             nullptr, opts);
+        REQUIRE(r.ok);
+        CHECK(r.dispatch == CombatDispatch::kRangedMutual);
+        CHECK(r.counterBatteryFired() == counterBattery);
+        CHECK(st.units[1].supply == (counterBattery ? 7 : 8));  // 48f110..48f11e
+        return r.attackerCasualties;
+    };
+    CHECK(attack(false) == 0);  // Q16: no ordinary return fire
+    // HandtoHand (0.01) would leave only applyCasualtySeverity's floor of 1.
+    CHECK(attack(true) > 12);
 }
 
 namespace {
@@ -1194,17 +1177,8 @@ TEST_CASE("resolveAttack: the return-fire round IGNORES the forward rear-attack 
     CHECK(runOnce(/*markDefenderRear=*/true) == runOnce(/*markDefenderRear=*/false));
 }
 
-TEST_CASE("resolveAttack: a long-range attack out of the defender's return-reach is one-sided "
-          "(Stage 6 Task 15 Batch C3)") {
-    // C3 (combat.md Task 15 backlog item 1-adjacent): the return-fire round
-    // must be gated on the DEFENDER being within its OWN weapon reach of the
-    // attacker's hex. The port previously fired the return round for ANY
-    // attacker Range != 1, letting a short-range defender hit distant
-    // artillery at full effect (oracle: an artillery attack is ONE-SIDED,
-    // attacker takes ~0). This drives one artillery attacker (Range=5) against
-    // a Range-1 defender, placing the defender first OUT of its reach (distance
-    // 3 > 1) then adjacent (distance 1 <= 1), and asserts return fire is denied
-    // in the first case and delivered in the second.
+TEST_CASE("resolveAttack: a long-range attack is one-sided against a Range-1 defender, in reach or not "
+          "(0048e740 has no ordinary return fire, Q16; the duel needs Range > 1, 48edbe)") {
     SpreadTable unitTypes;
     unitTypes.header = {"ID", "MP", "class"};
     unitTypes.rows = {{"9007", "5", "7"},   // class 7 = Artillery (no formation *1/3 penalty)
@@ -1229,45 +1203,25 @@ TEST_CASE("resolveAttack: a long-range attack out of the defender's return-reach
         set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
         BattleState st = buildBattleState(set);
         st.units[0].supply = 8;
-        st.units[1].supply = 8;  // defender has ammo -- if it returns fire, it will inflict casualties
+        st.units[1].supply = 8;
         passWorthiness(st.units[0]);
-        // Healthy org stats so the defender STANDS rather than retreats -- this
-        // test isolates the return-fire REACH gate, and a routing defender
-        // flees straight back (d+3), out of melee reach,
-        // which is a different mechanic than the one under test here. FIX
-        // (W1-A, calcAttackNumber's stat8->stat9 bug): attackNumber's own
-        // friendlyCount now reads `stat9`, which `refreshUnitMorale`
-        // overwrites from stat7/8/10/11 right before this check -- all four
-        // feeder stats maxed at 99 (combat_morale_test.cpp's own W1-A
-        // citation has the margin trail) clears retreatConstant reliably.
-        st.units[1].stat7 = 99;
-        st.units[1].stat8 = 99;
-        st.units[1].stat9 = 99;
-        st.units[1].stat10 = 99;
-        st.units[1].stat11 = 99;
-        // Dug in (Stage 16 T2b): the stat decrements now always land, and in the open the defender
-        // retreats before it fires back; dug in it stands (combat_harness_test T2 has the numbers).
-        st.units[1].dugIn = true;
-        FixedRng rng(32767);     // never wins a leader-death roll
+        BattleUnit& d = st.units[1];
+        d.stat7 = d.stat8 = d.stat9 = d.stat10 = d.stat11 = 99;
+        d.dugIn = true;
+        FixedRng rng(32767);  // never wins a leader-death roll
+        AttackOptions opts;
+        opts.counterBattery = true;  // an invented answer: with no Range > 1 gun 0x6b is never asked
         return resolveAttack(st, 0, defenderHexId, {unitTypes, weapons, map, tileInfo, terrFx, transFx}, rng,
-                             nullptr);
+                             nullptr, opts);
     };
 
-    // Defender at hex 300 (col3,row0): hex distance from attacker (col0,row0)
-    // is 3, within the artillery's Range=5 (+1 slack) so the attack is legal,
-    // but well beyond the defender's own reach (max(Range=1,1)=1) -> NO
-    // return-fire round.
-    const AttackResult distant = runVsDefenderAt(300);
-    REQUIRE(distant.ok);
-    CHECK(distant.defenderCasualties > 0);   // the artillery still hits
-    CHECK(distant.attackerCasualties == 0);  // one-sided: out-of-reach defender can't answer
-
-    // Defender adjacent (hex 100, col1,row0): distance 1 <= the defender's
-    // reach of 1 -> return-fire round runs and inflicts casualties.
-    const AttackResult adjacent = runVsDefenderAt(100);
-    REQUIRE(adjacent.ok);
-    CHECK(adjacent.defenderCasualties > 0);
-    CHECK(adjacent.attackerCasualties > 0);  // in reach -> mutual fire preserved
+    for (int hex : {300, 100}) {  // distance 3, then adjacent
+        const AttackResult r = runVsDefenderAt(hex);
+        REQUIRE(r.ok);
+        CHECK(r.defenderCasualties > 0);
+        CHECK(r.attackerCasualties == 0);
+        CHECK_FALSE(r.counterBatteryFired());
+    }
 }
 
 TEST_CASE("resolveAttack: rejects an illegal attack and leaves state untouched") {

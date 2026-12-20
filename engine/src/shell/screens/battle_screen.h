@@ -204,8 +204,8 @@ public:
     // the Stage 14 consent modal; a human defender may answer 0x6a during an AI order.
     AttackResult devIssueAttack(AppContext& ctx, int toCol, int toRow);
     bool moveAnimating() const { return moveAnim_.has_value(); }
-    bool artilleryWithdrawalModalOpen() const { return openModal_ == ModalKind::kArtilleryWithdrawal; }
-    bool awaitingArtilleryWithdrawal() const { return input_.pendingArtilleryWithdrawal().has_value(); }
+    bool artilleryQuestionModalOpen() const { return openModal_ == ModalKind::kArtilleryQuestion; }
+    bool awaitingArtilleryQuestion() const { return input_.pendingArtilleryQuestion().has_value(); }
     bool shellAnimating() const { return rangedShot_.has_value(); }
     bool undoEmpty() const { return undo_.empty(); }
     // Stage 6 playtest pass 4 (item 5): the move-and-attack shading set
@@ -666,7 +666,7 @@ private:
     // openModal_ gates input and updates. Each purpose has a routeEvent,
     // renderOpenModal and closeModal case. Confirm-shaped prompts share one slot.
     enum class ModalKind {
-        kNone, kTurn, kResupply, kConfirm, kStackChoice, kRally, kCharge, kIndirectFire, kArtilleryWithdrawal, kFlankWarning,
+        kNone, kTurn, kResupply, kConfirm, kStackChoice, kRally, kCharge, kIndirectFire, kArtilleryQuestion, kFlankWarning,
         kWithdrawal, kBoardExit, kCampaignSave, kNameChange
     };
     // Sets the slot AND openModal_ together (and applies the shared
@@ -720,7 +720,7 @@ private:
     // input_.pendingIndirectFire() is set. Both answers roll (00490430:90-108);
     // No is then silent (code 10), Yes resolves through the stack-choice /
     // presentAttackResult dispatch.
-    void openArtilleryWithdrawalModal();
+    void openArtilleryQuestionModal();
     void openIndirectFireModal();
     void onIndirectFireModalDismissed(AppContext& ctx);
     // The melee flank-probe consent -- FUN_00483e50(0x65, 3, 4, title string 383

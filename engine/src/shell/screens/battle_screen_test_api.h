@@ -157,8 +157,8 @@ struct BattleScreenTestApi {
         return confirmSlot(s, BattleScreen::ModalKind::kCharge);
     }
     // Stage 14 #10: the empty-hex indirect-fire consent (string 407, Yes/No).
-    static const ConfirmModal* artilleryWithdrawalModal(const BattleScreen& s) {
-        return confirmSlot(s, BattleScreen::ModalKind::kArtilleryWithdrawal);
+    static const ConfirmModal* artilleryQuestionModal(const BattleScreen& s) {
+        return confirmSlot(s, BattleScreen::ModalKind::kArtilleryQuestion);
     }
     static bool indirectFireModalOpen(const BattleScreen& s) {
         return isOpen(s, BattleScreen::ModalKind::kIndirectFire);

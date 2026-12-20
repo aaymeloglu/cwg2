@@ -185,7 +185,7 @@ std::string firstLine(const std::string& s) {
 
 // What a modal is, for the counts: its title, else its first words.
 std::string modalKey(const BattleScreen& s) {
-    if (s.artilleryWithdrawalModalOpen()) return "artillery withdrawal";
+    if (s.artilleryQuestionModalOpen()) return "artillery question";
     const std::string title = Api::turnModalTitle(s);
     if (!title.empty()) return "[" + title + "]";
     std::string text = Api::turnModalText(s);
@@ -204,7 +204,7 @@ std::string modalKey(const BattleScreen& s) {
 }
 
 bool anyModal(const BattleScreen& s) {
-    return s.turnModalOpen() || s.resupplyModalOpen() || s.artilleryWithdrawalModalOpen();
+    return s.turnModalOpen() || s.resupplyModalOpen() || s.artilleryQuestionModalOpen();
 }
 
 struct HalfCounts {

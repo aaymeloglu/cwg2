@@ -199,6 +199,8 @@ GrindRunResult runAttackGrind(BattleModel model, const SpreadTable& unitTypes, c
         grindOpts.eligibility.lineOfFire = false;
         grindOpts.eligibility.charge = request.charge ? ChargeIntent::kAccepted : ChargeIntent::kNone;
         grindOpts.chargeRolls = request.chargeRolls;
+        // Neither artillery question is asked: a ranged grind attacker never sees the defender withdraw
+        // (0x6a) or counterfire (0x6b), so it takes no counter-battery fire (48eda6..48f131).
         const AttackResult result =
             resolveAttack(model.state, *attackerIdx, defUnit.hexId, tables, rng, /*undo=*/nullptr, grindOpts);
         ++ran;

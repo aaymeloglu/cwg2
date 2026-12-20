@@ -2721,6 +2721,37 @@ TEST_CASE("Stage 44: a routed attacker's Rout clip takes the defender hex's terr
           VideoTerrain::kGrass);
 }
 
+TEST_CASE("The counter-fire clip follows the counter-battery block (48ee06, #11)", "[duel11]") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    AttackResult r;
+    r.ok = true;
+    r.dispatch = CombatDispatch::kRangedMutual;
+    r.attackerHexIdAtStart = 101;
+    r.defenderHexIdAtStart = 102;
+    r.attackerIdx = 0;
+    r.defenderIdx = 1;
+    CHECK(BattleScreenTestApi::combatPresentationInputForTest(s, h.ctx, r).counterFire.empty());
+    // Each gun in firing order, with its own unit's video type and leader fact (#459). Unit 0's and unit 1's
+    // types are the attacker's and defender's buckets the same input reports.
+    // Give unit 1 a type whose video bucket differs from unit 0's, so each clip's type tells the guns apart.
+    BattleUnit& second = BattleScreenTestApi::modelForTest(s).state.units[1];
+    for (int type = 0; type < 64; ++type) {
+        second.unitTypeIdx = type;
+        const auto probe = BattleScreenTestApi::combatPresentationInputForTest(s, h.ctx, r);
+        if (probe.defenderUnitType >= 0 && probe.defenderUnitType != probe.attackerUnitType) break;
+    }
+    r.counterBatteryShots = {{.gunIdx = 1, .attackerLeaderKilled = false}, {.gunIdx = 0, .attackerLeaderKilled = true}};
+    const auto in = BattleScreenTestApi::combatPresentationInputForTest(s, h.ctx, r);
+    REQUIRE(in.defenderUnitType != in.attackerUnitType);
+    REQUIRE(in.counterFire.size() == 2);
+    CHECK(in.counterFire[0].unitType == in.defenderUnitType);
+    CHECK_FALSE(in.counterFire[0].attackerLeaderKilled);
+    CHECK(in.counterFire[1].unitType == in.attackerUnitType);
+    CHECK(in.counterFire[1].attackerLeaderKilled);
+}
+
 TEST_CASE("Stage 52 #279: a defender's Retreat clip takes the terrain of the hex it broke on, an attacker's the "
           "hex 00498990 placed it on [RE 498f58..498f61 00403650(unit, [0x519e70], 2); 498b38 00403650(A, edi, 2)]",
           "[stage52]") {
@@ -6212,7 +6243,7 @@ TEST_CASE("Wave 5 Task M: a HUMAN Range>=2 attacker on a live 2-occupant hex ope
 
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // RIGHT button -- "Just Artillery"
     CHECK_FALSE(BattleScreenTestApi::stackChoiceModalOpen(s));
-    REQUIRE(BattleScreenTestApi::artilleryWithdrawalModal(s));
+    REQUIRE(BattleScreenTestApi::artilleryQuestionModal(s));
     CHECK_FALSE(s.model().state.units[0].fired);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // defender holds
     CHECK_FALSE(s.shellAnimating());

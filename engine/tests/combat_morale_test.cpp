@@ -1337,9 +1337,10 @@ TEST_CASE("resolveAttack: a withdrawing kRangedMutual attacker pays the flat att
     }
     SECTION("supply 1: the check reads the post-cost 0 (#50), whose +0.05 on both thresholds "
             "(46453f..46455f) turns the withdrawal into a rout; no -2 on a rout") {
+        // stat7 8 (supply 2 still withdraws): with no return fire the attacker keeps its men (#11).
         RangedDuel f(4, 5, 101, 104);
         BattleUnit& a = f.st.units[0];
-        a.stat7 = 10;
+        a.stat7 = 8;
         a.stat8 = 80;
         a.stat10 = a.stat11 = 100;
         a.supply = 1;
@@ -2814,8 +2815,8 @@ TEST_CASE("resolveAttack: a kShortNoReturn attack ends with CR 0x1d on each defe
 
 TEST_CASE("resolveAttack: a kRangedMutual attacker ends with its refreshed stat9, the panel's store at the "
           "wrapper tail (#103: 0048e740 48f738 -> 0044a790 -> 0049de60 -> 49d31b)", "[stage37][tail-store]") {
-    // 0048e740 has no tail CR 0x1c, and against a Range 0 defender no attacker check (48f251) nor, in the
-    // port, a return round: before #103 the attacker kept CR 1 setup's value though its terrain pair, after the
+    // 0048e740 has no tail CR 0x1c, and against a Range 0 defender no attacker check (48f251) nor
+    // counter-battery block: before #103 the attacker kept CR 1 setup's value though its terrain pair, after the
     // fire, lowers stat7 / stat8 (as a1's 1018: 84 / 79 -> 82 / 76, stat9 76 at setup, 75 dumped).
     RangedDuel f(4, 5, 101, 104);
     f.st.units[1].weaponIdx = 0;  // 501, Range 0
@@ -3117,8 +3118,8 @@ void giveWeapon(RangedDuel& f, int unitIdx, const char* weaponId) {
     for (size_t i = 0; i < f.weapons.rows.size(); ++i)
         if (f.weapons.rows[i][0] == weaponId) f.st.units[size_t(unitIdx)].weaponIdx = int(i);
 }
-// A kRangedMutual duel whose defender carries Range 1 (out of return reach, so no return round), so the
-// 0048e740 attacker check never runs (48f251): the seed alone decides the attacker slot.
+// A kRangedMutual duel whose defender carries Range 1 (no counter-battery block), so the 0048e740 attacker
+// check never runs (48f251): the seed alone decides the attacker slot.
 RangedDuel uncheckedRangedDuel(int partnerHex = -1) {
     RangedDuel f(5, 7, 202, 204, partnerHex);
     giveWeapon(f, 1, "502");

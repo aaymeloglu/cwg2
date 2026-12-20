@@ -248,17 +248,19 @@ public:
     // code 10 is returned); No then returns silently (00490330 case 10).
     AttackResult resolvePendingIndirectFire(bool yes);
 
-    // 0x6a belongs to the defender, even on a computer turn. Resume the rolled shot once.
-    struct PendingArtilleryWithdrawal {
+    // 0x6a, then 0x6b, belong to the defender, even on a computer turn. Resume the rolled shot once.
+    enum class ArtilleryQuestion { kWithdraw, kCounterBattery };
+    struct PendingArtilleryQuestion {
+        ArtilleryQuestion question;
         int unitIdx, aimedHex, impact;
         AttackOptions options;
         BattleUnit attacker;
         std::vector<std::pair<int, BattleUnit>> targets;
         int currentSide;
     };
-    const auto& pendingArtilleryWithdrawal() const { return pendingArtilleryWithdrawal_; }
-    void clearPendingArtilleryWithdrawal() { pendingArtilleryWithdrawal_.reset(); }
-    AttackResult resolveArtilleryWithdrawal(bool yes);
+    const auto& pendingArtilleryQuestion() const { return pendingArtilleryQuestion_; }
+    void clearPendingArtilleryQuestion() { pendingArtilleryQuestion_.reset(); }
+    AttackResult resolveArtilleryQuestion(bool yes);
     // Resolves an already-rolled shot: on a hostile final hex the ranged ladder's
     // notice (490817, human only: pendingOrderNotice_), then the fish-in-barrel check
     // on shot.finalHexId (human: stashed as a pending stack choice carrying the
@@ -693,6 +695,9 @@ private:
     // trailing-parameter tail).
     AttackResult finalizeAttack(int unitIdx, int toHexId, AttackOptions opts);
     AttackResult commitAttack(int unitIdx, int toHexId, AttackOptions opts);
+    AttackResult askCounterBattery(int unitIdx, int toHexId, int impact, AttackOptions opts);
+    AttackResult askArtilleryQuestion(ArtilleryQuestion question, int unitIdx, int toHexId, int impact,
+                                      const AttackOptions& opts);
 
     // Complete read-only direct/approach ordinary feasibility. Runs before
     // the stack picker and validates indices before any attacker dereference.
@@ -742,7 +747,7 @@ private:
     std::optional<PendingBoardExit> pendingBoardExit_;
     std::optional<int> pendingAutoSkip_;
     std::optional<PendingIndirectFire> pendingIndirectFire_;
-    std::optional<PendingArtilleryWithdrawal> pendingArtilleryWithdrawal_;
+    std::optional<PendingArtilleryQuestion> pendingArtilleryQuestion_;
     // The charge flag (`DAT_004f4924`), per side since each side's own panel
     // arms it; and the charge row's state 2 (`DAT_005286c8[3|7] == 2`). At
     // click time the playing side's row is 1 or 2, never 0 (every reset runs

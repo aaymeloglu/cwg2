@@ -570,7 +570,7 @@ int runScreenshotMode(const GameDataPaths& paths, BattleModel model, const std::
     for (int i = 0; i < aiTicks; ++i) {
         auto* battle = dynamic_cast<BattleScreen*>(screens.current());
         if (!battle) break;
-        if ((battle->turnModalOpen() || battle->resupplyModalOpen() || battle->artilleryWithdrawalModalOpen()) &&
+        if ((battle->turnModalOpen() || battle->resupplyModalOpen() || battle->artilleryQuestionModalOpen()) &&
             !battle->modalOkFlashing()) {
             screens.handleEvent(ctx, UiEvent::key(UiKey::Enter));
         } else {
