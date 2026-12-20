@@ -408,7 +408,9 @@ Bytes, with the decompile as a lead. `.data` starts it at −1 and `[0x4fd4d0]` 
   and runs only when `g_ScenarioLoaded == 0`. It is dead in a battle (this file, "Handoff to combat").
 
 **What the stash does.** Only `476290..476437` can execute a command between fill and consume: the funnel
-calls at `4763b1` and, on a `0x72` result, `47641d`. Funnel case 3 (`4773b1..`) attacks only when
+calls at `4763b1` and, on a `0x72` result, `47641d`. The other two windows hold only `ai_DrlSelectAndSyncUnit`
+(`004758a0`). It sends the funnel order 0x4a, which selects the unit and pumps music (`477398` → `004175e0`, `4773a0` → `004afef0`)
+and submits no command. Funnel case 3 (`4773b1..`) attacks only when
 `004752d0` classes the target as enemy-held (`47741a`, 2 = the first occupant is the other side). Otherwise
 it submits `'M'`. The `'M'` reaches `0044d4e0` → `0045c1e0` → `45c2c2`, which writes the stash back onto
 the same unit. Nothing between the fill and that write changes the MP, so the restore leaves the MP as it
@@ -429,31 +431,50 @@ was. So on a move the stash changes nothing.
 - **6, 7, 9 and 0xa.** These never reach this body: they are redirected at `475b6f..475bce`. The redirect
   tree calls the funnel directly, outside any fill.
 
-**The one gap: action 2.** Action 2 takes `ai_DrlBuildCombatLine` (`00477b90`):
+**Action 2 is never queued, so the window never holds an attack.** Action 2's target comes from
+`ai_DrlBuildCombatLine` (`00477b90`, one caller, `475e27`), which would not rule out an enemy-held hex:
 
 - **Ranged units** take `00477e50`. It returns a hex admitted by `00475a20`, or `0043c120`'s result
   (`477f36`).
 - **Melee units** (weapon `+0x8c` < 2, `477cb8`) walk the line table at `0x5f4f50`. The test at
   `477cfb..477d1b` passes `00475a20` a dword from `[esp+0x38+4i]`. Nothing in the function writes that
-  local array (every store, and every out-pointer it passes, is below `+0x38`), so it holds whatever an earlier call left
-  on the stack. The hex returned (`477d00..477d32`, `00475510` on the table's col/row) is never tested, and
-  it is kept when the unit's attached-org `+0xc0` is 99999 (`477dd0`). That hex can be enemy-held.
-- **The visible sign.** `00477b90` calls `util_ShowMessage` (`00483da0`) at `477c7b` unconditionally. That
-  is `MessageBoxA(GetFocus(), "AI ERROR: Cannot build Combat Line based upon ...", .., MB_YESNO |
-  MB_ICONINFORMATION)` (IAT `0x7e1754`/`0x7e17d4`, `483e0e..483e15`). So every action-2 order shows that box
-  first.
+  local array: every store, and every out-pointer it passes, is below `+0x38`. The hex it returns
+  (`477d00..477d32`, `00475510` on the table's col/row) is untested, so it could be enemy-held.
+- **The visible sign.** `477c7b` calls `util_ShowMessage` (`00483da0`) unconditionally. That is
+  `MessageBoxA(GetFocus(), "AI ERROR: Cannot build Combat Line based upon ...", .., MB_YESNO |
+  MB_ICONINFORMATION)` (IAT `0x7e1754`/`0x7e17d4`, `483e0e..483e15`;
+  `re/export/pinsA-evidence/iat.py`).
 
-**If the gap fires.** The brigade is adjacent to the hex, because a melee approach longer than one step
-first submits `'M'` (`00416c10` `416dc4..`), and that consumes the stash on the attacker. The `'A'` then
-runs with the stash live. The first `0045c1e0` inside the attack takes the attacker's MP from before the
-attack. It is either a retreat (`00498be0` → `0044d710` `44d78b`) or a flight (`00497760` `497d68`), and a
-trivial stop does not count. With no such displacement, `476437` gives the attacker its MP from before the
-attack back. That undoes `0044d2b0`'s MP 0 store when the unit can no longer act.
+But nothing queues action 2:
 
-**Port.** The port keeps no stash. On every path the port has (`AiTurnDriver`), the original's stash
-restores the unit's own MP unchanged. The one place it matters is behind `00477b90`'s untested line hex,
-and the port has no counterpart for it. Its action 2 is the group-objective stand-in (#17), and stack
-residue cannot be reproduced anyway. The flight comment in `rules/movement_flow.cpp` cites this section.
+- **The only call that pushes it** is `ai_DrlEmitGroupOrders` at `4a7ebe`, in the decision-value-2 arm, of
+  the 25 `004a8580` callers checked by their pushed action. That arm runs only when the phase's decision
+  value is 2.
+- **Where the decision value comes from** (`4a7c8b..4a7dbb`):
+  - group `+0x28` in phase 0;
+  - group `+0x2c` in phase 1;
+  - 6 in phase 2;
+  - the posture overrides 6, 0xc, 0xb and 0xd;
+  - the Rest override 5.
+- **Group `+0x28`** is written in the DRL engine only with:
+  - 1 (group 0 at reset, `4a7637`; `00486ebe`/`004a6dae`);
+  - 5, 99999, 0xe and 8 (`0043b420`);
+  - 6 or 8 by strategy 0 or 1 (`43b6cd..43b725`);
+  - 9, 0xa and 0xd (`0043bbb0`);
+  - 99999 (`0043be70`);
+  - a copy of another group's `+0x28` (`43b5b7`).
+- **Group `+0x2c`** is written only with 99999 (`43bfd3`). The `00487360`/`00488c00` writers belong to the
+  dead non-DRL engine.
+- **No immediate 2.** A whole-`.text` scan finds no immediate store of 2 to any `+0x28`/`+0x2c` field
+  outside two stack locals.
+
+So the decision value is never 2, and the "AI ERROR" box never appears in play.
+
+**Verdict (#237).** The stash is never live during an attack. On every path it restores the AI unit's own
+MP unchanged. The DRL fill only saves the MP (`476e29..476e40`); the non-DRL twin `004c1fb0` also writes
+30000 into the field (`4c1fd5`). No flight or retreat, in or out of an attack, ever takes it. The port keeps no stash,
+and needs none. The port's planner cannot reach its own `kMoveToCombatLine` arm either: no `AiGroupOrder`
+value is 2.
 
 ## Half-turn pacing (Stage 7 Task 11)
 

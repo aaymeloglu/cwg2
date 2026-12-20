@@ -604,9 +604,8 @@ std::vector<int> fleePath(const FleeReach& reach, int fromHexId, int toHexId) {
 //     (45c659..45c66a), 0045cdd0 moves the unit onto D (its +0x8c, which the next 00414e30 measures ZOC
 //     distance from), and D takes the owner write (takeStepHex).
 //   - Only a flight inside combat takes march fatigue (45c620).
-//   - 45c2c2 calls 0045d060, the AI MP stash. It is not ported. A flight finds the stash -1 on every AI path
-//     the port has. The one exception sits behind 00477b90's untested line hex, which the port does not
-//     have (ai.md "The MP stash [0x4fd4d4]").
+//   - 45c2c2 calls 0045d060, the AI MP stash. Not ported: it is -1 whenever a flight or retreat runs, and
+//     otherwise restores the AI unit's own MP unchanged (ai.md "The MP stash [0x4fd4d4]", #237).
 //   - The 'N' sync's one port effect is to flush the undo stack (executeMovePath); a flight pushes no
 //     undo entry, so the result is not used.
 //   - stat9: 00467860 is stored at entry (45c218 / 45c22d) and at the tail (45cbaf / 45cbc7), the join of

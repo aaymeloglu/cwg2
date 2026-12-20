@@ -563,9 +563,10 @@ std::optional<AttackResult> BattleScreenInput::handleMapLeftClick(int x, int y) 
         // (416a20: 0045cd40 -> 00475a20 -> 004dca30 flag 0) and refuses
         // silently (416b7a -> 416bfb). legalMoves already leaves out the hexes
         // that test refuses (movement.h, orders.md "RESOLVED (#15)"). Not
-        // ported: a hex that passes the pair test but is out of reach plays
-        // No_sir in the original (0045bd70 with the feedback flag set; kind 1
-        // skips the 416958 clear); here it is inert. The selected unit's own
+        // ported: a hex that passes the pair test but is out of reach gets
+        // 0045bd70's refusal feedback in the original (No_sir, or modal 0x66 for
+        // a deployed Range > 1 unit with no path; kind 1 skips the 416958
+        // clear); here it is inert. The selected unit's own
         // hex is in moveRange_ at cost 0 but is never a move (hexId != selHex).
         if (model_.selectedUnit) {
             const int selHex = model_.state.units[size_t(*model_.selectedUnit)].hexId;

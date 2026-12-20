@@ -1189,8 +1189,8 @@ Wave 5 Task S's sweep, missed one call in `input_HandleMapClick`. The decompile 
   - `00415680(col, row, unit, 0, 0)`, the Move range [1,19] and the coast ladder.
 - **Empty hexes (kind 0)** never reach `0045cd40`.
 
-The Stage 7 sweep listed the direct `004dca30` callers by address range. `00475a20` sits in drlai.c's
-range, so `475aeb` was counted as AI movement. The full caller list (`--xref 004dca30`, 31 sites;
+Probable cause of the miss (inferred, not recorded): the Stage 7 sweep listed direct `004dca30` callers,
+and `00475a20` sits in drlai.c's range, so `475aeb` reads as AI movement. The full caller list (`--xref 004dca30`, 31 sites;
 `--xref 00475a20`, 6 sites):
 
 | site(s) | function | role |
@@ -1203,7 +1203,8 @@ range, so `475aeb` was counted as AI movement. The full caller list (`--xref 004
 | `43c262`, `43c2c9`, `43c330`, `43c397`, `43c3fc` | `0043c120` | AI adjacent free hex |
 | `47658f` | `00475b00` | AI "dance" (actions 6/7) |
 | `48a5d4`..`48aabb` (8) | `0048a490` | retreat search / flank fallback |
-| `4981a5`, `4983b5`, `4985d8`, `4987c7`, `4988a5`, `4988dc` | `00498000`, `00498220`, `00498430`, `00498710`, `00498810` | AI move stop and AI walk (`0043xxxx` callers, funnel `47750f`), rout-flight decisions (`00497760`) |
+| `4981a5`, `4983b5`, `4985d8` | `00498000`, `00498220`, `00498430` | move stop along a path: AI (`0043xxxx`, funnel `47750f`), rout flight (`497cf6`) and **voluntary withdrawal** (`004975e0` `4976f2`); AI walk; AI |
+| `4987c7`, `4988a5`, `4988dc` | `00498710`, `00498810` | flee targets for the rout flight (`00497760`) and for the **voluntary withdrawal** (`004975e0` `4976ab`/`4976b9`), which `0045bd70` starts on modal 0x74 Yes (a human click); the port's `stopHexAlongPath`, HQ-leg and `supplyFleeTarget` apply `admitsAt` flag 0 there |
 | `4989d9`, `498a45`, `498aec` | `00498990` | combo relocation |
 | `4c03e8`, `4c0423` | `004c0320` | reinforcement arrival |
 | `4176d8` | `00417610` (param 0) | editor stacked-unit relocate (caller `00415f63`) |
@@ -1223,8 +1224,13 @@ equals `0045cd40` for every hex the flood reaches:
   That covers the Move > 0 test and the Move range [1,19] with the coast ladder.
 
 **One feedback difference, not ported.** In the original, a kind-1 hex that passes `0045cd40` but is out
-of reach reaches `0045bd70` with the feedback flag set, because kind 1 skips the `416958` clear. So it
-plays No_sir. The port's friendly-hex click is inert there.
+of reach reaches `0045bd70` with the feedback flag set, because kind 1 skips the `416958` clear. It then
+gets the refusal feedback:
+
+- No_sir;
+- modal 0x66 instead, when there is no path and the unit is a deployed Range > 1 unit.
+
+The port's friendly-hex click is inert there.
 
 ### 3a. Movement-range shading — MECHANISM RESOLVED (corrects the MASK*.LBM hypothesis)
 
