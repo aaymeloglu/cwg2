@@ -158,7 +158,10 @@ std::vector<PresentationStep> buildCombatPresentation(const CombatPresentationIn
                        VideoAction::kRetreat, defender.outcome.ownHexTerrain);
         appendOutcome(steps, video, variantRng, defender.side, defender.unitType, defender.outcome);
     }
+    // 00498990 runs per attacker slot, A0 then A1 (48f42f..48f4cf).
     appendOutcome(steps, video, variantRng, input.attackerSide, input.attackerUnitType, input.attackerOutcome);
+    if (const auto& a1 = input.secondAttackerOutcome)
+        appendOutcome(steps, video, variantRng, a1->side, a1->unitType, a1->outcome);
 
     steps.push_back(PresentationStep{PresentationStepKind::kModal, {}});
     return steps;

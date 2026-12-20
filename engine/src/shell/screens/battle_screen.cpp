@@ -1458,28 +1458,37 @@ CombatPresentationInput BattleScreen::buildCombatPresentationInput(AppContext& c
                                      .attackerLeaderKilled = gun.attackerLeaderKilled});
 
     // The Rout clip is 00497760's flight clip, 00403650(unit, [0x519e70], 3) (497cdc, pins-rout-body.md §4
-    // step 2): queued only on the flight exit, never on the early delete. A role whose rout did not take
+    // step 2): queued only on the flight exit, never on the early delete. A slot whose rout did not take
     // that exit queues no Rout clip.
-    const auto fled = [&](int unitIdx) {
-        return std::any_of(result.routFlights.begin(), result.routFlights.end(), [&](const RoutFlight& f) {
-            return f.exit == RoutExit::kFled && f.unitIdx == unitIdx;
-        });
-    };
     const auto clipKind = [](CombatOutcomeKind kind, bool tookFlight) {
         return kind == CombatOutcomeKind::kRout && !tookFlight ? CombatOutcomeKind::kNone : kind;
     };
-    input.attackerOutcome.kind = clipKind(result.attackerOutcomeKind, fled(result.attackerIdx));
-    // The clip takes the combat's defender hex (e70) for either role (av.md:411's coda; pins-rout-body.md
-    // §4 step 2), so a routed attacker's clip reads the defender's hex terrain, not its own.
-    input.attackerOutcome.ownHexTerrain = terrainAt(
-        model_.set.map, result.attackerOutcomeKind == CombatOutcomeKind::kRout ? result.defenderHexIdAtStart
-                                                                               : result.attackerHexIdAtStart);
-    // The two roles' Retreat clips are queued by different functions and read different hexes. A kRetreat
-    // attacker's comes from 00498990 after the re-place: 00403650(attacker, edi, 2) at 498b38, where edi is
-    // the hex 00475510 returned (498abf..498ac7) and 00497550 placed the unit on (498b19), i.e.
-    // attackerRetreatHexId.
-    if (result.attackerOutcomeKind == CombatOutcomeKind::kRetreat)
-        input.attackerOutcome.retreatHexTerrain = terrainAt(model_.set.map, result.attackerRetreatHexId);
+    // Each attacker slot 00498990 broke (attackerBreaks: A0, then A1 at 48f4bd) queues its clip inside that
+    // call. The Rout clip takes the combat's defender hex (e70) for either role (av.md:411's coda;
+    // pins-rout-body.md §4 step 2), not the slot's own. The two roles' Retreat clips are queued by different
+    // functions and read different hexes: an attacker slot's comes from 00498990 after the re-place,
+    // 00403650(slot, edi, 2) at 498b38, where edi is the hex 00475510 returned (498abf..498ac7) and 00497550
+    // placed the unit on (498b19), i.e. that slot's retreatHexId. Driving A0 from its entry also gives
+    // 0048dee0's seeded-2 attacker (00498990(0) at 48e549) the Rout clip when it flees, as 00497760 queues it.
+    const auto attackerSlotOutcome = [&](const AttackResult::AttackerBreak& b) {
+        CombatOutcome outcome{clipKind(b.kind, b.fled), input.defenderHexTerrain};
+        if (b.kind == CombatOutcomeKind::kRetreat)
+            outcome.retreatHexTerrain = terrainAt(model_.set.map, b.retreatHexId);
+        return outcome;
+    };
+    for (const AttackResult::AttackerBreak& b : result.attackerBreaks) {
+        if (b.unitIdx == result.attackerIdx) {
+            input.attackerOutcome = attackerSlotOutcome(b);
+        } else if (b.unitIdx == result.secondAttackerIdx && b.unitIdx >= 0 && size_t(b.unitIdx) < units.size()) {
+            const BattleUnit& a1 = units[size_t(b.unitIdx)];
+            input.secondAttackerOutcome = SlotPresentation{videoSideOf(a1.side), videoUnitTypeOf(a1, unitTypes_),
+                                                           attackerSlotOutcome(b)};
+        }
+    }
+    // A0 destroyed by casualties or deleted at the tail (+0xac 5) has no 00498990 entry, and this outcome
+    // replaces any earlier break of A0's. Its clips read its own hex.
+    if (result.attackerOutcomeKind == CombatOutcomeKind::kSurrenderDestroy)
+        input.attackerOutcome = {CombatOutcomeKind::kSurrenderDestroy, input.attackerHexTerrain};
 
     // The wrapper visits each broken defender in order. Both 00498be0's Retreat
     // (498f61) and 00497760's Rout (497cdc) read the original defender hex e70.
@@ -1584,7 +1593,8 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
         // snapshot.
         combatLog_->logAttack(model_.state.turn, model_.state.currentSide,
                               combatLogUnitLabel(model_, result.attackerIdx),
-                              combatLogUnitLabel(model_, result.defenderIdx), result,
+                              combatLogUnitLabel(model_, result.defenderIdx),
+                              combatLogUnitLabel(model_, result.secondAttackerIdx), result,
                               combatLogStat9For(model_, result.attackerIdx),
                               combatLogStat9For(model_, result.defenderIdx));
     }
@@ -1632,10 +1642,14 @@ void BattleScreen::queueAttackRetreats(const AttackResult& result) {
         }
         queueThrough(b.retreatMovesEnd, b.routFlightsEnd, b.routNoticesEnd);
     }
-    // 00498990 follows all defenders. A routed attacker runs 00497760 (498bc6);
-    // a withdrawal instead announces string 29 (498b21..498b53).
+    // 00498990 follows all defenders, once per broken attacker slot, A0 then A1 (48f42f..48f4cf). A routed
+    // slot runs 00497760 (498bc6); a withdrawal instead announces string 29 (498b21..498b53). Only 00498be0
+    // walks, so every walk precedes the attacker slots.
+    for (const auto& b : result.attackerBreaks) {
+        queueThrough(result.retreatMoves.size(), b.routFlightsEnd, b.routNoticesEnd);
+        if (b.kind == CombatOutcomeKind::kRetreat) queueNotice(3, kAttackersWithdrewText);
+    }
     queueThrough(result.retreatMoves.size(), result.routFlights.size(), result.routNotices.size());
-    if (result.attackerOutcomeKind == CombatOutcomeKind::kRetreat) queueNotice(3, kAttackersWithdrewText);
 }
 
 void BattleScreen::showAttackResult(AppContext& ctx, const AttackResult& result) {
