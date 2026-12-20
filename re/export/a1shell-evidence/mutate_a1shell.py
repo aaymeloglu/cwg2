@@ -14,9 +14,9 @@ PR = "engine/src/rules/presentation.cpp"
 LOG = "engine/src/shell/combat_log.cpp"
 F = "[a1shell]"
 
-FLUSH = "        queueThrough(move, b.routFlightsEnd, b.routNoticesEnd);\n"
+FLUSH = "        queueThrough(result.retreatMoves.size(), b.routFlightsEnd, b.routNoticesEnd);\n"
 W29 = "        if (b.kind == CombatOutcomeKind::kRetreat) queueNotice(3, kAttackersWithdrewText);\n"
-LOOP = "    for (const auto& b : result.attackerBreaks) {\n        queueThrough(move,"
+LOOP = "    for (const auto& b : result.attackerBreaks) {\n        queueThrough(result.retreatMoves.size(),"
 TAIL = "    queueThrough(result.retreatMoves.size(), result.routFlights.size(), result.routNotices.size());\n}\n"
 A0 = "            input.attackerOutcome = attackerSlotOutcome(b);\n"
 A1 = "        } else if (b.unitIdx == result.secondAttackerIdx && b.unitIdx >= 0"
@@ -33,7 +33,7 @@ LOGSKIP = "        if (b.unitIdx != result.secondAttackerIdx || b.unitIdx < 0) c
 
 MUTANTS = {
     # queueAttackRetreats: 00498990 per slot (48f42f..48f4cf), its notices then string 29 (498b21..498b53)
-    "notices-flushed-before-29": (F, [(BS, FLUSH, "        queueThrough(move, result.routFlights.size(), result.routNotices.size());\n")]),
+    "notices-flushed-before-29": (F, [(BS, FLUSH, "        queueThrough(result.retreatMoves.size(), result.routFlights.size(), result.routNotices.size());\n")]),
     "29-for-A0-only": (F, [(BS, W29, W29.replace("if (b.kind == CombatOutcomeKind::kRetreat)",
                                                  "if (b.kind == CombatOutcomeKind::kRetreat && b.unitIdx == result.attackerIdx)"))]),
     "29-from-A0-kind-after-all": (F, [(BS, W29, ""), (BS, TAIL, TAIL.replace(
