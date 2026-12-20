@@ -411,7 +411,7 @@ double firePowerCore(const BattleState& state, int attackerIdx, int defenderIdx,
     // The scale-down block of 004654d0 (465689..4656d4) and 00465830 (decomp :40-47), entered when the call
     // site's literal flag (F's fourth argument, H's third) is set: x0.1 for a Range > 1 shooter, x1/3 for
     // class 1 or 2. In both functions each factor also needs the shooter in formation 0 (465699, 4656c0); this
-    // block does not test it, so the counter-battery call (48ee24) sets the flag only for formation 0.
+    // block does not test it (#456), so the counter-battery call (48ee24) sets the flag only for formation 0.
     if (context.scaleDownFlag) {
         if (attackerWeaponRange > 1) firePowerD *= 0.1;
         if (attackerClass == 1 || attackerClass == 2) firePowerD *= (1.0 / 3.0);
@@ -656,18 +656,9 @@ CasualtyResult applyCasualtySeverity(BattleState& state, int unitIdx, double sev
 
     CasualtyResult result;
     result.menKilled = menKilled;
-    // Intentional deviation: gated on `menKilled > 0` in addition to the
-    // pinned `arrivalHexOrSentinel` check -- the original always calls
-    // combat_DrlRollLeaderCasualty when the sentinel gate passes, rolling
-    // even a zero-severity hit's own (tiny but nonzero) wound chance; this
-    // port skips the roll entirely when the hit did no damage at all, an
-    // RNG-call-count difference that doesn't change any OUTCOME a test can
-    // observe (a zero-casualty "attack" rolling a near-impossible leader
-    // wound isn't behaviorally distinguishable from not rolling), but
-    // DOES consume one fewer Rng draw than the original at that exact
-    // input -- flagged for anyone cross-referencing RNG call counts against
-    // a live trace.
-    if ((arrivalHexOrSentinel == 0 || arrivalHexOrSentinel == 99999) && menKilled > 0) {
+    // 462b46..462b63: 00462b80 rolls whenever arg 4 is 0 or 99999, whatever the casualties, so a shot that
+    // kills nobody (a 0-men target included) still draws the leader roll.
+    if (arrivalHexOrSentinel == 0 || arrivalHexOrSentinel == 99999) {
         const LeaderCasualtyOutcome outcome = rollLeaderCasualty(state, unitIdx, severity, rearAttack, unitTypes, rng);
         result.leaderRolled = outcome.rolled;
         result.leaderReplaced = outcome.replaced;
@@ -1487,7 +1478,8 @@ void resolveCounterBattery(AttackStepInputs& in, int attackerIdx, int attackerHe
         const BattleUnit& gun = state.units[size_t(gunIdx)];
         if (weaponIntCol(gun, t.weapons, "Range", 0) <= 1) continue;  // 48edbe..48edea
         result.counterBatteryFired = true;                            // clip 00403650(D, e70, 0) at 48ee06
-        // 48ee24: 004654d0(D, A0, [0x4f9ee4], 1, 1, 0). Its scale-down needs formation 0 (465699, 4656c0).
+        // 48ee24: 004654d0(D, A0, [0x4f9ee4], 1, 1, 0). Its scale-down needs formation 0 (465699, 4656c0); the
+        // caller-side test folds into firePowerCore with #456.
         const FirePowerContext fire{.scaleDownFlag = gun.formation == 0,
                                     .coverMode = FirePowerCoverMode::kPreparedOrNatural};
         const int amount = scaleBySlotOutcome(shotFirePower(in, gunIdx, attackerIdx, fire),

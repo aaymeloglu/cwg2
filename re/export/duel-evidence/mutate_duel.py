@@ -39,6 +39,7 @@ INDIRECT = "            if (indirect)  // 48ef3a"
 LEADER = "                                             /*leaderArg=*/99999, /*leaderRearBonus=*/false,\n"
 HOTLEAD = "            applyHotLeadStatDamage(state, victimIdx, TerrainDamageClass::kAttack, shot.severity,\n"
 SHOT = "            // 00462700(A, D, amount, AO, 0, 0) and 00462a60"
+LEADER_GATE = "    if (arrivalHexOrSentinel == 0 || arrivalHexOrSentinel == 99999) {\n"
 PAY = "        payOneSupply(state.units[size_t(gunIdx)]);  // 48f110..48f11e\n"
 DESTROY = "    if (state.units[size_t(attackerIdx)].men <= 0) result.attackerOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;\n}\n\n// The ranged and short"
 CLIP = "    if (!in.defenderCounterFired) return;\n"
@@ -74,6 +75,8 @@ MUTANTS = {
     "scale-down-never": (F, [(COMBAT, SCALE, SCALE.replace("gun.formation == 0", "false"))]),
     "outcome-scale-dropped": (F, [(COMBAT, OUTCOME, "                                              0);\n")]),
     "half-dropped": (F, [(COMBAT, HALF, "")]),
+    "half-reads-DO-i": (F, [(COMBAT, HALF, HALF.replace("predictions[j]", "predictions[i]"))]),
+    "leader-roll-needs-casualties": (F, [(COMBAT, LEADER_GATE, "    if ((arrivalHexOrSentinel == 0 || arrivalHexOrSentinel == 99999) && menKilled > 0) {\n")]),
     "stack-term-dropped": (F, [(COMBAT, STACK, STACK.replace("attackerSlots.size()", "0"))]),
     "indirect-term-dropped": (F, [(COMBAT, INDIRECT, "            if (false)  // 48ef3a")]),
     "leader-not-rolled": (F, [(COMBAT, LEADER, LEADER.replace("99999", "1"))]),

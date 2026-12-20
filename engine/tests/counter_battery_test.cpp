@@ -222,6 +222,27 @@ TEST_CASE("A second gun still shoots at an attacker the first destroyed: nothing
     CHECK(twoStat7 < oneStat7);
 }
 
+TEST_CASE("A second gun rolls the destroyed attacker's leader too (462b46..462b63: no casualty gate)",
+          "[duel11]") {
+    DuelFixture fx;
+    const auto duelDraws = [&](BattleModel model) {
+        model.state.units[0].men = 1;
+        model.state.leaders.push_back(LeaderState{});
+        model.state.units[0].leaderIdx = 0;
+        BattleModel quiet = model;
+        ScriptedRng quietRng({32767});
+        AttackOptions opts;
+        REQUIRE(attack(fx, quiet.state, opts, quietRng).ok);
+        opts.counterBattery = true;
+        ScriptedRng rng({32767});  // every leader roll misses: one draw per shot
+        REQUIRE(attack(fx, model.state, opts, rng).ok);
+        CHECK(model.state.units[0].men == 0);
+        return rng.calls.size() - quietRng.calls.size();
+    };
+    const size_t one = duelDraws(duelModel(fx));
+    CHECK(duelDraws(duelModel(fx, {{2001, 1, kGunHex, 9001, 505, 3000}})) == 2 * one);
+}
+
 TEST_CASE("Every Range > 1 slot fires once the gun answered, whatever its formation or supply, and draws "
           "one 004654d0 roll; a Range-1 slot does not (48edbe, 48ee24)", "[duel11]") {
     DuelFixture fx;
@@ -290,7 +311,8 @@ TEST_CASE("The duel's amount: DO[0]'s outcome scale and x0.5, the lone-artillery
     DuelFixture fx;
     // A run without the duel leaves the attacker as the block finds it: the forward shot and the terrain pair
     // come first, and the attacker's own check changes neither men nor stat7 / stat8.
-    const auto check = [&](BattleModel& model, double expectedMultiplier) {
+    // `gunSlot` is the firing defender's slot; the x0.5 reads DO[0], the attacker slot's index (48eecb).
+    const auto check = [&](BattleModel& model, double expectedMultiplier, size_t gunSlot = 0) {
         AttackTestSeam seam;
         seam.noLeaderHit = true;
         seam.defenderFirePower = {400};
@@ -306,18 +328,27 @@ TEST_CASE("The duel's amount: DO[0]'s outcome scale and x0.5, the lone-artillery
         const AttackResult r = attack(fx, model.state, opts, rng);
         REQUIRE(r.ok);
         REQUIRE(r.counterBatteryFired);
-        const int outcome = r.defenderPreFireOutcome[0];
-        const double half = outcome != 0 ? 0.5 : 1.0;
+        const int outcome = r.defenderPreFireOutcome[gunSlot];
+        const double half = r.defenderPreFireOutcome[0] != 0 ? 0.5 : 1.0;
         const int amount = roundHalfAway(scaleBySlotOutcome(400, outcome) * half * expectedMultiplier);
         const BattleUnit& victim = before.units[0];
-        const double severity = attackSeverity(before, 0, 1, amount, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx,
-                                               fx.tileInfo, fx.map, {.victimSlotOutcome = victim.outcomeCode});
+        const double severity = attackSeverity(before, 0, 1 + int(gunSlot), amount, fx.unitTypes, fx.weapons,
+                                               fx.terrFx, fx.transFx, fx.tileInfo, fx.map,
+                                               {.victimSlotOutcome = victim.outcomeCode});
         CHECK(r.attackerCasualties == roundHalfAway(effectiveStrength(victim) * severity));
         return outcome;
     };
     SECTION("a standing gun: x1.5 only") {
         BattleModel model = duelModel(fx);
         CHECK(check(model, 1.5) == 0);
+    }
+    SECTION("the x0.5 reads DO[j], not the firing gun's DO[i]: a breaking second gun beside standing infantry") {
+        BattleModel model = duelModel(fx, {{2001, 1, kGunHex, 9001, 505, 3000}});
+        auto& st = model.state;
+        st.units[1].weaponIdx = weaponIdxOf(fx, "501");  // D0: Range 1, stands, never fires
+        st.units[2].stat8 = 1;                           // D1: the gun, predicted to break
+        REQUIRE(st.unitsAt(kGunHex) == std::vector<int>{1, 2});
+        CHECK(check(model, 1.5, /*gunSlot=*/1) != 0);
     }
     SECTION("a gun predicted to break: its outcome scale and x0.5") {
         BattleModel model = duelModel(fx);

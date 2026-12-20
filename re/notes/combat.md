@@ -9803,9 +9803,22 @@ through the same pending defender question (`BattleScreenInput::
 askCounterBattery`), so a human defender answers during a computer
 turn and both computer seats roll. `resolveCounterBattery` is the
 block with one attacker slot. Like the bytes it never tests the
-attacker's men, so a second gun still shoots at and wears an attacker
-the first destroyed (the port's own `menKilled > 0` gate in
-`applyCasualtySeverity` skips that shot's leader roll). It refreshes
-nothing at step 6. The 0x6b answer is not
-kept for a later melee, and the second animation pair
-(`490f9b..4911c7`, #308) is not drawn.
+attacker's men, so a second gun still shoots at, rolls the leader of
+and wears an attacker the first destroyed (`00462a60` calls `00462b80`
+whatever the casualties, `462b46..462b63`). It refreshes nothing at
+step 6. The 0x6b answer is not kept for a later melee, and the
+second animation pair (`490f9b..4911c7`, #308) is not drawn.
+
+**#67 closure.** Every ranged-wrapper item of #67 is now ported:
+
+| #67 item | Ported in |
+|---|---|
+| 1. No ordinary return fire in `0048e740` | this section (#11) |
+| 2. Per-defender rear/surprise x1.5 (`48e1fa`/`48eaa9`) | 41ebce3 (#410) |
+| 3. Own `00464330` pre-fire outcomes | 12edb8f (#425); order 7ea200f (#440), 9d8111b (#441), 1fa0348 (#442) |
+| 4. `00462190` over every defender slot | 0284224 (#416) |
+| 5. `464107` supply conjunct | 7313c32 (#412), `supplyRaisesThresholds` |
+| 6. Ranged attacker check and difficulty | b864fca (Stage 17) |
+| 7. Notice (490817) before `0x69` | cab6a4b (#402) |
+| Lone-artillery x1.5 (`48eb50`) | f9a61ea (#411) |
+| Shared forward roll (`48e21e`, Stage 29 lead) | 2e2aa91 (#428) |

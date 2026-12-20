@@ -1,5 +1,5 @@
-== 2026-12-19 19:01 at eff9424: every mutant
-baseline [duel11],[human11]: 17 test cases pass
+== 2026-12-19 19:22 at e04e65c: every mutant
+baseline [duel11],[human11]: 18 test cases pass
 ai-yes-below-90: killed by counter_battery_test.cpp
 ai-inverted: killed by counter_battery_test.cpp, indirect_fire_screen_test.cpp
 candidate-no-hex-gate: killed by counter_battery_test.cpp
@@ -19,6 +19,8 @@ scale-down-always: killed by counter_battery_test.cpp
 scale-down-never: killed by counter_battery_test.cpp
 outcome-scale-dropped: killed by counter_battery_test.cpp
 half-dropped: killed by counter_battery_test.cpp
+half-reads-DO-i: killed by counter_battery_test.cpp
+leader-roll-needs-casualties: killed by counter_battery_test.cpp
 stack-term-dropped: killed by counter_battery_test.cpp
 indirect-term-dropped: killed by counter_battery_test.cpp
 leader-not-rolled: killed by counter_battery_test.cpp
@@ -37,4 +39,4 @@ ai-never-yes: killed by indirect_fire_screen_test.cpp
 no-question-after-ai-0x6a: killed by indirect_fire_screen_test.cpp
 answer-inverted: killed by indirect_fire_screen_test.cpp
 no-question-after-human-no: killed by indirect_fire_screen_test.cpp
-37/37 killed
+39/39 killed

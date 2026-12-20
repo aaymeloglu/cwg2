@@ -1035,8 +1035,8 @@ struct AttackResult {
     bool counterBatteryFired = false;
     // Echo of the resolveAttack call's own attackerIdx, and the PRIMARY
     // defender (defenders[0] -- the SAME single-defender convention
-    // attackerFirePowerDelta/defenderFirePowerDelta and the return-fire
-    // round's own shooter choice already use, combat.cpp's own citations).
+    // attackerFirePowerDelta/defenderFirePowerDelta already use, combat.cpp's
+    // own citations).
     // -1 when no defender existed: on the ok==true path only an indirect
     // order whose final hex is empty (Stage 14 #10, P-4: 0048e740 with zero
     // defenders); every other attack's target is enemy-occupied
