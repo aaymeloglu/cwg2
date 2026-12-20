@@ -645,3 +645,30 @@ TEST_CASE("AttackTestSeam: a null or empty seam changes nothing, firepower overr
     CHECK(light.draws == skipped.draws);
     CHECK(firePowerDraws(skipped) == 2);
 }
+
+TEST_CASE("[corpus] #456: the dumped DF0 of a2-a5 fits the noise term only without the x1/3 for the line defender",
+          "[duel456][corpus]") {
+    // 48adc4 passes the scale-down flag. Hall's Bde (class 1) stands in line, so 4656c0 skips the x1/3: each
+    // dumped DF0 ([0x519e60]) over the deterministic amount lies in 00466490's (rand() % 40 + 80) * 0.01 range,
+    // and over the amount with the x1/3 it lies near 3.
+    for (int attack = 2; attack <= 5; ++attack) {
+        CAPTURE(attack);
+        OracleReplay r = boardAt(attack);
+        const CorpusRuleTables& t = r.tables;
+        BattleState st = stateAtSetup(r.model.state, {t.unitTypes, t.weapons, r.model.set.map, t.tileInfo, t.terrFx,
+                                                      t.transFx},
+                                      {r.defenderIdx, r.attackerIdx});
+        REQUIRE(st.units[size_t(r.defenderIdx)].formation == 1);
+        const FirePowerContext fire{.scaleDownFlag = true, .coverMode = FirePowerCoverMode::kPreparedOrNatural};
+        const auto amount = [&] {
+            return firePowerDeterministic(st, r.defenderIdx, r.attackerIdx, t.unitTypes, t.weapons, t.terrFx,
+                                          t.transFx, t.tileInfo, r.model.set.map, fire, 0);
+        };
+        const double dumped = comboOf(attack).firePower[0];
+        const double noise = dumped / amount();
+        CHECK(noise >= 0.80);
+        CHECK(noise <= 1.20);
+        st.units[size_t(r.defenderIdx)].formation = 0;  // what the x1/3 would need
+        CHECK(dumped / amount() > 2.5);
+    }
+}

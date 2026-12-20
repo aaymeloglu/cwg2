@@ -3188,6 +3188,18 @@ TEST_CASE("A counter-battery Yes shows the gun's fire and impact after the attac
         CHECK(BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kArtyShellImpact) == impacts + (fired ? 2 : 1));
         pressEnter(s, h.ctx);
     }
+    // A scattered indirect shot: the answering gun stands on the final hex, not the aimed one.
+    r.indirect = IndirectShot{.aimedHexId = 102, .hit = false, .finalHexId = 103};
+    s.presentAttackResult(h.ctx, r);
+    REQUIRE(BattleScreenTestApi::rangedShot(s));
+    CHECK(BattleScreenTestApi::rangedShot(s)->target == 103);
+    s.update(h.ctx, .300);
+    s.update(h.ctx, .300);
+    const auto counter = BattleScreenTestApi::rangedShot(s);
+    REQUIRE(counter);
+    CHECK(counter->counterFire);
+    CHECK(counter->from == 103);
+    CHECK(counter->target == 101);
 }
 
 TEST_CASE("Stage 52 #279: a defender's Retreat clip takes the terrain of the hex it broke on, an attacker's the "

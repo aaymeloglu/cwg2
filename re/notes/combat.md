@@ -9855,6 +9855,11 @@ its arg 3 (`465986`/`465990`, `4659a8..4659c5`; decomp lines 40-47). Call sites,
 | `004654d0` (F) | `48adc4`, `48c7cd`, `48ca8c` (melee volleys), `48ee24` (counter-battery) | `4641cc`, `4645fc`, `46490f` (morale estimates), `46549c` (`00465420`, called from `4641ea`, `46461a`, `46492d`, all 0), `48b053`, `48e129`, `48e9a3`, `48ea16` |
 | `00465830` (H) | `48b94a`, `48d385`, `48d6a5` | `48bbe4` |
 
-`48e9a3`, `48ea16` and `48ee24` pass `[0x4f9ee4]` as arg 3; the flag is the literal arg 4. Port: `firePowerCore` applies each factor
+`48e9a3`, `48ea16` and `48ee24` pass `[0x4f9ee4]` as arg 3; the flag is the literal arg 4.
+
+Oracle check (HARDEE1 a2-a5, `re/extracted/dyntrace-oracle-w3/`): the defender, Hall's Bde, is class 1 in
+formation 1. Its dumped DF0 (`[0x519e60]`, taken at `48adc4`) divided by the port's deterministic amount is
+0.92, 1.14, 1.01 and 0.91, all inside the `(rand() % 40 + 80) * 0.01` term of `00466490`. With the x1/3 the
+ratios would be 2.8 to 3.5. `melee_oracle_test.cpp` asserts this ("#456"). Port: `firePowerCore` applies each factor
 only while the shooter's formation is 0, read when the shot is computed, and every call site passes its
 literal flag (the counter-battery call passes true).
