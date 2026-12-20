@@ -9816,8 +9816,9 @@ gun's counter-fire clip from that gun's own unit type, followed by the
 attacker's leaderkilled clip when that gun's shots hit the leader (#459).
 In a gun-and-infantry hex the gun sits in slot 1 (`495f9d..495fc0`), so
 the clip does not use the primary defender. The 0x6b answer is not kept
-for a later melee, and the second animation pair (`490f9b..4911c7`,
-#308) is not drawn. `--grind-unit` asks neither artillery question, so
+for a later melee (see "A1 and `[0x4f9ee4]` persistence" below). The
+screen draws the second animation pair (`490e6c..4911c7`, #308; av.md
+"Ranged fire and impact"). `--grind-unit` asks neither artillery question, so
 a ranged grind attacker takes no counter-battery fire.
 
 Port bounds:
@@ -9828,6 +9829,73 @@ Port bounds:
 - Computer against computer: the original appears to show the
   audience-2 boxes on every computer half. The port instead rolls the
   computer answer for the defending seat, as it has since #445.
+
+#### A1 and `[0x4f9ee4]` persistence (pinned, not ported)
+
+Deferred by ruling C (2026-12-19); the options are posted on #11.
+
+1. **The flag outlives the order.** `[0x4f9ee4]` (the 0x6b answer) is a
+   process global. Writers:
+   - `416c5e` zeroes it, with `[0x4f9ee0]`, `[0x4f9ee8]` and
+     `[0x4f9ef0]`, at `416c58..416c79`. This happens only when the selected
+     unit's Range ≥ 2, for every side including the AI (`47743f`), and
+     before `00490430`, so a refused ranged order also clears it.
+   - `490d34` zeroes it when the guns did not withdraw.
+   - `490e4d` sets it on a Yes.
+   - `44d3de` restores it from the order's command record (the same value).
+   
+   Melee and short orders never write it, and no save routine references
+   it. So it holds the last ranged order's answer through any number of
+   melee and short attacks and across turns. In the original it also
+   survives into the next battle of a session and across a load in the
+   same session.
+2. **Setup seeds A1 for every wrapper.** At `49601e..4960b8`, when
+   `[0x4f9ee4] != 0` and the attacker's hex holds two units, the other
+   occupant becomes A1. Setup sets `[0x519e3c]` to that unit and
+   `[0x519e4c]` to its `+0xac`, and zeroes `0x519e5c`, `0x519e6c` and
+   `0x519e8c`. It also sets `[0x519e7c]` to 2. This applies to the melee,
+   short and long wrappers alike.
+3. **Stale cells A1 reads:**
+   - `0x519e3c` (A1's unit): the one-slot CR 0x1c at `48f0fa` refreshes
+     it, so it holds the last A1, or unit 0 from program start.
+   - `0x519e4c` (A1's outcome): read by melee's `48cd74` one-defender
+     store and by the D1 volley's victim outcome. This is Stage 16
+     ruling 3's bound, which the port stores and reads as 0.
+   - `0x519e44` (DO[1]): the duel's ×0.5 for slot A1 reads it (`48eecb`
+     indexes DO by attacker slot). Against a lone gun it holds the second
+     outcome of the last two-defender attack, written by every wrapper.
+   - With two slots, `48f0fa` refreshes `[0x519e38 + 8]` = `0x519e40`,
+     which is DO[0]'s value (0, 1 or 2) used as a unit number: CR 0x1c on
+     roster unit 0, 1 or 2.
+4. **Readers of A1 outside `0048e740`:**
+   - `00495ea0`: the stat9 refresh and Firepower-before sums at `496201`
+     and `49627c`;
+   - `00462190`: A1's casualty ratio and outcome weight;
+   - `0048f7a0`: the after-report Firepower and Casualties;
+   - `00498be0`: the trap marking at `498e58` and `498e75`;
+   - the tails' `+0xac == 5` delete (`48f640`, `48f6c5`, `48f8ab`, `48f94a`).
+   
+   Inside `0048e740`, A1 takes the duel fire with the ×1.25 / ×0.25 stack
+   terms. Slot 1 starts from slot 0's rounded amount, because `48efde`
+   overwrites ebx. A1 also gets its own check (`48f25b`), resolution and
+   relocation through `00498990(1)` (`48f41e`), break awards and history,
+   and the `48f51b` strip. In the port, `AttackResult` and the shell assume
+   one attacker (outcome, retreat hex, walks, notices, clips), so an A1
+   break needs presentation work too.
+5. **Network copy.** `00496490`'s second pair (`49694d`) runs only when
+   `g_NetPlayerCount >= 2`.
+
+Example in player terms: your battery and an infantry regiment share a
+hex. The battery shells an enemy battery, and the enemy answers Yes to
+counterfire. In the original both of your units are hit: the battery at
+×1.25 and the infantry at ×0.25. Each checks morale and can retreat. The
+infantry's ×0.5 depends on whether the second defender of some earlier
+two-unit attack, anyone's and at any time, was left retreating. Then,
+until any player makes another ranged attack, even next turn, every melee
+or short attack from a two-unit hex treats the attacker's stack mate as a
+second attacker. Its morale is refreshed, it counts in the morale and VP
+totals and the after-combat report, and a one-defender melee stores its
+outcome instead of 0.
 
 **#67 closure.** Every ranged-wrapper item of #67 is now ported:
 

@@ -1468,8 +1468,9 @@ void resolveCounterBattery(AttackStepInputs& in, int attackerIdx, int attackerHe
                            const std::vector<MoraleOutcome>& predictions, int attackerSlot, AttackResult& result) {
     BattleState& state = in.state;
     const RuleTables t = in.tables;
-    // One attacker slot (A0). The second, A1 ([0x519e7c] == 2), is #11's next step: loop the slots here,
-    // starting each from the previous slot's rounded amount (48efde overwrites ebx).
+    // One attacker slot (A0). The second, A1 ([0x519e7c] == 2), is pinned and not ported (combat.md "A1 and
+    // [0x4f9ee4] persistence"): it would loop the slots here, each starting from the previous slot's rounded
+    // amount (48efde overwrites ebx).
     const std::vector<int> attackerSlots{attackerIdx};
     const std::vector<int> attackerSlotOutcomes{attackerSlot};
     for (size_t i = 0; i < defenders.size(); ++i) {
