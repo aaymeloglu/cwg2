@@ -1330,6 +1330,11 @@ void BattleScreen::openNextModal(AppContext& ctx) {
         if ((modalQueuePurpose_ == ModalQueuePurpose::kAttackResult ||
              modalQueuePurpose_ == ModalQueuePurpose::kAttackRefusal) && input_.pendingBoardExit() && !moveAnim_)
             finishBoardExit(ctx, true);
+        // 004161e0 416b7a runs the click's attack path once 0045bd70's NOTICE has returned.
+        if (modalQueuePurpose_ == ModalQueuePurpose::kMoveRefusal) {
+            if (const std::optional<AttackResult> atk = input_.takeDeferredAttack()) dispatchAttackOutcome(ctx, atk);
+            return;
+        }
         if (modalQueuePurpose_ == ModalQueuePurpose::kHalfTransition) {
             selectFirstPlayerUnit();
             // DEVIATION (#385): resume a spent half. With the load flag set, 0040bfa0's
@@ -2307,16 +2312,17 @@ void BattleScreen::openFlankWarningModal() {
 
 OrderResult BattleScreen::devIssueMove(int toCol, int toRow) {
     const OrderResult result = input_.issueMoveOrder(hexIdOf(toCol, toRow));
-    input_.clearBatteryNotice();  // no AppContext here to show it; the result's reason carries its text
+    input_.clearMoveNotice();  // no AppContext here to show it; the result's reason carries its text
     openPendingWithdrawal();
     return result;
 }
 
-bool BattleScreen::openPendingBatteryNotice(AppContext& ctx) {
-    if (!input_.batteryNoticePending()) return false;
-    input_.clearBatteryNotice();
+bool BattleScreen::openPendingMoveNotice(AppContext& ctx) {
+    const char* body = input_.pendingMoveNotice();
+    if (!body) return false;
+    input_.clearMoveNotice();
     startModalQueue(ModalQueuePurpose::kMoveRefusal);
-    queueNotice(3, kBatteryCannotMoveText, kNoticeTitleText);  // 00483e50(0x66, 3, 0, 382, 668) at 45be53
+    queueNotice(3, body, kNoticeTitleText);  // 00483e50(0x66, 3, 0, 382, body): 45bdc4 or 45be53
     openNextModal(ctx);
     return true;
 }
@@ -2980,7 +2986,7 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
         // The map order gesture issues orders for the side playing, so a computer half refuses it.
         if (!aiControlsCurrentSide() && camera_ && !e.rightButton && !hudConsumed) {
             const std::optional<AttackResult> atk = input_.handleMapLeftClick(e.x, e.y);
-            if (openPendingWithdrawal() || openPendingBatteryNotice(ctx)) return;
+            if (openPendingWithdrawal() || openPendingMoveNotice(ctx)) return;
             // Wave 5 Task M: a triggering click against a HUMAN attacker
             // stashes a pending combat-choice attack instead of resolving --
             // openStackChoiceModal() (below) owns opening the right modal;

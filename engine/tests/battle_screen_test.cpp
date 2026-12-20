@@ -802,7 +802,8 @@ struct ClickOutcome {
     bool otherModalOpen = false;  // a modal other than a notice is still up afterwards
 };
 
-ClickOutcome leftClickHex(const FriendlyClickFixture& f, int col, int row, const std::string& terrFx = kTerrFxText) {
+ClickOutcome leftClickHex(const FriendlyClickFixture& f, int col, int row, const std::string& terrFx = kTerrFxText,
+                          const std::function<void(BattleState&)>& beforeClick = {}) {
     Harness h(kBatteryWeaponText);
     writeTextFile(h.dir / "SPREAD" / "TERRFX.TXT", terrFx);  // enter() reads it fresh
     BattleScreen s(makeFriendlyClickModel(f));
@@ -815,6 +816,7 @@ ClickOutcome leftClickHex(const FriendlyClickFixture& f, int col, int row, const
     REQUIRE(s.model().state.units[2].hexId == f.occupantHex);
     REQUIRE(s.hud().messageText() == "");
     REQUIRE_FALSE(s.turnModalOpen());
+    if (beforeClick) beforeClick(BattleScreenTestApi::modelForTest(s).state);
     const int noSir = BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow);
     const ScreenXY sxy = hexToScreen(*s.camera(), col, row);
     s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));
@@ -826,6 +828,43 @@ ClickOutcome leftClickHex(const FriendlyClickFixture& f, int col, int row, const
 }
 
 const std::vector<std::pair<std::string, std::string>> kBatteryNotice{{kNoticeTitleText, kBatteryCannotMoveText}};
+const std::vector<std::pair<std::string, std::string>> kRoutedNotice{{kNoticeTitleText, kRoutedMoveRefusal}};
+
+void routMover(BattleState& st) { st.units[0].outcomeCode = kOutcomeRouted; }
+
+// Fog on, the Union unit at 1010 unspotted: its hex is an unspotted kind 2 for the Confederate mover.
+void hideUnionUnit(BattleState& st) {
+    st.fogOfWar = true;
+    st.units[1].spotted = false;
+    REQUIRE_FALSE(st.unitVisible(1));
+}
+
+// The click straight through BattleScreenInput::handleMapLeftClick, so its return (the 416b7a attack path ran)
+// is visible even when that attack is refused silently.
+struct DirectClick {
+    int noSirPlays = 0;
+    std::string hint;
+    const char* notice = nullptr;
+    bool attackPathRan = false;
+};
+
+DirectClick handleLeftClick(const FriendlyClickFixture& f, int col, int row, const std::string& terrFx,
+                            const std::function<void(BattleState&)>& beforeClick) {
+    Harness h(kBatteryWeaponText);
+    writeTextFile(h.dir / "SPREAD" / "TERRFX.TXT", terrFx);
+    BattleScreen s(makeFriendlyClickModel(f));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    s.handleEvent(h.ctx, rightClickHex(*s.camera(), 5, 5));
+    REQUIRE(*s.model().selectedUnit == 0);
+    beforeClick(BattleScreenTestApi::modelForTest(s).state);
+    BattleScreenInput& input = BattleScreenTestApi::input(s);
+    const int noSir = BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow);
+    const ScreenXY sxy = hexToScreen(*s.camera(), col, row);
+    const bool ran = input.handleMapLeftClick(sxy.x + 35, sxy.y + 30).has_value();
+    return {BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow) - noSir, s.hud().messageText(),
+            input.pendingMoveNotice(), ran};
+}
 }  // namespace
 
 TEST_CASE("#455 [RE 004161e0 416a20 -> 0045cd40 -> 00475a20 -> 004dca30(.., 0); 416a65 -> 0045bd70]: a left "
@@ -946,13 +985,89 @@ TEST_CASE("#455: the battery NOTICE is stashed for a human seat only, and devIss
     const OrderResult human = s.devIssueMove(5, 4);
     CHECK_FALSE(human.ok);
     CHECK(human.reason == kBatteryCannotMoveText);
-    CHECK_FALSE(input.batteryNoticePending());
+    CHECK_FALSE(input.pendingMoveNotice());
     CHECK_FALSE(BattleScreenTestApi::anyModalOpen(s));
 
     BattleScreenTestApi::modelForTest(s).state.aiControlled[0] = true;
     const OrderResult ai = input.issueMoveOrder(504);
     CHECK(ai.reason == kBatteryCannotMoveText);
-    CHECK_FALSE(input.batteryNoticePending());
+    CHECK_FALSE(input.pendingMoveNotice());
+}
+
+TEST_CASE("#455 audit [RE 004161e0 4168d3..416958, 416b7a..416be5; 004b79b0]: a click on an unseen enemy's hex "
+          "clears the feedback flag for any formation-1 unit and falls through to the attack for any weapon",
+          "[issue455]") {
+    // The move's own feedback is the hint and the NOTICE; the attack's refusal never writes the hint.
+    const FriendlyClickFixture directBattery{/*moverType=*/9003, /*moverMp=*/5, /*moverFormation=*/1,
+                                             /*moverWeapon=*/505};
+    SECTION("deployed direct-fire battery: no NOTICE, then the attack path") {
+        const DirectClick out = handleLeftClick(directBattery, 10, 10, kArtilleryTerrFxText, hideUnionUnit);
+        CHECK(out.notice == nullptr);
+        CHECK(out.hint.empty());
+        CHECK(out.attackPathRan);
+    }
+    SECTION("control: the same battery on an empty hex gets the NOTICE and no attack") {
+        const DirectClick out = handleLeftClick(directBattery, 5, 4, kArtilleryTerrFxText, hideUnionUnit);
+        CHECK(out.notice == kBatteryCannotMoveText);
+        CHECK_FALSE(out.attackPathRan);
+    }
+    SECTION("Infantry in line (formation 1), out of reach: no move feedback, then the attack path") {
+        const DirectClick out =
+            handleLeftClick({/*moverType=*/9001, /*moverMp=*/1, /*moverFormation=*/1}, 10, 10, kTerrFxText,
+                            hideUnionUnit);
+        CHECK(out.hint.empty());
+        CHECK(out.attackPathRan);
+    }
+    SECTION("Infantry in formation 0 keeps the flag (41693c): the move's No sir and hint, then the attack path") {
+        const DirectClick out = handleLeftClick({/*moverType=*/9001, /*moverMp=*/1}, 10, 10, kTerrFxText,
+                                                hideUnionUnit);
+        CHECK(out.noSirPlays >= 1);
+        CHECK(out.hint == "No path");
+        CHECK(out.attackPathRan);
+    }
+    SECTION("control: line Infantry on an empty hex out of reach plays No sir and stops (416bdb)") {
+        const DirectClick out =
+            handleLeftClick({/*moverType=*/9001, /*moverMp=*/1, /*moverFormation=*/1}, 5, 2, kTerrFxText,
+                            hideUnionUnit);
+        CHECK(out.noSirPlays == 1);
+        CHECK(out.hint == "No path");
+        CHECK_FALSE(out.attackPathRan);
+    }
+}
+
+TEST_CASE("#455 audit [RE 0045bd70 45bda9..45bdc4]: a routed unit's move gets NOTICE string 167 whatever the "
+          "feedback flag, with no No sir; the click's attack path follows its dismissal",
+          "[issue455]") {
+    SECTION("routed Infantry, adjacent empty hex: the NOTICE only, and no move") {
+        const ClickOutcome out = leftClickHex({/*moverType=*/9001, /*moverMp=*/5}, 5, 4, kTerrFxText, routMover);
+        CHECK(out.noSirPlays == 0);
+        CHECK(out.hint.empty());
+        CHECK(out.moverHex == 505);
+        CHECK(out.undoEmpty);
+        CHECK(out.modals == kRoutedNotice);
+        CHECK_FALSE(out.otherModalOpen);
+    }
+    SECTION("routed line Infantry on an unseen enemy's hex (flag cleared): still the NOTICE") {
+        const ClickOutcome out =
+            leftClickHex({/*moverType=*/9001, /*moverMp=*/5, /*moverFormation=*/1}, 10, 10, kTerrFxText,
+                         [](BattleState& st) {
+                             routMover(st);
+                             hideUnionUnit(st);
+                         });
+        CHECK(out.hint.empty());
+        REQUIRE_FALSE(out.modals.empty());
+        CHECK(out.modals.front() == kRoutedNotice.front());  // then 416b7a's attack on the unseen enemy
+    }
+    SECTION("routed deployed indirect battery, empty hex: the NOTICE, then 416b7a's indirect attack (here refused "
+            "for supply, 00490430 rung 5)") {
+        const ClickOutcome out = leftClickHex({/*moverType=*/9003, /*moverMp=*/5, /*moverFormation=*/1,
+                                               /*moverWeapon=*/506},
+                                              5, 4, kArtilleryTerrFxText, routMover);
+        CHECK(out.noSirPlays == 0);
+        CHECK(out.modals == std::vector<std::pair<std::string, std::string>>{kRoutedNotice.front(),
+                                                                             {"", kNoSupplyText}});
+        CHECK_FALSE(out.otherModalOpen);
+    }
 }
 
 TEST_CASE("Stage 33: a left click on the current side's panel unit's hex toggles all three panel rows "

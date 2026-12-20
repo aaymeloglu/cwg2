@@ -172,6 +172,11 @@ void BattleScreenInput::closeOrder(int unitIdx) {
     if (autoSelectNextUnit()) pendingAutoSkip_ = unitIdx;
 }
 
+void BattleScreenInput::stashMoveNotice(const BattleUnit& unit, const char* body) {
+    // Human seats only, as rejectHint: both 0045bd70 callers are human map clicks (416a65, 416b0e).
+    if (!model_.state.aiControlled[size_t(unit.side)]) pendingMoveNotice_ = body;
+}
+
 OrderResult BattleScreenInput::issueMoveOrder(int toHexId, bool silentRejection) {
     if (!model_.selectedUnit) return {false, ""};
     const int unitIdx = *model_.selectedUnit;
@@ -186,6 +191,13 @@ OrderResult BattleScreenInput::issueMoveOrder(int toHexId, bool silentRejection)
     // completely inert here rather than attempted and rejected.
     if (enemyOccupied(model_.state, sel.side, toHexId)) return {false, ""};
 
+    // 0045bd70's first test (45bda9..45bdc4): a routed unit gets NOTICE 0x66 string 167 whatever the
+    // feedback flag, before any path work, and no No_sir.
+    if (isRouted(sel)) {
+        stashMoveNotice(sel, kRoutedMoveRefusal);
+        return {false, kRoutedMoveRefusal};
+    }
+
     auto path = computeMovePath(model_.state, unitIdx, unitTypes_, model_.set.map, tileInfo_, terrFx_,
                                 transFx_, toHexId);
     // 0045bd70 after the routed refusal (45bda9): no path (45be14) with the feedback flag set (45be1b), a
@@ -194,9 +206,9 @@ OrderResult BattleScreenInput::issueMoveOrder(int toHexId, bool silentRejection)
     // unit's current MP: 0045d600 passes budget -1 (45d601), 0045e520 reads it as +0xa0 (45e612..45e631) and
     // drops a step whose total exceeds it (45e7ec..45e7fa), and 0045d650 returns count 0 for a hex the flood
     // did not reach (45d6b6).
-    if (path.empty() && !silentRejection && !isRouted(sel) && sel.formation == 1 &&
+    if (path.empty() && !silentRejection && sel.formation == 1 &&
         weaponIntCol(sel, weapons_, "Range", 0) > 1) {
-        if (!model_.state.aiControlled[size_t(sel.side)]) pendingBatteryNotice_ = true;
+        stashMoveNotice(sel, kBatteryCannotMoveText);
         return {false, kBatteryCannotMoveText};
     }
     // 45c183..45c1c7 follows the routed and no-path returns. Both callers
@@ -551,8 +563,9 @@ std::optional<AttackResult> BattleScreenInput::handleMapLeftClick(int x, int y) 
     //    toggle that panel's rows (Stage 33, below); else, when the
     //    selected unit may stack there (0045cd40), MOVE or the move's refusal
     //    feedback; else INERT;
-    //  - empty hex -> MOVE (issueMoveOrder); for an indirect weapon, the
-    //    attack path when no move was issued (Stage 14 #10, P-2).
+    //  - empty hex, or an unseen enemy's -> MOVE (issueMoveOrder); for an indirect
+    //    weapon or an unseen enemy, the attack path when no move was issued
+    //    (Stage 14 #10, P-2; orders.md "The click").
     const std::vector<int>& occupants = model_.state.unitsAt(hexId);
     if (!occupants.empty() && model_.state.unitVisible(occupants.front())) {
         if (model_.state.units[size_t(occupants[0])].side != model_.state.currentSide)
@@ -590,16 +603,38 @@ std::optional<AttackResult> BattleScreenInput::handleMapLeftClick(int x, int y) 
     }
 
     const BattleUnit* sel = model_.selectedUnit ? &model_.state.units[size_t(*model_.selectedUnit)] : nullptr;
-    const bool indirect = sel && weaponIsIndirect(*sel, weapons_);
-    // 004161e0:416903-416958: a deployed indirect unit validates the move with the
-    // feedback flag cleared (no No_sir / 0x66 modal), then falls through to the attack.
-    const OrderResult moved = issueMoveOrder(hexId, /*silentRejection=*/indirect && sel->formation == 1);
-    // Only the acting side's own battery attacks; a right-click-selected enemy
-    // gun's empty-hex click stays the silent no-op the move path returns.
-    if (moved.ok || withdrawalPending() || !indirect || sel->side != model_.state.currentSide) return std::nullopt;
+    if (!sel) return std::nullopt;
+    const bool indirect = weaponIsIndirect(*sel, weapons_);
+    // An occupied hex reaching here has an unseen first occupant (004b79b0 == 0). Of the other side
+    // it is an unspotted kind 2 (004752d0 against the current side).
+    const bool unseenEnemy =
+        !occupants.empty() && model_.state.units[size_t(occupants.front())].side != model_.state.currentSide;
+    // 004161e0 416903..416958: a formation-1 unit validates the move with the feedback flag cleared (no
+    // No_sir, no 0x66 NOTICE) on an unspotted kind 2 (416901 je 41693c) or with an Indirect? weapon.
+    const bool silentRejection = sel->formation == 1 && (indirect || unseenEnemy);
+    const OrderResult moved = issueMoveOrder(hexId, silentRejection);
+    // 416b7a: a failed move falls through to 00416c10 on an unspotted kind 2 for any weapon (416baa je
+    // 416be5), otherwise only for an Indirect? weapon (416bdb). Only the acting side's own unit attacks;
+    // a right-click-selected enemy's click stays the silent no-op the move path returns. After the 0x74
+    // withdrawal question the port does not continue to the attack (orders.md "Not ported: the attack after
+    // the 0x74 question").
+    if (moved.ok || withdrawalPending() || (!indirect && !unseenEnemy) || sel->side != model_.state.currentSide)
+        return std::nullopt;
     // 00490430:50-53 code 10 (formation 0 && Form Change): 00490330 case 10 is silent.
-    if (sel->formation == 0 && unitCanChangeFormation(*sel, unitTypes_)) return std::nullopt;
-    return issueAttackOrder(hexId);  // routes the indirect weapon (issueIndirectFireOrder)
+    if (indirect && sel->formation == 0 && unitCanChangeFormation(*sel, unitTypes_)) return std::nullopt;
+    // 0045bd70's NOTICE returns before 416b7a: the attack waits for its dismissal (takeDeferredAttack).
+    if (pendingMoveNotice_) {
+        deferredAttackHex_ = hexId;
+        return std::nullopt;
+    }
+    return issueAttackOrder(hexId);
+}
+
+std::optional<AttackResult> BattleScreenInput::takeDeferredAttack() {
+    const std::optional<int> hexId = deferredAttackHex_;
+    deferredAttackHex_.reset();
+    if (!hexId) return std::nullopt;
+    return issueAttackOrder(*hexId);
 }
 
 std::string BattleScreenInput::mapHint(int x, int y) const {

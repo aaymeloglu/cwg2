@@ -728,9 +728,9 @@ private:
     // the accepted plan through dispatchAttackOutcome; No is code -1 (No_sir, already played).
     void openFlankWarningModal();
     bool openPendingWithdrawal();
-    // #455: issueMoveOrder's battery NOTICE (string 668), through the modal queue as an attack
-    // refusal's notice is. Nothing follows its dismissal.
-    bool openPendingBatteryNotice(AppContext& ctx);
+    // #455: issueMoveOrder's 0045bd70 NOTICE (string 167 or 668), through the modal queue as an
+    // attack refusal's notice is. Nothing follows its dismissal.
+    bool openPendingMoveNotice(AppContext& ctx);
     // #76: the board-exit offer, modal 0x76 -- 00483e50(0x76, 3, 4, "", string 406 with the hex's
     // live list8[side]). The last step ends the voice before the question (45c9ed).
     // An approach's attack waits for either answer. Only Yes leaves an exit queued behind it.
@@ -1000,7 +1000,8 @@ private:
     // player's selection/camera stay exactly where they were).
     // kAttackRefusal: a refused attack's notice (showAttackResult); its dismissal runs only a queued board
     // exit (0044bd20).
-    // kMoveRefusal: 0045bd70's battery NOTICE (openPendingBatteryNotice, #455); nothing follows it.
+    // kMoveRefusal: 0045bd70's routed or battery NOTICE (openPendingMoveNotice, #455); the click's held
+    // 416b7a attack (takeDeferredAttack) follows it.
     // kOrderNotice: the ladder's NOTICE / SURPRISE box shown before an attack resolves
     // (openOrderNotice); its dismissal runs the pending attack.
     // kSweepBattleEnd: the half start whose rally sweep emptied the new side (#83): the ending side's

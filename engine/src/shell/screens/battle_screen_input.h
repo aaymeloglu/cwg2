@@ -158,7 +158,8 @@ public:
     // Task 10). For a human order with a path, 004651c0 can refuse the
     // requested move and offer a withdrawal (0x74). A deployed indirect
     // battery validates silently and falls through to its attack on failure; any other deployed
-    // Range > 1 unit with no path stashes batteryNoticePending() for NOTICE string 668 (#455).
+    // Range > 1 unit with no path stashes pendingMoveNotice() for NOTICE string 668, and a routed
+    // unit stashes it for string 167 before any path work (#455).
     // #76: a completed move that passes boardExitOffer (rules/board_exit.h) on a human seat stashes
     // pendingBoardExit() for BattleScreen's modal 0x76. The last step stops the voice before
     // the modal (45c9ed). An AI seat never asks (00477660 answers 7).
@@ -167,10 +168,14 @@ public:
     // 00476e60. True when a move command was submitted, including a stop in place.
     bool issueAiMoveToward(int unitIdx, int targetHex);
     bool withdrawalPending() const { return pendingWithdrawal_.has_value(); }
-    // issueMoveOrder's 0045bd70 no-path NOTICE for a deployed battery (string 668), human seats only.
+    // issueMoveOrder's 0045bd70 NOTICE body (00483e50(0x66, 3, 0, 382, body)): string 167 for a routed
+    // unit, string 668 for a deployed battery with no path; nullptr when none. Human seats only.
     // BattleScreen shows it and clears it.
-    bool batteryNoticePending() const { return pendingBatteryNotice_; }
-    void clearBatteryNotice() { pendingBatteryNotice_ = false; }
+    const char* pendingMoveNotice() const { return pendingMoveNotice_; }
+    void clearMoveNotice() { pendingMoveNotice_ = nullptr; }
+    // handleMapLeftClick's 416b7a attack, held while that NOTICE shows; BattleScreen runs it once the
+    // NOTICE is dismissed. nullopt when none was held.
+    std::optional<AttackResult> takeDeferredAttack();
     void resolveWithdrawal(bool yes);
     struct PendingBoardExit {
         int unitIdx;
@@ -744,7 +749,9 @@ private:
 
     std::optional<PendingStackChoiceAttack> pendingStackChoiceAttack_;
     std::optional<int> pendingWithdrawal_;
-    bool pendingBatteryNotice_ = false;
+    const char* pendingMoveNotice_ = nullptr;
+    std::optional<int> deferredAttackHex_;
+    void stashMoveNotice(const BattleUnit& unit, const char* body);
     std::optional<PendingBoardExit> pendingBoardExit_;
     std::optional<int> pendingAutoSkip_;
     std::optional<PendingIndirectFire> pendingIndirectFire_;

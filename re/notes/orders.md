@@ -1250,6 +1250,24 @@ kinds (#455).
 - **Kind 0.** A deployed battery with `Indirect?` 0 keeps the feedback flag (the clear at `41690a..416958`
   needs `Indirect?` != 0), so its click on any empty hex it cannot reach shows string 668 (`0041a570` slot
   0x1f2): "General, this battery is not equipped with weapons capable of indirect fire attacks. ...".
+- **Unspotted kind 2.** A hex whose first occupant is an unseen enemy (`004b79b0` 0 at `4168f7`) takes
+  the kind-0 path. Its flag clear skips the `Indirect?` test (`416901 je 41693c`), so every formation-1
+  unit validates silently. After a failed move, `416ba0`/`416baa je 416be5` calls `00416c10` for every
+  weapon. The port computes the same flag and fall-through in `handleMapLeftClick`.
+
+`0045bd70`'s routed arm (`45bda9..45bdc4`) runs before any path work and ignores the feedback flag:
+`00483e50(0x66, 3, 0, 382 "NOTICE", 167 "Sorry, General. We love our country so much, we are running back
+to it!")`, return 0, no No_sir. The port stashes it in `issueMoveOrder` like the battery NOTICE. Either
+NOTICE returns 0 to `004161e0`, which then reaches `416b7a`; the port holds that attack until the NOTICE is
+dismissed (`takeDeferredAttack`).
+
+**Not ported: the attack after the 0x74 question.** `45c183..45c1c7` asks 0x74 only with the feedback
+flag set and a path found; on Yes `004975e0` withdraws the unit, and either way `0045bd70` returns 0. The
+click then reaches `416b7a` like any failed move: a formation-0 unit with an `Indirect?` weapon and Form
+Change 0 (class 12 boats; with Form Change the attack ends at `00490430` code 10), or any formation-0 unit
+on an unspotted kind 2, goes on to `00416c10`, from the post-withdrawal hex after a Yes. The port's
+question is an asynchronous modal whose Yes starts a walk, so `handleMapLeftClick` returns once the
+question is pending and issues no attack.
 
 ### 3a. Movement-range shading — MECHANISM RESOLVED (corrects the MASK*.LBM hypothesis)
 
