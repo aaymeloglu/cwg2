@@ -1253,7 +1253,10 @@ kinds (#455).
 - **Unspotted kind 2.** A hex whose first occupant is an unseen enemy (`004b79b0` 0 at `4168f7`) takes
   the kind-0 path. Its flag clear skips the `Indirect?` test (`416901 je 41693c`), so every formation-1
   unit validates silently. After a failed move, `416ba0`/`416baa je 416be5` calls `00416c10` for every
-  weapon. The port computes the same flag and fall-through in `handleMapLeftClick`.
+  weapon. The port computes the same flag and fall-through in `handleMapLeftClick`. The attack treats the
+  unseen enemy as any target: `00416c10`, `00490430` and `00491260` never call `004b79b0`, and `00490430`'s
+  target `+0xf4` reads (`490689`, `4906f0`) sit in the indirect block, so the port's eligibility has no
+  visibility gate either.
 
 `0045bd70`'s routed arm (`45bda9..45bdc4`) runs before any path work and ignores the feedback flag:
 `00483e50(0x66, 3, 0, 382 "NOTICE", 167 "Sorry, General. We love our country so much, we are running back

@@ -11,6 +11,8 @@ only = args
 
 INPUT = "engine/src/shell/screens/battle_screen_input.cpp"
 SCREEN = "engine/src/shell/screens/battle_screen.cpp"
+ELIG = "engine/src/rules/combat_eligibility.cpp"
+UNSEEN_OK = "    } else if (state.units[size_t(occupants[0])].side == attacker.side) {\n"
 BATTERY = ("    if (path.empty() && !silentRejection && sel.formation == 1 &&\n"
            "        weaponIntCol(sel, weapons_, \"Range\", 0) > 1) {\n")
 def battery(cond):
@@ -93,6 +95,9 @@ MUTANTS = {
     "deferred-attack-not-held": (F, [(INPUT, DEFER, "")]),
     # The held attack never run after the NOTICE.
     "deferred-attack-not-run": (F, [(SCREEN, RUN_DEFER, "")]),
+    # #335's port-only gate restored: an unseen enemy is refused before the ladder.
+    "unseen-target-refused": (F, [(ELIG, UNSEEN_OK, UNSEEN_OK.replace(
+        ") {", " ||\n               (!allowEmptyTarget && !state.unitVisible(occupants[0]))) {"))]),
 }
 names = only or list(MUTANTS)
 originals = {f: (root / f).read_text() for n in names for f, _, _ in MUTANTS[n][1]}

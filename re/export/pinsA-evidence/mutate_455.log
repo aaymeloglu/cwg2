@@ -63,3 +63,6 @@ battery-range-gt-0: killed at battle_screen_test.cpp:962, battle_screen_test.cpp
 battery-ai-seat-stashes: killed at battle_screen_test.cpp:994
 dev-move-keeps-notice: killed at battle_screen_test.cpp:988, battle_screen_test.cpp:994
 battery-notice-not-opened: killed at battle_screen_test.cpp:1047, battle_screen_test.cpp:1058, battle_screen_test.cpp:1068, battle_screen_test.cpp:916, battle_screen_test.cpp:937
+== 2026-12-19 20:16 at 47a8146: unseen-target-refused
+baseline [issue455]: 5 test cases pass
+unseen-target-refused: killed at battle_screen_test.cpp:1020, battle_screen_test.cpp:1021

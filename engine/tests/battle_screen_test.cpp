@@ -846,6 +846,8 @@ struct DirectClick {
     std::string hint;
     const char* notice = nullptr;
     bool attackPathRan = false;
+    AttackResult attack;
+    bool fired = false;  // the mover has fired after the click
 };
 
 DirectClick handleLeftClick(const FriendlyClickFixture& f, int col, int row, const std::string& terrFx,
@@ -861,9 +863,10 @@ DirectClick handleLeftClick(const FriendlyClickFixture& f, int col, int row, con
     BattleScreenInput& input = BattleScreenTestApi::input(s);
     const int noSir = BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow);
     const ScreenXY sxy = hexToScreen(*s.camera(), col, row);
-    const bool ran = input.handleMapLeftClick(sxy.x + 35, sxy.y + 30).has_value();
+    const std::optional<AttackResult> atk = input.handleMapLeftClick(sxy.x + 35, sxy.y + 30);
     return {BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow) - noSir, s.hud().messageText(),
-            input.pendingMoveNotice(), ran};
+            input.pendingMoveNotice(), atk.has_value(), atk.value_or(AttackResult{}),
+            s.model().state.units[0].fired};
 }
 }  // namespace
 
@@ -1005,6 +1008,17 @@ TEST_CASE("#455 audit [RE 004161e0 4168d3..416958, 416b7a..416be5; 004b79b0]: a 
         CHECK(out.notice == nullptr);
         CHECK(out.hint.empty());
         CHECK(out.attackPathRan);
+    }
+    SECTION("deployed direct-fire battery, supplied, unseen enemy in reach: it fires (no 004b79b0 in 00490430)") {
+        const DirectClick out = handleLeftClick(directBattery, 5, 8, kArtilleryTerrFxText, [](BattleState& st) {
+            st.moveUnit(1, 508);
+            st.units[0].supply = 8;
+            hideUnionUnit(st);
+        });
+        CHECK(out.notice == nullptr);
+        CHECK(out.attackPathRan);
+        CHECK(out.attack.ok);
+        CHECK(out.fired);
     }
     SECTION("control: the same battery on an empty hex gets the NOTICE and no attack") {
         const DirectClick out = handleLeftClick(directBattery, 5, 4, kArtilleryTerrFxText, hideUnionUnit);
