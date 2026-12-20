@@ -15,6 +15,7 @@
 #include "rules/combat_basics.h"
 #include "rules/movement.h"
 #include "rules/combat_types.h"
+#include "rules/leader_replacement.h"  // LeaderCasualtyEvent
 #include "rules/rng.h"
 #include "rules/rule_tables.h"
 #include "rules/stat_roller.h"  // StatRollInputs and DecrementLog in the decrement helpers and AttackResult
@@ -321,6 +322,7 @@ struct CasualtyResult {
     int menKilled = 0;
     bool leaderRolled = false;
     bool leaderReplaced = false;  // Commit C: a health-band-forced replacement actually landed
+    std::optional<LeaderCasualtyEvent> leaderCasualty;  // 00462cf0 reached a band
 };
 CasualtyResult applyCasualtySeverity(BattleState& state, int unitIdx, double severity, int* roleCasualties,
                                      int arrivalHexOrSentinel, bool rearAttack, const SpreadTable& unitTypes,
@@ -1004,18 +1006,24 @@ struct AttackResult {
     // UI count was owner bug #5 (Wave 3 fix, battle_screen.cpp's own citation).
     int leadersCasualty = 0;
     int leadersReplaced = 0;     // Commit C: count of those that also forced/triggered a replacement
-    // Pass-4 item 4: which SIDE's leader was replaced this attack, so the battle
-    // screen can queue the correct oracle modal. The wording is side-specific:
-    // the DEFENDER's leader (forward round) uses string_1 entry 14 ("The
-    // defending general received mortal wound, and has been replaced by his
-    // second-in-command.") and the ATTACKER's (return-fire round) entry 15 ("The
-    // attacking general fell to a lucky shot, and was replaced by his aide.") --
-    // gameplay.md §2's own leader-casualty capture. Kept separate from
-    // leadersReplaced (a combined count) precisely because the two rounds pick
-    // different strings; a mere wound with NO replacement (health band 61-99,
-    // combat.md's "no effect, no notice") leaves both false.
+    // Which role's leader was replaced this attack: the "Leaders Killed" row and the combat log.
     bool defenderLeaderReplaced = false;
     bool attackerLeaderReplaced = false;
+    // Which role's leader the wound roll hit (00462b80 returned his index, not 99999; 00462a60
+    // passes it on): the wrappers' leaderkilled clip flag (48af1c, 48f078 -> 48f084, read at
+    // 48f0c3). Set for every band, including 61..99 and a 0x67 No.
+    bool defenderLeaderHit = false;
+    bool attackerLeaderHit = false;
+    // Every 00462cf0 call that reached a band, in volley order: the 0x78 notices and the 0x67
+    // questions the battle screen presents (#48).
+    std::vector<LeaderCasualtyEvent> leaderCasualties;
+    // The first event a human owner was asked with no answer supplied, if any. The shell
+    // discards such a result, asks, and resolves again with the answer.
+    const LeaderCasualtyEvent* unansweredLeaderQuestion() const {
+        for (const auto& e : leaderCasualties)
+            if (e.unanswered) return &e;
+        return nullptr;
+    }
     bool defenderRetreated = false;
     bool defenderDestroyed = false;
     // Stage 7 Task 9: presentation facts for rules/presentation.h's
@@ -1245,6 +1253,9 @@ struct AttackOptions {
     std::optional<ApproachStats> beforeApproach;
     bool withdrawArtillery = false;  // 0x6a, defending side's answer
     bool counterBattery = false;     // 0x6b ([0x4f9ee4]), defending side's answer
+    // 0x67, the human owners' answers in the order the attack's leader rolls ask them
+    // (BattleState::leaderAnswersThisAttack).
+    std::vector<bool> leaderReplacementAnswers;
 };
 // `liveTables.map` is the battle's live map: a capture or a broken side strips that hex's Abatis (#61,
 // stripAbatisAt).

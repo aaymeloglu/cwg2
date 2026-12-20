@@ -3041,9 +3041,8 @@ predicate.
 Raw `416886..416c07` (decompile `004161e0:216-310`). `00475450` is NOT the
 dispatcher: it is drlsupp.c "check leader levels" (trace strings
 `004f0330`/`004f0310`): when the selected unit's leader block `+0x78 < 61`
-it asks modal `0x67` (Yes replaces the leader) and returns 0 on No. The
-port has no counterpart for any move order (pre-existing, unported, not
-added by Stage 14).
+it asks modal `0x67` (Yes replaces the leader) and returns 0 on No. Ported
+by #457; see "#457: `00475450`" below.
 
 `kind = FUN_004752d0(currentPlayer, -1, col, row)`: 0 empty, 1 own side,
 2 other side. `esi` (passed as `state_ValidateMoveOrder`'s `param_7`, the
@@ -3072,6 +3071,38 @@ attempt, then the indirect attack path; an undeployed indirect unit gets the
 normal No_sir rejection and then `00490430`, which returns code 10
 (`formation == 0 && UNITTYPE "Form Change" (+0x4c) != 0`, `00490430:50-53`)
 — silent (`00490330` case 10).
+
+### #457: `00475450` (`state_DrlCheckLeaderLevels`) — PINNED (B), PORTED
+
+Bytes `475450..475500`; callers (`--xref`) only `416a3f` (kind 1, after `0045cd40`) and `416aec`
+(kind 0, and kind 2 when `004b79b0` reports it unspotted), both with `[0x5e1730]` (the selected
+unit) as the one argument read (`475463`; the pushed `[0x5f3164]` is unread).
+
+- `0044aed0(unit)` (`4754a9`) builds the influence block at `0x5028e0`: a 40-dword copy of the
+  unit's leader record (`44aefe..44af17`), or of its attached org's commander's (roster `+0xc0 !=
+  99999`, `org[+0xc4].+0x68`, `44af19..44af54`). `0044b8b0` reads its `+0x78` (`44b8b5`) and
+  writes only `+0x68/+0x6c/+0x70`; the blends write the same three (`0x502948/4c/50`). So `+0x78`
+  is that record's health.
+- `cmp [eax+0x78], 0x3d; jge` (`4754b1`): health 61 and up returns 1 with no box.
+- Under 61: `00483e50(0x67, 3, 4, [0x5e10ac], [0x5e0b64])` (`4754b7..4754cf`): audience 3,
+  buttons 4 (Yes/No), title slot `0x17f` (382 "NOTICE"), body slot `0x2d` (`41a78c..41a784`:
+  `41cb10(0x2e, 0x2d)`, so id 46 "Sir, you are too wounded to move anywhere…").
+- IDYES (`cmp eax,6`, `4754d7`): `00462e60(-1, unit)` (`4754e4`; a valid unit makes `462e62..462e80`
+  take the unit's own org, roster `+0x08`) and returns 1. No `+0x90` or `+0x94` write. Otherwise
+  it returns 0, and both callers skip `0045bd70` (`416a4b` / `416af8`) to `416b72`/`416b7a`.
+- Computer: no AI order path calls it (AI moves submit `'M'` directly); a map click needs a human
+  half, where audience 3 always shows. `00477660` would answer 6 (`4776c5`) if it were reached.
+
+Port: `moveLeaderQuestionDue` (`rules/leader_replacement.cpp`, through `unitLeaderRecordIdx`'s
+0044aed0 pick) and `BattleScreenInput::moveClick` / `resolveMoveLeaderQuestion` /
+`submitMoveClick`, at the original's points: kind 1 after `admitsAt` (`0045cd40`) and before
+`issueMoveOrder` (`0045bd70`), kind 0 and an unseen enemy's hex before `issueMoveOrder`. So the
+question comes before any `0045bd70` refusal (No_sir, NOTICE 167 / 668, the 0x74 offer), and a No
+reaches 416b7a's fall-through (an indirect weapon, or an unseen enemy) directly. The question box is the #48
+`kLeaderQuestion` modal with string 46; its title is not drawn. A unit with no resolved leader is
+not asked (the original would read whatever record index `-1` gives). An attached org's wounded
+commander is asked about, but Yes replaces the unit's own org's leader, so the next click asks
+again: faithful.
 
 ## Stage 14 T1 fix round: terrain-value decomposition from u2 (Lane D) — PINNED; PORTED (T2B `eed7722`)
 
@@ -3184,8 +3215,7 @@ signature touch.
 
 **Empty-hex click precedence (T7).** This is implemented as pinned in
 "Stage 14 T1: empty-hex left-click precedence". `00475450`'s
-leader-level question has no port counterpart for any move order; that
-gap predates Stage 14 and is unchanged.
+leader-level question is ported since #457 (the section above).
 
 ## Stage 15 T1: refusal code → feedback map (`00490330`) — PINNED (2026-11-18)
 

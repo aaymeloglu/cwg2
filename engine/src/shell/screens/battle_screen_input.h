@@ -88,7 +88,7 @@ public:
     BattleScreenInput(BattleModel& model, UndoStack& undo, BattleHud& hud, const SpreadTable& unitTypes,
                       const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
                       const SpreadTable& weapons, const SoundFxTable& soundFx,
-                      const std::optional<Camera>& camera, std::optional<MoveAnimation>& moveAnim, Rng& rng,
+                      const std::optional<Camera>& camera, std::optional<MoveAnimation>& moveAnim, StdRng& rng,
                       UnitCycle& unitCycle)
         : model_(model),
           unitCycle_(unitCycle),
@@ -258,19 +258,53 @@ public:
     // code 10 is returned); No then returns silently (00490330 case 10).
     AttackResult resolvePendingIndirectFire(bool yes);
 
-    // 0x6a, then 0x6b, belong to the defender, even on a computer turn. Resume the rolled shot once.
-    enum class ArtilleryQuestion { kWithdraw, kCounterBattery };
-    struct PendingArtilleryQuestion {
-        ArtilleryQuestion question;
+    // An attack order held between its ladder and its commit for a Yes/No: what resuming it needs
+    // (the aimed and impact hexes, the options so far) and what proves nothing moved while it waited
+    // (orderStateUnchanged: the attacker, the impact hex's occupants, the side to move).
+    struct HeldAttack {
         int unitIdx, aimedHex, impact;
         AttackOptions options;
         BattleUnit attacker;
         std::vector<std::pair<int, BattleUnit>> targets;
         int currentSide;
     };
+
+    // 0x6a, then 0x6b, belong to the defender, even on a computer turn. Resume the rolled shot once.
+    enum class ArtilleryQuestion { kWithdraw, kCounterBattery };
+    struct PendingArtilleryQuestion {
+        ArtilleryQuestion question;
+        HeldAttack order;
+    };
     const auto& pendingArtilleryQuestion() const { return pendingArtilleryQuestion_; }
     void clearPendingArtilleryQuestion() { pendingArtilleryQuestion_.reset(); }
     AttackResult resolveArtilleryQuestion(bool yes);
+
+    // 0x67 (00462cf0, 462dda..462e56) asks a 41..60 leader's owner mid-volley; the answer decides
+    // the rest of the resolve (the replacement, its mint draw). With a human seat, commitAttack
+    // resolves each order on a copy first; when the copy reaches an unanswered human question the
+    // order waits here, with the answers so far and the copy's result (`probe`: the events up to
+    // the question, the dispatch and hexes of the shot). Each answer resolves again from the
+    // untouched state and stream, so the commit asks nothing it has not asked.
+    struct PendingLeaderQuestion {
+        HeldAttack order;
+        AttackResult probe;
+        // The event being asked: probe's first unanswered one.
+        const LeaderCasualtyEvent& question() const { return *probe.unansweredLeaderQuestion(); }
+    };
+    const auto& pendingLeaderQuestion() const { return pendingLeaderQuestion_; }
+    void clearPendingLeaderQuestion() { pendingLeaderQuestion_.reset(); }
+    AttackResult resolveLeaderQuestion(bool yes);
+    // 00475450's move-time 0x67 (#457): a human's move click (416a3f on a friendly hex, 416aec on
+    // an empty or unspotted one) whose unit's leader is under 61 waits here for the answer. Yes
+    // replaces the leader (00462e60(-1, unit), 4754e4) and submits the move; No submits nothing and
+    // the click falls through to 416b7a. Returns what the click would have returned.
+    struct PendingMoveLeaderQuestion {
+        int unitIdx, hexId;
+        bool friendlyHex;
+    };
+    const auto& pendingMoveLeaderQuestion() const { return pendingMoveLeaderQuestion_; }
+    std::optional<AttackResult> resolveMoveLeaderQuestion(bool yes);
+    void clearPendingMoveLeaderQuestion() { pendingMoveLeaderQuestion_.reset(); }
     // Resolves an already-rolled shot: on a hostile final hex the ranged ladder's
     // notice (490817, human only: pendingOrderNotice_), then the fish-in-barrel check
     // on shot.finalHexId (human: stashed as a pending stack choice carrying the
@@ -650,7 +684,7 @@ private:
     const SoundFxTable& soundFx_;
     const std::optional<Camera>& camera_;
     std::optional<MoveAnimation>& moveAnim_;
-    Rng& rng_;
+    StdRng& rng_;  // a value type: commitAttack's 0x67 probe resolves on a copy
     // Late-bound via setSfx (above); nullptr until BattleScreen::enter()
     // runs (and in every headless/test construction that never calls it).
     SfxPlayer* sfx_ = nullptr;
@@ -706,8 +740,7 @@ private:
     AttackResult finalizeAttack(int unitIdx, int toHexId, AttackOptions opts);
     AttackResult commitAttack(int unitIdx, int toHexId, AttackOptions opts);
     AttackResult askCounterBattery(int unitIdx, int toHexId, int impact, AttackOptions opts);
-    AttackResult askArtilleryQuestion(ArtilleryQuestion question, int unitIdx, int toHexId, int impact,
-                                      const AttackOptions& opts);
+    AttackResult askArtilleryQuestion(ArtilleryQuestion question, int unitIdx, int toHexId, const AttackOptions& opts);
 
     // Complete read-only direct/approach ordinary feasibility. Runs before
     // the stack picker and validates indices before any attacker dereference.
@@ -741,6 +774,11 @@ private:
     bool orderStateUnchanged(int attackerIdx, int targetHexId, const BattleUnit& attackerAtRequest,
                              const std::vector<std::pair<int, BattleUnit>>& targetsAtRequest,
                              int currentSideAtRequest) const;
+    // Holds an order for a question (HeldAttack), snapshotting the attacker and the impact hex now.
+    HeldAttack holdAttack(int unitIdx, int aimedHex, AttackOptions opts) const;
+    // A held order's refusal (kAttackChangedReason) when its attacker, targets or side changed while it
+    // waited; nullopt when it may resume.
+    std::optional<AttackResult> heldAttackRefusal(const HeldAttack& order);
     // issueAttackOrder's indirect route; the caller has validated `unitIdx`
     // (selected, in range, the acting side's).
     AttackResult issueIndirectFireOrder(int unitIdx, int toHexId);
@@ -761,6 +799,12 @@ private:
     std::optional<int> pendingAutoSkip_;
     std::optional<PendingIndirectFire> pendingIndirectFire_;
     std::optional<PendingArtilleryQuestion> pendingArtilleryQuestion_;
+    std::optional<PendingLeaderQuestion> pendingLeaderQuestion_;
+    std::optional<PendingMoveLeaderQuestion> pendingMoveLeaderQuestion_;
+    // The move click after 00475450: the question when due, else submitMoveClick.
+    std::optional<AttackResult> moveClick(int hexId, bool friendlyHex);
+    // 004161e0 from 00475450's return: the move when `proceed`, then 416b7a's fall-through.
+    std::optional<AttackResult> submitMoveClick(int hexId, bool friendlyHex, bool proceed);
     // The charge flag (`DAT_004f4924`), per side since each side's own panel
     // arms it; and the charge row's state 2 (`DAT_005286c8[3|7] == 2`). At
     // click time the playing side's row is 1 or 2, never 0 (every reset runs

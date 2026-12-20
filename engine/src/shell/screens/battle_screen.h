@@ -206,6 +206,11 @@ public:
     bool moveAnimating() const { return moveAnim_.has_value(); }
     bool artilleryQuestionModalOpen() const { return openModal_ == ModalKind::kArtilleryQuestion; }
     bool awaitingArtilleryQuestion() const { return input_.pendingArtilleryQuestion().has_value(); }
+    bool leaderQuestionModalOpen() const { return openModal_ == ModalKind::kLeaderQuestion; }
+    bool awaitingLeaderQuestion() const { return input_.pendingLeaderQuestion().has_value(); }
+    // An order held for a mid-order Yes/No (0x6a, 0x6b, 0x67), which may belong to the side not moving.
+    bool attackQuestionModalOpen() const { return artilleryQuestionModalOpen() || leaderQuestionModalOpen(); }
+    bool awaitingAttackQuestion() const { return awaitingArtilleryQuestion() || awaitingLeaderQuestion(); }
     bool shellAnimating() const { return rangedShot_.has_value(); }
     bool undoEmpty() const { return undo_.empty(); }
     // Stage 6 playtest pass 4 (item 5): the move-and-attack shading set
@@ -668,7 +673,7 @@ private:
     // openModal_ gates input and updates. Each purpose has a routeEvent,
     // renderOpenModal and closeModal case. Confirm-shaped prompts share one slot.
     enum class ModalKind {
-        kNone, kTurn, kResupply, kConfirm, kStackChoice, kRally, kCharge, kIndirectFire, kArtilleryQuestion, kFlankWarning,
+        kNone, kTurn, kResupply, kConfirm, kStackChoice, kRally, kCharge, kIndirectFire, kArtilleryQuestion, kLeaderQuestion, kFlankWarning,
         kWithdrawal, kBoardExit, kCampaignSave, kNameChange
     };
     // Sets the slot AND openModal_ together (and applies the shared
@@ -723,6 +728,12 @@ private:
     // No is then silent (code 10), Yes resolves through the stack-choice /
     // presentAttackResult dispatch.
     void openArtilleryQuestionModal();
+    // 0x67 (#48): the ranged shot if not yet shown, the 0x78 notices of the volley before the
+    // question, then the Yes/No box (PendingLeaderQuestion). An approach walk presents it at its end.
+    void presentLeaderQuestion(AppContext& ctx);
+    // The 0x78 notices (00462cf0, audience 1) of events [from, to): 0 and 1..40 only. 41..60 shows
+    // nothing but a human owner's 0x67 box.
+    void queueLeaderNotices(const std::vector<LeaderCasualtyEvent>& events, size_t from, size_t to);
     void openIndirectFireModal();
     void onIndirectFireModalDismissed(AppContext& ctx);
     // The melee flank-probe consent -- FUN_00483e50(0x65, 3, 4, title string 383
@@ -732,6 +743,9 @@ private:
     bool openPendingWithdrawal();
     // #455: issueMoveOrder's 0045bd70 NOTICE (string 167 or 668), through the modal queue as an
     // attack refusal's notice is. Nothing follows its dismissal.
+    // A map click's outcome, or 00475450's answer resuming one: the withdrawal offer, the move's
+    // NOTICE, else dispatchAttackOutcome (the move question, the attack's modals and result).
+    void finishMapClick(AppContext& ctx, const std::optional<AttackResult>& atk);
     bool openPendingMoveNotice(AppContext& ctx);
     // #76: the board-exit offer, modal 0x76 -- 00483e50(0x76, 3, 4, "", string 406 with the hex's
     // live list8[side]). The last step ends the voice before the question (45c9ed).
@@ -814,6 +828,10 @@ private:
     };
     std::optional<RangedShot> rangedShot_;
     bool firedBeforeQuestion_ = false;
+    // The counter-battery answer was already shown before a held order's 0x67 question.
+    bool counterFiredBeforeQuestion_ = false;
+    // The leader events of the held order already presented before its 0x67 questions.
+    size_t leaderEventsPresented_ = 0;
     void startRangedShot(int unitIdx, int from, int target, bool counterFire = false);
     void advanceRangedShot(AppContext& ctx, double dtSeconds);
     void drawRangedShot(IndexedFramebuffer& fb) const;
@@ -1015,9 +1033,12 @@ private:
     // arrivals, the handover (#236) and the sweep's 00497760 notices, which the original shows before the
     // delete ends the battle, so their dismissal opens the endgame report (pendingSweepBattleEnd_).
     // kEmptyHalf: advance after notice 401, or on the next tick when the computer plays.
+    // kLeaderQuestion: a held order's shot and 0x78 notices before its 0x67 box (presentLeaderQuestion);
+    // the box's answer resumes the order.
     enum class ModalQueuePurpose {
         kHalfTransition, kAttackResult, kAttackRefusal, kMoveRefusal, kOrderNotice, kSweepBattleEnd, kEmptyHalf,
-        kTimeExpired
+        kTimeExpired,
+        kLeaderQuestion
     };
     // Clears the queue and any stashed result table, and sets the drain tail for the notices that follow.
     void startModalQueue(ModalQueuePurpose purpose);

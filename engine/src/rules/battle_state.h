@@ -334,6 +334,15 @@ struct BattleState {
     // chain still counts them until then. Transient: empty outside resolveAttack and
     // never saved.
     std::vector<int> removalsPendingThisAttack;
+    // The 0x67 answers (00462cf0, 462dda..462e56) human owners gave for the attack being resolved, in
+    // the order its leader rolls ask them. Transient: resolveAttack holds AttackOptions'
+    // leaderReplacementAnswers here for its duration (LeaderAnswerScope), empty otherwise; never saved.
+    struct LeaderAnswers {
+        std::vector<bool> answers;
+        size_t used = 0;
+        bool operator==(const LeaderAnswers&) const = default;
+    };
+    LeaderAnswers leaderAnswersThisAttack;
     // Hexes whose Abatis was stripped (0040c920 -> 004102b0, #61), ascending. The canonical record of a
     // change the battle's live map also carries (stripAbatisAt writes both); saved, and re-applied to the
     // loaded map by restoreBattle (applyTerrainChanges).

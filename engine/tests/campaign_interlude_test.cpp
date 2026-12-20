@@ -258,6 +258,25 @@ TEST_CASE("heal: below 61 a leader not yet out is newly out, and his org is refi
     CHECK(p.L(5122).health == 99);
 }
 
+TEST_CASE("A leader kept in command by a 0x67 No (41..60, +0x94 set, +0x90 clear) goes to hospital at the "
+          "interlude",
+          "[interlude][leader48]") {
+    Army a;
+    a.leader(5121).health = 50;
+    Pass p = build(a);
+    p.L(5121).woundedThisBattle = true;  // 462e3f; the No skipped 462e4f and the replacement
+    REQUIRE(!p.L(5121).outOfAction);
+    REQUIRE(p.st.orgs[kRegiment].commanderIdx == p.leader(5121));
+    ScriptedRng rng({25, 7});  // heal +0: 50; the mint's portrait
+    const InterludeReport rep = p.run(rng);
+    CHECK(rng.calls == Calls{{0, 99}, {0, 19}});
+    CHECK(p.L(5121).outOfAction);
+    CHECK(p.st.orgs[kRegiment].commanderIdx == 5);  // refilled at once, as for any leader newly out
+    CHECK(contains(rep.text[0], "Colonel William Oates of the 15th AL Reg had to be hospitalized"));
+    CHECK(contains(rep.text[0], "William Oates\t50\t"));
+    CHECK(!p.L(5121).woundedThisBattle);  // 4ac747
+}
+
 TEST_CASE("heal: the threshold is health < 61 (4acc9a, 4accba), and +0x94 is set below it even for a leader "
           "already out",
           "[stage40][interlude]") {

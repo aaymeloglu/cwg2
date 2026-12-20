@@ -597,13 +597,48 @@ std::optional<AttackResult> BattleScreenInput::handleMapLeftClick(int x, int y) 
             const auto [col, row] = hexColRow(hexId);
             if (hexId != model_.state.units[size_t(selIdx)].hexId &&
                 admitsAt(model_.state, selIdx, col, row, ruleTables(), /*fleeFlag=*/false))
-                issueMoveOrder(hexId);
+                return moveClick(hexId, /*friendlyHex=*/true);
         }
         return std::nullopt;
     }
+    return moveClick(hexId, /*friendlyHex=*/false);
+}
 
+std::optional<AttackResult> BattleScreenInput::moveClick(int hexId, bool friendlyHex) {
+    // 00475450 runs for the selected unit on both move-click kinds, before 0045bd70: kind 1 after
+    // 0045cd40 (416a3f), kind 0 and an unspotted kind 2 first (416aec). Only a
+    // human half reaches a map click (AI orders submit 'M' directly), so 0x67's audience 3 always shows
+    // and 00477660's Yes (4776c5) is never needed here.
+    if (model_.selectedUnit) {
+        const int unitIdx = *model_.selectedUnit;
+        if (model_.state.units[size_t(unitIdx)].side == model_.state.currentSide &&
+            moveLeaderQuestionDue(model_.state, unitIdx)) {
+            pendingMoveLeaderQuestion_ = PendingMoveLeaderQuestion{unitIdx, hexId, friendlyHex};
+            return std::nullopt;
+        }
+    }
+    return submitMoveClick(hexId, friendlyHex, /*proceed=*/true);
+}
+
+std::optional<AttackResult> BattleScreenInput::resolveMoveLeaderQuestion(bool yes) {
+    const auto pending = std::exchange(pendingMoveLeaderQuestion_, std::nullopt);
+    if (!pending || model_.selectedUnit != pending->unitIdx ||
+        model_.state.units[size_t(pending->unitIdx)].side != model_.state.currentSide)
+        return std::nullopt;
+    // 4754dc..4754e4: Yes calls 00462e60(-1, unit) and returns 1; no +0x90 or +0x94 write.
+    if (yes) selectAndReplaceLeader(model_.state, pending->unitIdx, rng_);
+    return submitMoveClick(pending->hexId, pending->friendlyHex, /*proceed=*/yes);
+}
+
+std::optional<AttackResult> BattleScreenInput::submitMoveClick(int hexId, bool friendlyHex, bool proceed) {
+    // Kind 1 submits the move (416a51..416a99) and never reaches an attack (416bac..416bb1).
+    if (friendlyHex) {
+        if (proceed) issueMoveOrder(hexId);
+        return std::nullopt;
+    }
     const BattleUnit* sel = model_.selectedUnit ? &model_.state.units[size_t(*model_.selectedUnit)] : nullptr;
     if (!sel) return std::nullopt;
+    const std::vector<int>& occupants = model_.state.unitsAt(hexId);
     const bool indirect = weaponIsIndirect(*sel, weapons_);
     // An occupied hex reaching here has an unseen first occupant (004b79b0 == 0). Of the other side
     // it is an unspotted kind 2 (004752d0 against the current side).
@@ -612,13 +647,14 @@ std::optional<AttackResult> BattleScreenInput::handleMapLeftClick(int x, int y) 
     // 004161e0 416903..416958: a formation-1 unit validates the move with the feedback flag cleared (no
     // No_sir, no 0x66 NOTICE) on an unspotted kind 2 (416901 je 41693c) or with an Indirect? weapon.
     const bool silentRejection = sel->formation == 1 && (indirect || unseenEnemy);
-    const OrderResult moved = issueMoveOrder(hexId, silentRejection);
+    // 00475450's 0 (a No) skips 0045bd70 and reaches 416b7a the same way (416af8 je 416b72).
+    const bool moved = proceed && issueMoveOrder(hexId, silentRejection).ok;
     // 416b7a: a failed move falls through to 00416c10 on an unspotted kind 2 for any weapon (416baa je
     // 416be5), otherwise only for an Indirect? weapon (416bdb). Only the acting side's own unit attacks;
     // a right-click-selected enemy's click stays the silent no-op the move path returns. After the 0x74
     // withdrawal question the port does not continue to the attack (orders.md "Not ported: the attack after
     // the 0x74 question").
-    if (moved.ok || withdrawalPending() || (!indirect && !unseenEnemy) || sel->side != model_.state.currentSide)
+    if (moved || withdrawalPending() || (!indirect && !unseenEnemy) || sel->side != model_.state.currentSide)
         return std::nullopt;
     // 00490430:50-53 code 10 (formation 0 && Form Change): 00490330 case 10 is silent.
     if (indirect && sel->formation == 0 && unitCanChangeFormation(*sel, unitTypes_)) return std::nullopt;

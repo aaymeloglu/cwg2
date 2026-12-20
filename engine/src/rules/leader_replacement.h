@@ -1,6 +1,9 @@
 #pragma once
 
+#include <optional>
 #include <span>
+#include <utility>
+#include <vector>
 
 #include "gamedata/spread.h"
 #include "rules/org_chart.h"
@@ -12,8 +15,8 @@ namespace cwg2 {
 // (re/notes/combat.md, "Live leader casualty and replacement chain"). This header
 // never includes combat.h.
 
-// 00462cf0's bands on live health: 0 and 1..40 replace, 41..60 replaces on the Yes
-// answer (the port takes the AI's Yes), above 60 nothing.
+// 00462cf0's bands on live health: 0 and 1..40 replace (notice 0x78), 41..60 asks the
+// leader's owner (Yes/No 0x67) and replaces on Yes, above 60 nothing.
 enum class LeaderHealthBand { kNoEffect, kMortallyWounded, kForcedReplacement };
 LeaderHealthBand leaderHealthBand(int health);
 
@@ -23,6 +26,12 @@ LeaderHealthBand leaderHealthBand(int health);
 // only when the unit has no resolved org (hand-built fixtures); otherwise a leader
 // is always installed. Promotions skip candidates who would reopen a vacancy (#417).
 bool selectAndReplaceLeader(BattleState& state, int unitIdx, Rng& rng);
+
+// 00475450 (state_DrlCheckLeaderLevels, #457), asked before a human's move click submits: true
+// when the health in the unit's 0044aed0 block (+0x78, 4754b1) is under 61. The block copies the
+// unit's own leader record, or its attached org's commander's (44af19..44af54); 0044b8b0 reads
+// +0x78 but writes only +0x68..+0x70. False for a unit with no resolved leader.
+bool moveLeaderQuestionDue(const BattleState& state, int unitIdx);
 
 // Stage 40: 004ad5b0, the org-index entry to the same tier chain, with 004ad510 as its apply
 // (pins-interlude §2.2, §8; pins-reload §4): org `orgIdx`'s commander becomes the chosen leader,
@@ -55,16 +64,47 @@ bool orgHasUnit(const BattleState& state, int orgIdx);
 // has no counter: kNoneId.
 int nextMintedLeaderId(std::span<const LeaderState> leaders, int side);
 
+// One 00462cf0 call that reached a band (health 0..60 after the wound), in volley order.
+// The shell shows notice 0x78 for 0..40 and asks 0x67 for a human-owned 41..60.
+struct LeaderCasualtyEvent {
+    int unitIdx = -1;
+    int leaderIdx = -1;  // the struck leader (the unit's leader before any replacement)
+    int side = 0;        // the struck unit's side (+0xb4), which picks the text against g_CurrentPlayer
+    int health = 0;      // after the wound
+    bool asked = false;       // 41..60 with a human owner: the 0x67 box is shown
+    bool unanswered = false;  // asked with no answer left in leaderAnswersThisAttack: resolved as Yes
+    bool replaced = false;
+    bool operator==(const LeaderCasualtyEvent&) const = default;
+};
+
+// For its lifetime, the 0x67 answers rollLeaderCasualty consumes (BattleState::leaderAnswersThisAttack).
+class LeaderAnswerScope {
+public:
+    LeaderAnswerScope(BattleState& state, std::vector<bool> answers) : state_(state) {
+        state_.leaderAnswersThisAttack = {std::move(answers), 0};
+    }
+    ~LeaderAnswerScope() { state_.leaderAnswersThisAttack = {}; }
+    LeaderAnswerScope(const LeaderAnswerScope&) = delete;
+    LeaderAnswerScope& operator=(const LeaderAnswerScope&) = delete;
+
+private:
+    BattleState& state_;
+};
+
 // 00462b80: rolls the casualty chance of `unitIdx`'s leader, round(100 * (S * 3 + 1500)
 // / 6000 * severity [+ 0.05 on a rear attack] [* 0.5 for an HQ, class 4]) with S the
 // effective strength on current men (+0xbc), against rand()%100 (462c29); on a hit it
 // subtracts rand()%130 (462c49) from the leader's health, floored at 0, counts a kill or
-// a wound, and applies 00462cf0: a replacing band sets +0x90 (except at health 0) and
-// calls selectAndReplaceLeader. `rolled` reports the hit, `replaced` the replacement;
-// both stay false when the unit has no resolved leader.
+// a wound, and applies 00462cf0 (`casualty`): every band sets +0x94; 0..40 replaces, and
+// 41..60 replaces on the owner's Yes. A computer owner answers Yes with no draw
+// (00477660 -> 4776c5); a human owner's answer is the next of leaderAnswersThisAttack, or
+// Yes, marked unanswered, when none is left. A replacement sets +0x90 (except at health
+// 0) and calls selectAndReplaceLeader. `rolled` reports the hit, `replaced` the
+// replacement; both stay false when the unit has no resolved leader.
 struct LeaderCasualtyOutcome {
     bool rolled = false;
     bool replaced = false;
+    std::optional<LeaderCasualtyEvent> casualty;
 };
 LeaderCasualtyOutcome rollLeaderCasualty(BattleState& state, int unitIdx, double severity, bool rearAttack,
                                          const SpreadTable& unitTypes, Rng& rng);

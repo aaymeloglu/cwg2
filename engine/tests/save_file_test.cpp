@@ -155,7 +155,8 @@ SaveGame makeFixtureSave() {
     sg.state.supplyPool = {9000, 3800};
     sg.state.moralePool = {7, -3};  // non-default, exercises a NEGATIVE value too (Task 8)
     sg.state.leaders[0].health = 42;
-    sg.state.leaders[1].health = 77;
+    sg.state.leaders[1].health = 50;
+    sg.state.leaders[1].woundedThisBattle = true;  // a 0x67 No: 41..60, still in command, +0x90 clear (#48)
     sg.state.orgs[0].commanderIdx = 1;           // 00463600 moved the command to the reserve
     sg.state.orgs[0].poolIdx = {-1, -1, -1, -1};  // 004637e0 cleared his pool slot
     sg.state.leaders[1].outOfAction = false;      // mutable +0x90, flipped from its .LDR value
@@ -596,6 +597,7 @@ TEST_CASE("org table, unit org and leader chain fields round-trip [INV]", "[stag
         INFO("leader " << i);
         CHECK(restored.model.state.leaders[i].outOfAction == sg.state.leaders[i].outOfAction);
         CHECK(restored.model.state.leaders[i].health == sg.state.leaders[i].health);
+        CHECK(restored.model.state.leaders[i].woundedThisBattle == sg.state.leaders[i].woundedThisBattle);
     }
 }
 

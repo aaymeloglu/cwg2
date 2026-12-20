@@ -651,6 +651,108 @@ TEST_CASE("00462cf0 sets +0x90 on a replacement except at health 0", "[stage15][
     CHECK(run(99, 0) == std::pair{false, false});   // > 60
 }
 
+// #48: 00462cf0's 0x67 (462dda..462e56). The struck regiment (side 0) mints in tier 6 (one draw at
+// 463084), so a No shows in the stream as well as in the command.
+namespace {
+constexpr int kWounded5121 = 3;  // ch.leader(5121) in Command's leader order
+struct AskedRun {
+    LeaderCasualtyOutcome out;
+    BattleState st;
+    std::vector<std::pair<int, int>> calls;
+    size_t answersUsed = 0;
+};
+AskedRun askedRun(int health, std::vector<bool> answers, bool aiOwner) {
+    Command c;
+    c.leader(5121).health = health;
+    Chain ch = build(c);
+    REQUIRE(ch.leader(5121) == kWounded5121);
+    ch.st.aiControlled[0] = aiOwner;
+    ScriptedRng rng({0, 0, 7});  // casualty roll, damage 0, the mint's portrait roll
+    AskedRun run;
+    {
+        const LeaderAnswerScope scope(ch.st, std::move(answers));
+        run.out = rollLeaderCasualty(ch.st, kRegimentUnit, 0.5, false, chainUnitTypes(), rng);
+        run.answersUsed = ch.st.leaderAnswersThisAttack.used;
+    }
+    CHECK(ch.st.leaderAnswersThisAttack == BattleState::LeaderAnswers{});  // the scope empties it
+    run.st = std::move(ch.st);
+    run.calls = rng.calls;
+    return run;
+}
+}  // namespace
+
+TEST_CASE("#48: 00462cf0 asks a human owner at 41..60: Yes replaces and sets +0x90, No keeps him in command",
+          "[leaders][leader48]") {
+    for (const int health : {41, 60}) {
+        CAPTURE(health);
+        const AskedRun yes = askedRun(health, {true}, false);
+        REQUIRE(yes.out.casualty);
+        CHECK(yes.out.casualty->asked);
+        CHECK_FALSE(yes.out.casualty->unanswered);
+        CHECK(yes.out.casualty->replaced);
+        CHECK(yes.answersUsed == 1);
+        CHECK(yes.st.units[kRegimentUnit].leaderIdx == 7);  // the mint
+        CHECK(yes.st.leaders[kWounded5121].outOfAction);    // 462e4f
+        CHECK(yes.st.leaders[kWounded5121].woundedThisBattle);
+
+        const AskedRun no = askedRun(health, {false}, false);
+        REQUIRE(no.out.casualty);
+        CHECK(no.out.casualty->asked);
+        CHECK_FALSE(no.out.replaced);
+        CHECK_FALSE(no.out.casualty->replaced);
+        CHECK(no.st.units[kRegimentUnit].leaderIdx == kWounded5121);  // still in command
+        CHECK(no.st.orgs[size_t(no.st.units[kRegimentUnit].orgIdx)].commanderIdx == kWounded5121);
+        CHECK(no.st.leaders.size() == 7);                             // no mint
+        CHECK_FALSE(no.st.leaders[kWounded5121].outOfAction);         // +0x90 only on IDYES (462e46)
+        CHECK(no.st.leaders[kWounded5121].woundedThisBattle);         // 462e3f precedes the answer test
+        CHECK(no.st.leaders[kWounded5121].health == health);
+        CHECK(no.calls == std::vector<std::pair<int, int>>{{0, 99}, {0, 129}});  // no 463084 draw
+        CHECK(yes.calls == std::vector<std::pair<int, int>>{{0, 99}, {0, 129}, {0, 19}});
+    }
+}
+
+TEST_CASE("#48: a computer owner answers 0x67 Yes with no draw (00477660 -> 4776c5), as a human Yes",
+          "[leaders][leader48]") {
+    const AskedRun ai = askedRun(50, {false}, true);  // a stray answer is not the computer's
+    REQUIRE(ai.out.casualty);
+    CHECK_FALSE(ai.out.casualty->asked);
+    CHECK(ai.out.replaced);
+    CHECK(ai.answersUsed == 0);
+    AskedRun human = askedRun(50, {true}, false);
+    human.st.aiControlled = ai.st.aiControlled;
+    CHECK(human.st == ai.st);
+    CHECK(human.calls == ai.calls);
+}
+
+TEST_CASE("#48: an unanswered human 0x67 resolves as Yes and says so", "[leaders][leader48]") {
+    const AskedRun run = askedRun(55, {}, false);
+    REQUIRE(run.out.casualty);
+    CHECK(run.out.casualty->asked);
+    CHECK(run.out.casualty->unanswered);
+    CHECK(run.out.replaced);
+    const AskedRun yes = askedRun(55, {true}, false);
+    CHECK(run.st == yes.st);
+}
+
+TEST_CASE("#48: 0 and 1..40 replace without asking; above 60 is no event", "[leaders][leader48]") {
+    for (const int health : {0, 1, 40}) {
+        CAPTURE(health);
+        const AskedRun run = askedRun(health, {false}, false);
+        REQUIRE(run.out.casualty);
+        CHECK_FALSE(run.out.casualty->asked);
+        CHECK(run.out.replaced);
+        CHECK(run.answersUsed == 0);
+        CHECK(run.out.casualty->health == health);
+        CHECK(run.out.casualty->side == 0);
+        CHECK(run.out.casualty->leaderIdx == kWounded5121);
+        CHECK(run.out.casualty->unitIdx == kRegimentUnit);
+    }
+    const AskedRun above = askedRun(61, {false}, false);
+    CHECK(above.out.rolled);
+    CHECK_FALSE(above.out.casualty);
+    CHECK_FALSE(above.out.replaced);
+}
+
 TEST_CASE("A promotion skips a candidate who would reopen an earlier vacancy", "[leaders][campaign417]") {
     // Org order B, D, A, C: divisions A and C, brigade B under A and D under C. A is
     // commanded by D's commander and C by B's, so A promotes Lb and refills C (Lb's

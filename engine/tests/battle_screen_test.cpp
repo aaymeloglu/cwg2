@@ -2379,54 +2379,57 @@ TEST_CASE("Pass-4 item 3 / Wave 3 fix / Wave 7 fix: buildAttackResultModal is an
     CHECK(BattleScreen::buildAttackResultModal(noLeader).footnotes.empty());
 }
 
-TEST_CASE("Pass-4 item 4: a leader-replacing attack queues the side-specific mortal-wound modal "
-          "BEFORE the result table; no leader event queues no such modal") {
+TEST_CASE("#48: 00462cf0's 0x78 notice picks its body by band and acting side; 41..60 queues none",
+          "[battle_screen][leader48]") {
     Harness h;
     BattleScreen s(makeTestModel());
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal
+    REQUIRE(s.model().state.currentSide == 0);
 
-    const std::string kDefenderModal =
-        "The defending general received mortal wound, and has been replaced by his second-in-command.";
-    const std::string kAttackerModal =
-        "The attacking general fell to a lucky shot, and was replaced by his aide.";
+    struct Case {
+        int health, side;
+        const char* text;  // nullptr: no notice
+    };
+    // Strings 14..17 (slots 0xd..0x10): 0 -> 14 / acting 15; 1..40 -> 17 / acting 16. 41..60 is the
+    // 0x67 question, never a notice (a computer owner's Yes is silent).
+    for (const Case c : {Case{0, 1, kLeaderKilledText}, Case{0, 0, kLeaderKilledActingText},
+                         Case{1, 1, kLeaderWoundedText}, Case{40, 0, kLeaderWoundedActingText},
+                         Case{41, 1, nullptr}, Case{60, 0, nullptr}}) {
+        CAPTURE(c.health, c.side);
+        AttackResult r;
+        r.ok = true;
+        r.defenderCasualties = 10;
+        r.leadersCasualty = 1;
+        r.leadersReplaced = 1;
+        r.leaderCasualties = {LeaderCasualtyEvent{0, 0, c.side, c.health, false, false, true}};
+        s.presentAttackResult(h.ctx, r);
+        REQUIRE(s.turnModalOpen());
+        if (c.text) {
+            CHECK(s.lastQueuedModalMessage() == c.text);  // the leader notice opens first
+            CHECK(BattleScreenTestApi::turnModalTitle(s) == kNoticeTitleText);  // 382 (462d35, 462daf)
+            s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+            REQUIRE(s.turnModalOpen());
+        }
+        CHECK(s.lastQueuedModalMessage() == BattleScreen::formatAttackResultModal(r));  // then the report
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    }
 
-    // DEFENDER's leader replaced (forward round) -> string_1 entry 14, shown
-    // first, THEN the result table.
-    AttackResult defResult;
-    defResult.ok = true;
-    defResult.defenderCasualties = 10;
-    defResult.leadersCasualty = 1;
-    defResult.leadersReplaced = 1;
-    defResult.defenderLeaderReplaced = true;
-    s.presentAttackResult(h.ctx, defResult);
-    REQUIRE(s.turnModalOpen());
-    CHECK(s.lastQueuedModalMessage() == kDefenderModal);  // leader modal opens first
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss it -> next modal
-    REQUIRE(s.turnModalOpen());
-    CHECK(s.lastQueuedModalMessage() == BattleScreen::formatAttackResultModal(defResult));  // then the result modal
+    // The 0x67 bodies: 18 for the side not moving, 19 for g_CurrentPlayer's own leader.
+    CHECK(std::string(leaderCasualtyText(41, 1, 0)) == kLeaderReplacementQuestionText);
+    CHECK(std::string(leaderCasualtyText(60, 1, 1)) == kLeaderReplacementQuestionActingText);
 
-    // ATTACKER's leader replaced (return-fire round) -> string_1 entry 15.
-    AttackResult atkResult;
-    atkResult.ok = true;
-    atkResult.attackerCasualties = 8;
-    atkResult.leadersCasualty = 1;
-    atkResult.leadersReplaced = 1;
-    atkResult.attackerLeaderReplaced = true;
-    s.presentAttackResult(h.ctx, atkResult);
-    REQUIRE(s.turnModalOpen());
-    CHECK(s.lastQueuedModalMessage() == kAttackerModal);
-
-    // No leader event -> the result modal opens directly, no leader modal at all.
-    AttackResult plainResult;
-    plainResult.ok = true;
-    plainResult.defenderCasualties = 5;
-    s.presentAttackResult(h.ctx, plainResult);
-    REQUIRE(s.turnModalOpen());
-    const std::string opened = s.lastQueuedModalMessage();
-    CHECK(opened == BattleScreen::formatAttackResultModal(plainResult));
-    CHECK(opened.find("mortal wound") == std::string::npos);
-    CHECK(opened.find("lucky shot") == std::string::npos);
+    // Two events in volley order: both notices, in order, before the report.
+    AttackResult both;
+    both.ok = true;
+    both.leaderCasualties = {LeaderCasualtyEvent{0, 0, 1, 12, false, false, true},
+                             LeaderCasualtyEvent{1, 1, 0, 0, false, false, true}};
+    s.presentAttackResult(h.ctx, both);
+    CHECK(s.lastQueuedModalMessage() == kLeaderWoundedText);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    CHECK(s.lastQueuedModalMessage() == kLeaderKilledActingText);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    CHECK(s.lastQueuedModalMessage() == BattleScreen::formatAttackResultModal(both));
 }
 
 namespace {
@@ -2804,19 +2807,21 @@ TEST_CASE("Combat notices respect the acting half and keep the report last", "[n
         r.defenderBreaks = {{1, CombatOutcomeKind::kRetreat, 1012}};
         r.attackerOutcomeKind = CombatOutcomeKind::kRetreat;
         r.defenderLeaderReplaced = true;
+        r.leaderCasualties = {LeaderCasualtyEvent{1, 1, 1, 0, false, false, true}};
         r.routNotices = {routNotice(kRoutFledId, kWarningTitleId, 2, 1),
                          routNotice(kRoutEarlyDeleteId, kNoticeTitleId, 3, 0)};
         s.presentAttackResult(h.ctx, r);
         const auto seen = drainTitledModals(h, s);
         REQUIRE(seen.size() == (ai == 0 ? 3 : 5));
+        // Audience 1: the volley's leader notice on both halves, before the 00498be0 notices (#48).
+        CHECK(seen[0].second == kLeaderKilledText);
         if (ai == 0) {
-            CHECK(seen[0].second == kRoutFledText);
+            CHECK(seen[1].second == kRoutFledText);
         } else {
-            CHECK(seen[0].second == kDefenderRetreatedText);
-            CHECK(seen[1].second == kRoutEarlyDeleteText);
-            CHECK(seen[2].second == kAttackersWithdrewText);
+            CHECK(seen[1].second == kDefenderRetreatedText);
+            CHECK(seen[2].second == kRoutEarlyDeleteText);
+            CHECK(seen[3].second == kAttackersWithdrewText);
         }
-        CHECK(seen[seen.size() - 2].second.find("defending general") != std::string::npos);
         CHECK(seen.back().second == BattleScreen::formatAttackResultModal(r));
     }
 }

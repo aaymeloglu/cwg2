@@ -661,6 +661,7 @@ CasualtyResult applyCasualtySeverity(BattleState& state, int unitIdx, double sev
         const LeaderCasualtyOutcome outcome = rollLeaderCasualty(state, unitIdx, severity, rearAttack, unitTypes, rng);
         result.leaderRolled = outcome.rolled;
         result.leaderReplaced = outcome.replaced;
+        result.leaderCasualty = outcome.casualty;
     }
     return result;
 }
@@ -1503,8 +1504,9 @@ void resolveCounterBattery(AttackStepInputs& in, int attackerIdx, int attackerHe
                                              /*leaderArg=*/99999, /*leaderRearBonus=*/false,
                                              &result.attackerCasualties);
             tallyLeaderCasualty(result, shot.casualties, /*victimIsAttacker=*/true);
-            // [esp+0x1c], cleared per gun (48ee79), gates the leaderkilled clip after its slot loop (48f0c3).
-            if (shot.casualties.leaderReplaced) result.counterBatteryShots.back().attackerLeaderKilled = true;
+            // [esp+0x1c], cleared per gun (48ee79), set on any leader hit (48f078 cmp 99999 -> 48f084), gates
+            // the leaderkilled clip after its slot loop (48f0c3).
+            if (shot.casualties.leaderRolled) result.counterBatteryShots.back().attackerLeaderKilled = true;
             applyHotLeadStatDamage(state, victimIdx, TerrainDamageClass::kAttack, shot.severity,
                                    in.rolls);  // 48f05b / 48f070
         }
@@ -1731,6 +1733,7 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
 
 AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId, const LiveRuleTables& liveTables, Rng& rng,
                            UndoStack* undo, const AttackOptions& opts) {
+    const LeaderAnswerScope leaderAnswers(state, opts.leaderReplacementAnswers);  // 0x67 (#48)
     const RuleTables tables = liveTables;
     const SpreadTable& unitTypes = tables.unitTypes;
     const SpreadTable& weapons = tables.weapons;

@@ -122,7 +122,7 @@ AttackResult BattleScreenInput::finalizeAttack(int unitIdx, int toHexId, AttackO
     if (canWithdrawArtillery(state, unitIdx, impact, unitTypes_, weapons_)) {
         const int side = state.units[size_t(state.unitsAt(impact).front())].side;
         if (!state.aiControlled[size_t(side)])
-            return askArtilleryQuestion(ArtilleryQuestion::kWithdraw, unitIdx, toHexId, impact, opts);
+            return askArtilleryQuestion(ArtilleryQuestion::kWithdraw, unitIdx, toHexId, opts);
         opts.withdrawArtillery = aiWithdrawArtillery(rng_);
     }
     return askCounterBattery(unitIdx, toHexId, impact, opts);
@@ -136,34 +136,52 @@ AttackResult BattleScreenInput::askCounterBattery(int unitIdx, int toHexId, int 
                         : counterBatteryCandidate(state, unitIdx, toHexId, impact, unitTypes_, weapons_);
     if (gun >= 0) {
         if (!state.aiControlled[size_t(state.units[size_t(gun)].side)])
-            return askArtilleryQuestion(ArtilleryQuestion::kCounterBattery, unitIdx, toHexId, impact, opts);
+            return askArtilleryQuestion(ArtilleryQuestion::kCounterBattery, unitIdx, toHexId, opts);
         opts.counterBattery = aiCounterBattery(rng_);
     }
     return commitAttack(unitIdx, toHexId, opts);
 }
 
 AttackResult BattleScreenInput::askArtilleryQuestion(ArtilleryQuestion question, int unitIdx, int toHexId,
-                                                     int impact, const AttackOptions& opts) {
-    const auto& state = model_.state;
-    pendingArtilleryQuestion_ = PendingArtilleryQuestion{question, unitIdx, toHexId, impact, opts,
-                                                         state.units[size_t(unitIdx)], targetSnapshots(state, impact),
-                                                         state.currentSide};
+                                                     const AttackOptions& opts) {
+    pendingArtilleryQuestion_ = PendingArtilleryQuestion{question, holdAttack(unitIdx, toHexId, opts)};
     return {};
 }
 
+BattleScreenInput::HeldAttack BattleScreenInput::holdAttack(int unitIdx, int aimedHex, AttackOptions opts) const {
+    const auto& state = model_.state;
+    const int impact = opts.indirect ? opts.indirect->finalHexId : aimedHex;
+    return HeldAttack{unitIdx, aimedHex, impact, std::move(opts), state.units[size_t(unitIdx)],
+                      targetSnapshots(state, impact), state.currentSide};
+}
+
+std::optional<AttackResult> BattleScreenInput::heldAttackRefusal(const HeldAttack& order) {
+    if (attackerIndexValid(model_.state, order.unitIdx) &&
+        orderStateUnchanged(order.unitIdx, order.impact, order.attacker, order.targets, order.currentSide))
+        return std::nullopt;
+    return rejectAttackPlan({false, kAttackChangedReason});
+}
+
 AttackResult BattleScreenInput::resolveArtilleryQuestion(bool yes) {
-    if (!pendingArtilleryQuestion_) return {};
-    auto pending = *pendingArtilleryQuestion_;
-    pendingArtilleryQuestion_.reset();
-    if (!attackerIndexValid(model_.state, pending.unitIdx) ||
-        !orderStateUnchanged(pending.unitIdx, pending.impact, pending.attacker, pending.targets, pending.currentSide))
-        return rejectAttackPlan({false, kAttackChangedReason});
-    if (pending.question == ArtilleryQuestion::kCounterBattery) {
-        pending.options.counterBattery = yes;
-        return commitAttack(pending.unitIdx, pending.aimedHex, pending.options);
+    auto pending = std::exchange(pendingArtilleryQuestion_, std::nullopt);
+    if (!pending) return {};
+    HeldAttack& order = pending->order;
+    if (auto refused = heldAttackRefusal(order)) return *refused;
+    if (pending->question == ArtilleryQuestion::kCounterBattery) {
+        order.options.counterBattery = yes;
+        return commitAttack(order.unitIdx, order.aimedHex, order.options);
     }
-    pending.options.withdrawArtillery = yes;
-    return askCounterBattery(pending.unitIdx, pending.aimedHex, pending.impact, pending.options);
+    order.options.withdrawArtillery = yes;
+    return askCounterBattery(order.unitIdx, order.aimedHex, order.impact, order.options);
+}
+
+AttackResult BattleScreenInput::resolveLeaderQuestion(bool yes) {
+    auto pending = std::exchange(pendingLeaderQuestion_, std::nullopt);
+    if (!pending) return {};
+    HeldAttack& order = pending->order;
+    if (auto refused = heldAttackRefusal(order)) return *refused;
+    order.options.leaderReplacementAnswers.push_back(yes);
+    return commitAttack(order.unitIdx, order.aimedHex, order.options);
 }
 
 AttackResult BattleScreenInput::commitAttack(int unitIdx, int toHexId, AttackOptions opts) {
@@ -189,6 +207,20 @@ AttackResult BattleScreenInput::commitAttack(int unitIdx, int toHexId, AttackOpt
     const bool accepted = charge == ChargeIntent::kAccepted;
     const UnitPanelMode modeBefore =
         accepted ? selectedUnitMode(model_.state, unitIdx, unitTypes_) : UnitPanelMode::kNone;
+    // 00462cf0's 0x67 can stop a human seat's order mid-volley (PendingLeaderQuestion). The copy
+    // shares no state with the battle: its own state, live map (the Abatis strip) and stream.
+    if (!(model_.state.aiControlled[0] && model_.state.aiControlled[1])) {
+        BattleState probeState = model_.state;
+        ScenarioMap probeMap = model_.set.map;
+        StdRng probeRng = rng_;
+        AttackResult probe = resolveAttack(probeState, unitIdx, toHexId,
+                                           {unitTypes_, weapons_, probeMap, tileInfo_, terrFx_, transFx_}, probeRng,
+                                           /*undo=*/nullptr, opts);
+        if (probe.ok && probe.unansweredLeaderQuestion()) {
+            pendingLeaderQuestion_ = PendingLeaderQuestion{holdAttack(unitIdx, toHexId, std::move(opts)), std::move(probe)};
+            return {};
+        }
+    }
     const AttackResult result = resolveAttack(model_.state, unitIdx, toHexId, liveRuleTables(), rng_, &undo_, opts);
     if (result.ok) {
         noteCombatSelection(unitIdx, result.defenderIdx);

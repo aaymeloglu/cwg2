@@ -492,7 +492,7 @@ bool drainOrderModals(Proc& p, BattleStats* st) {
         } else if (T::boardExitModalOpen(*b)) {
             ++gHuman.confirms;
             p.key(UiKey::Escape);  // No: keep the unit on the board
-        } else if (T::stackChoiceModalOpen(*b) || T::chargeModalOpen(*b) || b->artilleryQuestionModalOpen() || T::indirectFireModalOpen(*b) ||
+        } else if (T::stackChoiceModalOpen(*b) || T::chargeModalOpen(*b) || b->attackQuestionModalOpen() || T::indirectFireModalOpen(*b) ||
                    T::flankWarningModalOpen(*b) || T::rallyModalOpen(*b) || T::withdrawalModal(*b) ||
                    T::confirmModalOpen(*b)) {
             ++gHuman.confirms;
@@ -627,7 +627,7 @@ Half playHalf(Proc& p, BattleStats* st, int pauseAfterUpdates = -1, int pauseAft
         }
         using T = BattleScreenTestApi;
         if (T::confirmModalOpen(*b) || T::stackChoiceModalOpen(*b) || T::rallyModalOpen(*b) || T::chargeModalOpen(*b) ||
-            b->artilleryQuestionModalOpen() || T::indirectFireModalOpen(*b) || T::boardExitModalOpen(*b) || T::flankWarningModalOpen(*b) || T::withdrawalModal(*b)) {
+            b->attackQuestionModalOpen() || T::indirectFireModalOpen(*b) || T::boardExitModalOpen(*b) || T::flankWarningModalOpen(*b) || T::withdrawalModal(*b)) {
             if (confirms == 0) SAY("NOTE: a confirm modal opened with no order given: " << describeBlock(p));
             if (++confirms > 200) {
                 stuck = "a confirm modal keeps reopening";

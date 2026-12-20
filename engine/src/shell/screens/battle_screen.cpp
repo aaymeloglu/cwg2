@@ -1447,14 +1447,11 @@ CombatPresentationInput BattleScreen::buildCombatPresentationInput(AppContext& c
     input.attackerHexTerrain = terrainAt(model_.set.map, result.attackerHexIdAtStart);
     input.defenderHexTerrain = terrainAt(model_.set.map, result.defenderHexIdAtStart);
 
-    // presentation.h's own "collapsed to ONE bool per side" citation: this
-    // port's own leader-casualty signal worth presenting is exactly the
-    // FORCED-REPLACEMENT flag the existing text modal already keys off
-    // (Pass-4 item 4) -- a mere wound with no replacement is the documented
-    // "no effect, no notice" band (leader_replacement.h's LeaderHealthBand
-    // citation), so it queues no leaderkilled clip either.
-    input.attackerLeaderKilled = result.attackerLeaderReplaced;
-    input.defenderLeaderKilled = result.defenderLeaderReplaced;
+    // presentation.h's "collapsed to ONE bool per side": a leaderkilled clip per role whose leader
+    // the wound roll hit, whatever the band or the 0x67 answer (the wrappers test 00462a60's result
+    // against 99999: 48af1c, 48f078 -> 48f084, read at 48f0c3..48f0d9).
+    input.attackerLeaderKilled = result.attackerLeaderHit;
+    input.defenderLeaderKilled = result.defenderLeaderHit;
     for (const AttackResult::CounterBatteryShot& gun : result.counterBatteryShots)
         input.counterFire.push_back({.unitType = videoUnitTypeOf(units[size_t(gun.gunIdx)], unitTypes_),
                                      .attackerLeaderKilled = gun.attackerLeaderKilled});
@@ -1644,6 +1641,8 @@ void BattleScreen::showAttackResult(AppContext& ctx, const AttackResult& result)
     // Resetting the table is stale-table hardening: the !ok path never sets it below.
     startModalQueue(result.ok ? ModalQueuePurpose::kAttackResult : ModalQueuePurpose::kAttackRefusal);
     const bool firedBeforeChoice = std::exchange(firedBeforeQuestion_, false);
+    const bool counterFiredBeforeChoice = std::exchange(counterFiredBeforeQuestion_, false);
+    const size_t leaderEventsPresented = std::exchange(leaderEventsPresented_, 0);
 
     if (!result.ok) {
         // 00490330 routes its message arms through 004b55a0 (audience 0).
@@ -1663,11 +1662,14 @@ void BattleScreen::showAttackResult(AppContext& ctx, const AttackResult& result)
         // 490e57..4911c7: after a counter-battery Yes the gun answers before 0048e740 runs: its muzzle on the
         // final hex, the attacker's Attack voice, 300 ms, the burst on the attack-from hex ([0x4f9ed4]) with
         // ArtyShellImpact, 300 ms. The combat's walks and clips follow.
-        if (result.counterBatteryFired())
+        if (result.counterBatteryFired() && !counterFiredBeforeChoice)
             modalQueue_.emplace_back([this, unit = result.attackerIdx, attackerHex, finalHex](AppContext&) {
                 startRangedShot(unit, finalHex, attackerHex, /*counterFire=*/true);
             });
     }
+    // The wrappers roll leaders (00462a60 at 48aee1/48b1f1 and siblings) before their 00498be0
+    // calls (48b585 and siblings) and the clip queue (00404260 at 48b6e4 and siblings).
+    queueLeaderNotices(result.leaderCasualties, leaderEventsPresented, result.leaderCasualties.size());
     queueAttackRetreats(result);
     if (ctx.playClip)
         modalQueue_.emplace_back([this, input = buildCombatPresentationInput(ctx, result)](AppContext& c) {
@@ -1678,12 +1680,6 @@ void BattleScreen::showAttackResult(AppContext& ctx, const AttackResult& result)
         openNextModal(ctx);
         return;
     }
-
-    // 00462cf0 uses audience 1 for both mortal wounds.
-    if (result.defenderLeaderReplaced)
-        queueNotice(1, "The defending general received mortal wound, and has been replaced by his second-in-command.");
-    if (result.attackerLeaderReplaced)
-        queueNotice(1, "The attacking general fell to a lucky shot, and was replaced by his aide.");
 
     // 0048f7a0 gates only this table. The other notices still run.
     const auto report = ctx.prefs ? ctx.prefs->combatReport : CombatReport::Always;
@@ -1958,6 +1954,7 @@ void BattleScreen::closeModal() {
         case ModalKind::kCharge:
         case ModalKind::kIndirectFire:
         case ModalKind::kArtilleryQuestion:
+        case ModalKind::kLeaderQuestion:
         case ModalKind::kFlankWarning:
         case ModalKind::kWithdrawal:
         case ModalKind::kBoardExit:
@@ -1984,6 +1981,7 @@ void BattleScreen::renderOpenModal(AppContext& ctx, IndexedFramebuffer& fb) {
         case ModalKind::kCharge:
         case ModalKind::kIndirectFire:
         case ModalKind::kArtilleryQuestion:
+        case ModalKind::kLeaderQuestion:
         case ModalKind::kFlankWarning:
         case ModalKind::kWithdrawal:
         case ModalKind::kBoardExit:
@@ -2290,7 +2288,10 @@ AttackResult BattleScreen::devIssueAttack(AppContext& ctx, int toCol, int toRow)
 }
 
 void BattleScreen::dispatchAttackOutcome(AppContext& ctx, const std::optional<AttackResult>& result) {
-    if (input_.pendingFlankConfirm()) {
+    if (input_.pendingMoveLeaderQuestion()) {
+        // 00475450 (#457): 00483e50(0x67, 3, 4, [0x5e10ac], [0x5e0b64]) before the move.
+        openConfirmModal(ModalKind::kLeaderQuestion, std::make_unique<ConfirmModal>(kWoundedLeaderMoveQuestionText));
+    } else if (input_.pendingFlankConfirm()) {
         openFlankWarningModal();
     } else if (input_.pendingIndirectFire()) {
         openIndirectFireModal();
@@ -2303,7 +2304,9 @@ void BattleScreen::dispatchAttackOutcome(AppContext& ctx, const std::optional<At
         if (firedBeforeQuestion_)
             openArtilleryQuestionModal();  // a stack choice or 0x6a just closed
         else
-            startRangedShot(request->unitIdx, request->attacker.hexId, request->impact);
+            startRangedShot(request->order.unitIdx, request->order.attacker.hexId, request->order.impact);
+    } else if (input_.pendingLeaderQuestion()) {
+        presentLeaderQuestion(ctx);
     } else if (input_.pendingChargeAttack()) {
         openChargeModal();
     } else if (input_.pendingOrderNotice()) {
@@ -2332,6 +2335,15 @@ OrderResult BattleScreen::devIssueMove(int toCol, int toRow) {
     input_.clearMoveNotice();  // no AppContext here to show it; the result's reason carries its text
     openPendingWithdrawal();
     return result;
+}
+
+void BattleScreen::finishMapClick(AppContext& ctx, const std::optional<AttackResult>& atk) {
+    // 0045bd70's refusals (the 0x74 withdrawal offer, the move's NOTICE) come first; 00475450's 0x67
+    // runs before 0045bd70, so a held move question opens from dispatchAttackOutcome with neither set.
+    // A click that stashes a pending order (stack choice, Charge confirm, flank WARNING, a question)
+    // returns a synthetic ok=false result; dispatchAttackOutcome opens the pending modal first.
+    if (openPendingWithdrawal() || openPendingMoveNotice(ctx)) return;
+    dispatchAttackOutcome(ctx, atk);
 }
 
 bool BattleScreen::openPendingMoveNotice(AppContext& ctx) {
@@ -2365,6 +2377,11 @@ void BattleScreen::onBoardExitModalDismissed(AppContext& ctx) {
         // The attack already ran its order tail. No drops the offer without closing the move twice.
         if (!yes) input_.clearPendingBoardExit();
         presentAfterApproach(ctx, *attack);
+        return;
+    }
+    if (input_.pendingLeaderQuestion()) {
+        if (!yes) input_.clearPendingBoardExit();
+        presentLeaderQuestion(ctx);
         return;
     }
     finishBoardExit(ctx, yes);
@@ -2438,6 +2455,45 @@ void BattleScreen::openArtilleryQuestionModal() {
                      std::make_unique<ConfirmModal>(duel ? kCounterBatteryText : kArtilleryWithdrawalText));
 }
 
+void BattleScreen::presentLeaderQuestion(AppContext& ctx) {
+    const auto& pending = input_.pendingLeaderQuestion();
+    if (!pending || moveAnim_) return;
+    modalQueue_.clear();
+    pendingAttackTable_.reset();
+    modalQueuePurpose_ = ModalQueuePurpose::kLeaderQuestion;
+    // 00490430 animates the shot before the wrapper resolves it (the 0x6a precedent).
+    const AttackResult& probe = pending->probe;
+    if (probe.dispatch == CombatDispatch::kRangedMutual && !std::exchange(firedBeforeQuestion_, true)) {
+        const int target = probe.indirect ? probe.indirect->finalHexId : probe.defenderHexIdAtStart;
+        modalQueue_.emplace_back([this, unit = probe.attackerIdx, from = probe.attackerHexIdAtStart, target]
+                                 (AppContext&) { startRangedShot(unit, from, target); });
+    }
+    // The gun's answer (490e57..4911c7) also plays before the wrapper call that asks 0x67.
+    if (probe.counterBatteryFired() && !std::exchange(counterFiredBeforeQuestion_, true)) {
+        const int target = probe.indirect ? probe.indirect->finalHexId : probe.defenderHexIdAtStart;
+        modalQueue_.emplace_back([this, unit = probe.attackerIdx, from = probe.attackerHexIdAtStart, target]
+                                 (AppContext&) { startRangedShot(unit, target, from, /*counterFire=*/true); });
+    }
+    const auto& events = probe.leaderCasualties;
+    const size_t asked = size_t(&pending->question() - events.data());
+    queueLeaderNotices(events, leaderEventsPresented_, asked);
+    leaderEventsPresented_ = asked + 1;
+    const char* text = leaderCasualtyText(pending->question().health, pending->question().side,
+                                          model_.state.currentSide);
+    modalQueue_.emplace_back([this, text](AppContext&) {
+        openConfirmModal(ModalKind::kLeaderQuestion, std::make_unique<ConfirmModal>(text));
+    });
+    openNextModal(ctx);
+}
+
+void BattleScreen::queueLeaderNotices(const std::vector<LeaderCasualtyEvent>& events, size_t from, size_t to) {
+    for (size_t i = from; i < to && i < events.size(); ++i) {
+        const LeaderCasualtyEvent& e = events[i];
+        if (leaderHealthBand(e.health) != LeaderHealthBand::kForcedReplacement) continue;
+        queueNotice(1, leaderCasualtyText(e.health, e.side, model_.state.currentSide), kNoticeTitleText);  // 462d35, 462daf
+    }
+}
+
 void BattleScreen::openIndirectFireModal() {
     if (!input_.pendingIndirectFire()) return;
     // FUN_00483e50(0x77, 3, 4, "" /*DAT_004ed22c*/, string 407): empty title, Yes/No.
@@ -2500,7 +2556,11 @@ void BattleScreen::enter(AppContext& ctx) {
     attackAfterExitPrompt_.reset();
     rangedShot_.reset();
     firedBeforeQuestion_ = false;
+    counterFiredBeforeQuestion_ = false;
     input_.clearPendingArtilleryQuestion();
+    input_.clearPendingLeaderQuestion();
+    input_.clearPendingMoveLeaderQuestion();
+    leaderEventsPresented_ = 0;
     // Stage 6 Task 13: no overlay open at battle start.
     overlay_.reset();
     pendingOverlay_ = OverlayTransition::kNone;
@@ -2709,7 +2769,9 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
     // A second order, Undo or End Turn must not replace the walk or change sides before
     // its pending question or attack. Ordinary moves remain interruptible.
     if (rangedShot_) return;
-    if (moveAnim_ && (moveAnim_->fleeing || moveAnim_->followingAttack || input_.pendingBoardExit())) return;
+    if (moveAnim_ && (moveAnim_->fleeing || moveAnim_->followingAttack || input_.pendingBoardExit() ||
+                      input_.pendingLeaderQuestion()))
+        return;
     if (commanderHoldMs_ > 0) {
         commanderHeldInput_.push_back(e);
         return;
@@ -2774,6 +2836,19 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
                 const bool yes = confirmModal_->confirmed();
                 closeModal();
                 dispatchAttackOutcome(ctx, input_.resolveArtilleryQuestion(yes));
+            }
+            return;
+        case ModalKind::kLeaderQuestion:
+            confirmModal_->handleEvent(ctx, e);
+            if (confirmModal_->dismissed()) {
+                const bool yes = confirmModal_->confirmed();
+                closeModal();
+                if (input_.pendingMoveLeaderQuestion()) {
+                    // The click resumes from 00475450's return.
+                    finishMapClick(ctx, input_.resolveMoveLeaderQuestion(yes));
+                    return;
+                }
+                dispatchAttackOutcome(ctx, input_.resolveLeaderQuestion(yes));
             }
             return;
         case ModalKind::kIndirectFire:
@@ -3030,17 +3105,7 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
         }
         // The map order gesture issues orders for the side playing, so a computer half refuses it.
         if (!aiControlsCurrentSide() && camera_ && !e.rightButton && !hudConsumed) {
-            const std::optional<AttackResult> atk = input_.handleMapLeftClick(e.x, e.y);
-            if (openPendingWithdrawal() || openPendingMoveNotice(ctx)) return;
-            // Wave 5 Task M: a triggering click against a HUMAN attacker
-            // stashes a pending combat-choice attack instead of resolving --
-            // openStackChoiceModal() (below) owns opening the right modal;
-            // this click is done either way, no presentAttackResult (the
-            // "result" it got back is a synthetic ok=false placeholder, not
-            // a real rejection). A Charge needing confirm and a flank WARNING
-            // stash the same way (pendingChargeAttack(), pendingFlankConfirm());
-            // a refused Charge is an ordinary rejection carrying its code.
-            dispatchAttackOutcome(ctx, atk);
+            finishMapClick(ctx, input_.handleMapLeftClick(e.x, e.y));
         }
         return;
     }
@@ -3192,10 +3257,13 @@ void BattleScreen::update(AppContext& ctx, double dtSeconds) {
             if (fleeing) {
                 openNextModal(ctx);
             } else if (input_.pendingBoardExit()) {
+                // A held 0x67 follows the offer (onBoardExitModalDismissed), as a resolved attack does.
                 attackAfterExitPrompt_ = std::move(attack);
                 openBoardExitModal();
             } else if (attack) {
                 presentAfterApproach(ctx, *attack);
+            } else if (input_.pendingLeaderQuestion()) {
+                presentLeaderQuestion(ctx);
             }
         }
         return;
