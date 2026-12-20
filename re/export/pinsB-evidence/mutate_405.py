@@ -24,6 +24,8 @@ HOVER = "    if (minimapRect().contains(hoverX_, hoverY_)) return -1;  // the Ov
 CLEAR = ("    if (aiDriver_ && aiControlsCurrentSide()) {\n"
          "        hud_.clearHover();  // a hint left from the human's half must not hide the computer's status (#405)\n")
 BATTLE_F = F
+MENU_GATE = "    if (menuBar_.barVisible() && !onOverview) {\n"
+CANCEL = "    if (aiControlsCurrentSide()) menuBar_.closeMenu();\n"
 
 MUTANTS = {
     # The frame gate in routeEvent: when it applies, and which events
@@ -42,6 +44,10 @@ MUTANTS = {
     "overview-hover-shows-button-hint": (F, [(HUD_CPP, HOVER, "")]),
     # A hint from the human's half gives way to the computer's status text
     "hover-kept-on-computer-half": (F, [(BATTLE, CLEAR, CLEAR.replace("        hud_.clearHover();  // a hint left from the human's half must not hide the computer's status (#405)\n", ""))]),
+    # The Overview sits above the frame's menu bar
+    "menu-bar-above-overview": (F, [(BATTLE, MENU_GATE, MENU_GATE.replace(" && !onOverview", ""))]),
+    # WM_CANCELMODE at a computer handover closes an open dropdown
+    "dropdown-survives-handover": (F, [(BATTLE, CANCEL, "")]),
     # Edge scroll keeps running on a computer half (004d2eb0 from main_IdleTick)
     "edge-scroll-stops-on-computer-half": (F, [(BATTLE, EDGE, "        aiDriver_->tick(ctx);\n")]),
 }

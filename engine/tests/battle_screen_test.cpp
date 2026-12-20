@@ -6268,6 +6268,47 @@ TEST_CASE("#405: a press on the Overview over End Turn recentres and does not en
     }
 }
 
+// #405: the Overview, an owned popup, sits above the frame's menu bar. Dragged over a menu header, a
+// press on it stays the Overview's on either half; no dropdown opens.
+TEST_CASE("#405: a press on the Overview over a menu header opens no dropdown", "[hud405]") {
+    for (const bool computerHalf : {false, true}) {
+        CAPTURE(computerHalf);
+        Harness h;
+        installMenuFont(h.ctx);
+        BattleModel m = makeTestModel(computerHalf ? 1 : 0);
+        m.state.aiControlled[computerHalf ? 0 : 1] = true;
+        BattleScreen s(std::move(m));
+        enterPastOpeningModal(s, h);
+        REQUIRE(s.model().state.currentSide == 0);
+        s.devShowMenuBar();
+        const Rect head = s.menuBar().headerRect(1);
+        const int hx = head.x + head.w / 2, hy = head.y + head.h / 2;
+        const Rect mm = s.hud().minimapRect();
+        s.handleEvent(h.ctx, UiEvent::mouseDown(mm.x + 5, mm.y + 2));  // its caption
+        s.handleEvent(h.ctx, UiEvent::mouseMove(hx + 5, 2));
+        s.handleEvent(h.ctx, UiEvent::mouseUp(hx + 5, 2));
+        REQUIRE(s.hud().minimapRect().contains(hx, hy));
+        s.handleEvent(h.ctx, UiEvent::mouseDown(hx, hy));
+        CHECK_FALSE(s.menuBar().menuOpen());
+        s.handleEvent(h.ctx, UiEvent::mouseUp(hx, hy));
+    }
+}
+
+// #405: EnableWindow(FALSE) at a computer handover sends WM_CANCELMODE, which closes an open dropdown.
+TEST_CASE("#405: a dropdown open when the human's half ends closes for the computer half", "[hud405]") {
+    Harness h;
+    installMenuFont(h.ctx);
+    BattleModel m = makeTestModel(0);
+    m.state.aiControlled[1] = true;
+    BattleScreen s(std::move(m));
+    enterPastOpeningModal(s, h);
+    s.devShowMenuBar(1);
+    REQUIRE(s.menuBar().menuOpen());
+    s.devFinishEndTurn(h.ctx);
+    REQUIRE(s.model().state.currentSide == 1);
+    CHECK_FALSE(s.menuBar().menuOpen());
+}
+
 // #405: the strip gets no WM_MOUSEMOVE on a computer half, so a button hint left from the human's half
 // gives way to the computer's status text.
 TEST_CASE("#405: a button hint from the human's half does not outlast the handover", "[hud405]") {

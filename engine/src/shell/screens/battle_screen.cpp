@@ -1227,6 +1227,10 @@ std::string BattleScreen::buildArrivalMessage(const std::vector<ArrivalInfo>& ar
 }
 
 void BattleScreen::beginHalfModalSequence(AppContext& ctx, const EndHalfResult& result) {
+    // #405: 004bf710 disables the frame for a computer half before its handover box, and
+    // EnableWindow(FALSE) sends WM_CANCELMODE, which ends the frame's menu loop: an open dropdown
+    // (Ctrl+T or the timer ending the half) closes.
+    if (aiControlsCurrentSide()) menuBar_.closeMenu();
     modalQueue_.clear();
     modalQueuePurpose_ = ModalQueuePurpose::kHalfTransition;
 
@@ -2795,7 +2799,11 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
     // consumeCommand() to dispatch here with the AppContext in hand. Events
     // that miss the bar entirely (bar visible, nothing open) fall through so
     // the map/HUD still handle them (e.g. the menu-toggle button below).
-    if (menuBar_.barVisible()) {
+    // The Overview, an owned popup, sits above the frame's menu bar, so a press or hover on it never
+    // reaches the bar; only an open dropdown, the menu loop's own window, sits above the Overview.
+    const bool onOverview = (e.type == UiEvent::MouseDown || e.type == UiEvent::MouseMove) &&
+                            hud_.overviewTakesMouse(e.x, e.y) && !menuBar_.menuOpen();
+    if (menuBar_.barVisible() && !onOverview) {
         const bool consumed = menuBar_.handleEvent(e);
         if (const std::optional<int> cmd = menuBar_.consumeCommand()) dispatchMenuCommand(ctx, *cmd);
         if (consumed) return;
