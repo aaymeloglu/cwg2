@@ -53,10 +53,14 @@ battle (`campaign_SetupNextBattle`) then calls `state_ChangePhase(0x3e0)`
 overlay window's WM_CREATE (`FUN_00449030`'s unconditional `FUN_004493b0`
 call) and shows the briefing. The briefing's OWN start button is a second,
 separate click inside that overlay (`FUN_00449030`'s `WM_COMMAND` id-3
-handler, gated on `DAT_004fe46c`/`DAT_004fe460`): it calls `FUN_004ddca0`,
-which synchronously cascades — `campaign_SetupNextBattle` again, then
-`FUN_0042c4a0` (→ `save_ReadScnFile` + `state_ChangePhase(0x3a0)`=Battle) —
-all in the ONE call (`004ddca0:9-16`), not a further phase-gated step. Net
+handler, gated on `DAT_004fe46c`/`DAT_004fe460`). In phase 0x3e0 (the
+`Data.dat` `.scn` family, which ships no `.scn`) it calls `FUN_004ddca0`:
+`campaign_SetupNextBattle` again, then `FUN_0042c4a0` (→ `save_ReadScnFile`
++ `state_ChangePhase(0x3a0)`=Battle), all in the ONE call (`004ddca0:9-16`).
+In phase 0x3e2, the shipped scenarios and campaigns, it submits command `G`
+type 7 (`4492f7`, `0044c490`): `0044bd20` → `0044d9b0` case 7 → `00449a10` →
+`00449ba0` → `00405080` (or `004057a0`) → `004bf710(0)` (turn-display.md
+"Computer turns and the HUD"). Neither is a further phase-gated step. Net
 result unchanged: two clicks, no distinct `g_CurrentPhase` for the briefing
 itself. The briefing is `FUN_00449030`'s own overlay window (a
 `GenericWindowClass` child of the ScenarioSelect window, WM_CREATE loads it
@@ -3135,8 +3139,9 @@ delegates to `BattleState::viewerSide`, also available to renderers and rules.
 - 004b7a40 checks current player against the flag before range shading.
   BattleScreen already gates the range overlays that way.
 - 004d9180 tests the attached unit's side against the flag for the commander
-  star. The separate commander +0x8c exception starts clear in every shipped
-  roster (unit-panel-strip.md, #368). The 004b9990 outline follows the active side.
+  star. Its other test, the commander's leader +0x8c, is 0 in every shipped
+  roster and nothing writes it in a battle (unit-panel-strip.md, #368). The
+  004b9990 outline follows the active side.
 - 004342e0 invokes 00434300 for each side. Outside autoplay both sides spot
   normally. In autoplay the flag side runs the normal scan and its opponent
   sees all flag-side units. See `refreshSpotting` and `initiallySpotted`.

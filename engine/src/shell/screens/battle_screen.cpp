@@ -767,9 +767,8 @@ void BattleScreen::toggleMenuBar() {
 }
 
 bool BattleScreen::pressHudButton(const UiEvent& e) {
-    // DEVIATION (#283): block End Turn and Undo even when the computer opens the battle.
-    // The original disables the frame at handover (004bf710) but leaves it live on
-    // startup (0042c4a0), so a click could end that half or undo a computer order.
+    // DEVIATION (#283): End Turn and Undo are inert on every computer turn. 004c3ca0 tests neither;
+    // in play the frame gate in routeEvent (#405) already drops a click on a computer half.
     const bool aiTurn = aiControlsCurrentSide();
     // TurnDisplay (004c3ca0) zone 0x367: the feedback, then the turn advance.
     if (hud_.buttonClicked(e, BattleHud::kEndTurnButtonIndex)) {
@@ -777,7 +776,7 @@ bool BattleScreen::pressHudButton(const UiEvent& e) {
         if (!aiTurn) startButtonPress(BattleHud::kEndTurnButtonIndex, [this](AppContext& c) { endTurn(c); });
         return true;
     }
-    // 004c3ca0, zone 0x37f. The display button also works while watching an AI half.
+    // 004c3ca0, zone 0x37f, with no side test; a computer half never gets here (the frame gate).
     if (hud_.buttonClicked(e, BattleHud::kZoomButtonIndex)) {
         startButtonPress(BattleHud::kZoomButtonIndex, [this](AppContext& c) { toggleZoom(c); });
         return true;
@@ -2879,13 +2878,29 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
         return;
     }
 
+    // #405: 004bf710 disables the frame [005f417c] whenever the computer takes the half (4bf974 or
+    // 4bfa1d, 4bfae2 or 4bfb83), the opening half included: a battle starts through 00405080, which
+    // runs 004bf710(0) (40567c). Wrappers that enable it for a box or a clip disable it again
+    // (00483e50, 0048f7a0, 00403aa0/004040f0, 004297c0; 4bffda). The strip's windows are its
+    // children and get no mouse input, so no click, release or hover reaches them; the floating
+    // Overview, an owned popup, still does. The pointer is still tracked for the port's edge scroll.
+    if (aiControlsCurrentSide() &&
+        (e.type == UiEvent::MouseDown || e.type == UiEvent::MouseUp || e.type == UiEvent::MouseMove) &&
+        hud_.stripWindowAt(e.x, e.y)) {
+        if (e.type == UiEvent::MouseMove) {
+            mouseX_ = e.x;
+            mouseY_ = e.y;
+            updateCursor(ctx, true);
+        }
+        return;
+    }
     // #137 [RE input_CanHumanAct 004869b0(1), the head of WM_LBUTTONDOWN in both
     // panel procs, 00478560:68 / 0044e000:67]: during an AI half every left
     // click inside a panel window is refused before its zone is hit-tested --
     // row toggles, the mode icon, anywhere (panelClicksRefused). Silent: the
-    // refusal's sfx 0x41b is outside the SOUNDFX table (av.md). Hover, right
-    // clicks, the minimap and the button bars are other messages or other
-    // windows and pass here; the button bars carry their own gates below.
+    // refusal's sfx 0x41b is outside the SOUNDFX table (av.md). In a
+    // single-machine battle the frame gate above already stops these clicks
+    // on every computer half; this is the panel procs' own test.
     if (e.type == UiEvent::MouseDown && !e.rightButton && panelClicksRefused() && hud_.panelWindowAt(e.x, e.y))
         return;
     // 478560 / 44e000, zones 0x288 and 0x364. 4d6ba0 excludes hotseat.

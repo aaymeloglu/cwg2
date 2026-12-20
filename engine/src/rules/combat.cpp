@@ -812,7 +812,7 @@ int unitLeaderRecordIdx(const BattleState& state, const BattleUnit& unit, Leader
     // commander; a commanderless attached org (-1 here) reads as no leader rather than
     // the own leader. 0044b220 / 0044b7a0 add the gate `side == g_CurrentPlayer || flag
     // +0x8c` (0044b220.c:28-31, 0044b805-0044b810); the flag (.LDR f13) is 0 in all
-    // shipped data and written only by the unported 00427f50, so it reduces to the side.
+    // shipped data and its only writer, 00427f50, never runs in a battle (#368), so it is the side.
     const bool attached = unit.attachedOrgIdx >= 0 && size_t(unit.attachedOrgIdx) < state.orgs.size() &&
                           (pick == LeaderPick::kAttachedAlways || unit.side == state.currentSide);
     return attached ? state.orgs[size_t(unit.attachedOrgIdx)].commanderIdx : unit.leaderIdx;

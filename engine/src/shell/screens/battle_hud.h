@@ -360,6 +360,14 @@ public:
     bool panelWindowAt(int x, int y) const {
         return !minimapRect().contains(x, y) && (panelRect(0).contains(x, y) || panelRect(1).contains(x, y));
     }
+    // #405: true iff (x,y) is on one of the strip's windows, all WS_CHILD of the frame [005f417c]
+    // (ui_RegisterUiWindows 00440270 phase 0x3a0/0x3a1, created by 0043c8d0): the unit panels
+    // (Unit1 0x74, Unit2 0x75 and their elements), ButtonBar1 0x346, ButtonBar2 0x347, the message
+    // bar 0x348 and the Turn Display 0x349. The Overview (0x68, style 0x80c04000) is a popup the frame
+    // owns, not a child, so a point under it, or its drag, is not the strip's.
+    bool stripWindowAt(int x, int y) const {
+        return !minimapDragging_ && !minimapRect().contains(x, y) && bottomBarRect().contains(x, y);
+    }
     struct NameTarget {
         int unitIdx;
         bool leader;

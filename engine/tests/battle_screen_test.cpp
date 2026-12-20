@@ -5857,11 +5857,12 @@ TEST_CASE("#249: ButtonBar2 refuses the menu toggle before feedback on a blocked
             CHECK(s.menuBar().barVisible() == (visible != allowed));
         }
     };
+    // Every computer half disables the frame, so the click never reaches 004869b0 (#405).
     for (int side : {0, 1}) {
         check({false, false}, side, true);
         check({false, true}, side, side == 0);
-        check({true, false}, side, side == 1);  // deviation 30 (#252)
-        check({true, true}, side, side == 0);
+        check({true, false}, side, side == 1);
+        check({true, true}, side, false);
     }
 }
 
@@ -6000,12 +6001,12 @@ TEST_CASE("#246: in hotseat the tent opens on either half, showing the current p
     }
 }
 
-TEST_CASE("#246: with both sides AI the button passes on side 0's half; the menu also needs the picked side",
+TEST_CASE("#246: with both sides AI the menu opens on the picked side 0's half; the button never does",
           "[battle_screen]") {
     CHECK(tentOpens({true, true}, 0, 0).menu);
-    CHECK(tentOpens({true, true}, 0, 0).button);
+    CHECK_FALSE(tentOpens({true, true}, 0, 0).button);  // the frame is disabled on every computer half (#405)
     CHECK_FALSE(tentOpens({true, true}, 1, 0).menu);  // g_CampaignSideFlag 1 != g_CurrentPlayer 0
-    CHECK(tentOpens({true, true}, 1, 0).button);
+    CHECK_FALSE(tentOpens({true, true}, 1, 0).button);
     CHECK_FALSE(tentOpens({true, true}, 1, 1).menu);  // 004869b0(1): g_LocalPlayerSide stays 0
     CHECK_FALSE(tentOpens({true, true}, 1, 1).button);
 }
@@ -6124,6 +6125,67 @@ TEST_CASE("#283: HUD End Turn and Undo cannot interfere with a computer opening 
         CHECK_FALSE(s.undoEmpty());
         CHECK_FALSE(pressHudButton(s, h.ctx, BattleHud::kEndTurnButtonIndex));
         CHECK_FALSE(s.resupplyModalOpen());
+        CHECK(s.model().state == before);
+    }
+}
+
+// #405: 004bf710 disables the frame [005f417c] on every computer half, the opening one included
+// (00405080 -> 004bf710(0)), so no strip window takes a click. The human's half is a positive control.
+TEST_CASE("#405: no strip control takes a click on a computer opening or handover", "[hud405]") {
+    using Row = BattleHud::PanelRow;
+    constexpr int leftStatX = 149, rightStatX = 320 + 160, statY = 398;  // the stat rows (Stage 34 #137)
+    for (int computerSide : {0, 1}) {
+        CAPTURE(computerSide);
+        Harness h;
+        installMenuFont(h.ctx);
+        BattleModel m = makeTestModel(1 - computerSide);
+        m.state.aiControlled[computerSide] = true;
+        BattleScreen s(std::move(m));
+        enterPastOpeningModal(s, h);
+        if (computerSide == 1) {
+            // The human's half first: the strip is live.
+            REQUIRE(s.model().state.currentSide == 0);
+            const int sounds = butpresses(s);
+            CHECK(pressHudButton(s, h.ctx, BattleHud::kZoomButtonIndex));
+            CHECK(butpresses(s) == sounds + 1);
+            s.handleEvent(h.ctx, UiEvent::mouseDown(leftStatX, statY));
+            CHECK(s.hud().rowExpanded(0, Row::kStat));
+            s.handleEvent(h.ctx, UiEvent::mouseDown(leftStatX, statY));
+            REQUIRE_FALSE(s.hud().rowExpanded(0, Row::kStat));
+            s.devFinishEndTurn(h.ctx);
+            drainAllModals(h, s);
+        }
+        REQUIRE(s.model().state.currentSide == computerSide);
+        REQUIRE(s.aiSelectUnit(computerSide));
+        REQUIRE(s.devIssueFormationToggle().ok);  // a pending order, so Undo has something to take
+        const BattleState before = s.model().state;
+        const int sounds = butpresses(s);
+        for (int index : {BattleHud::kDigInButtonIndex, BattleHud::kRestButtonIndex,
+                          BattleHud::kFormationButtonIndex, BattleHud::kTentButtonIndex,
+                          BattleHud::kMenuButtonIndex, BattleHud::kUndoButtonIndex, BattleHud::kZoomButtonIndex,
+                          BattleHud::kEndTurnButtonIndex}) {
+            CAPTURE(index);
+            CHECK_FALSE(pressHudButton(s, h.ctx, index));
+        }
+        for (int side : {0, 1}) {
+            const Rect icon = BattleHud::modeIconRect(side);
+            s.handleEvent(h.ctx, UiEvent::mouseDown(icon.x + icon.w / 2, icon.y + icon.h / 2));
+        }
+        for (const auto& [x, y] : {std::pair{leftStatX, statY}, std::pair{rightStatX, statY},
+                                   std::pair{40, statY}, std::pair{20, 428}}) {
+            s.handleEvent(h.ctx, UiEvent::mouseDown(x, y));
+            s.handleEvent(h.ctx, UiEvent::mouseUp(x, y));
+        }
+        CHECK(butpresses(s) == sounds);
+        CHECK_FALSE(s.menuBar().barVisible());
+        CHECK_FALSE(s.overlayOpen());
+        CHECK_FALSE(s.resupplyModalOpen());
+        CHECK(BattleScreenTestApi::nameChangeModal(s) == nullptr);
+        CHECK_FALSE(s.undoEmpty());
+        for (int side : {0, 1}) {
+            CHECK_FALSE(s.hud().rowExpanded(side, Row::kStat));
+            CHECK_FALSE(s.hud().rowExpanded(side, Row::kLeader));
+        }
         CHECK(s.model().state == before);
     }
 }
@@ -7589,8 +7651,7 @@ TEST_CASE("Stage 34 #137: hotseat and the human's own half of a vs-AI battle are
     }
 }
 
-TEST_CASE("Stage 34 #137 [RE 004869b0: g_LocalPlayerSide, never written in computer-vs-computer]: with "
-          "both sides AI, side 0's half passes and side 1's is refused",
+TEST_CASE("#405: with both sides AI neither half takes a panel click: the frame is disabled on both",
           "[battle_screen]") {
     using Row = BattleHud::PanelRow;
     for (const int side : {0, 1}) {
@@ -7605,11 +7666,11 @@ TEST_CASE("Stage 34 #137 [RE 004869b0: g_LocalPlayerSide, never written in compu
         REQUIRE_FALSE(s.turnModalOpen());
         REQUIRE(s.model().state.currentSide == side);
         s.handleEvent(h.ctx, UiEvent::mouseDown(kLeftStatX, kStatY));
-        CHECK(s.hud().rowExpanded(0, Row::kStat) == (side == 0));
+        CHECK_FALSE(s.hud().rowExpanded(0, Row::kStat));
     }
 }
 
-TEST_CASE("Stage 34 #137: during an AI half the minimap still recenters and hover still reaches the HUD",
+TEST_CASE("#405: during an AI half the minimap still recenters and drags, but the strip gets no hover",
           "[battle_screen]") {
     Harness h;
     BattleModel m = makeTestModel(/*side=*/1);
@@ -7626,14 +7687,14 @@ TEST_CASE("Stage 34 #137: during an AI half the minimap still recenters and hove
     s.handleEvent(h.ctx, UiEvent::mouseDown(content.x + content.w - 2, content.y + content.h - 2));
     CHECK((s.camera()->scrollCol() != col0 || s.camera()->scrollRow() != row0));
 
-    // Button hover is a MouseMove through the same forwarding site.
+    // The strip's windows are children of the disabled frame: no hover hint from a button or a panel.
+    const std::string bar = s.hud().messageText();
     const Rect undo = BattleHud::buttonRect(BattleHud::kUndoButtonIndex, 0);
     s.handleEvent(h.ctx, UiEvent::mouseMove(undo.x + 2, undo.y + 2));
-    CHECK(s.hud().messageText() == "Undo");
-
-    // Panel hover is not gated either (#144): the portrait's hint shows.
+    CHECK(s.hud().messageText() == bar);
     s.handleEvent(h.ctx, UiEvent::mouseMove(40, 398));
-    CHECK(s.hud().messageText() == "Toggle Leader Data");
+    CHECK(s.hud().messageText() == bar);
+    CHECK(bar != "Undo");
 
     // The minimap floats above the panels: dragged down over the left panel, a
     // click on its content there still reaches it.

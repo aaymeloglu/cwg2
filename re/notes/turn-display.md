@@ -38,33 +38,81 @@ action or dialog has finished, without replacing a pending decision.
 
 ## Computer turns and the HUD (#283)
 
-The Turn Display is a child window in both layouts (`00440270`, id
-`0x349`, style `0x40000000`). Its parent is the frame `[005f417c]`
-(`0043c8d0`). The class registered by `00419de0` passes both battle
-phases from `004c3c10` to `004c3ca0`.
+In phases 0x3a0/0x3a1, `ui_RegisterUiWindows` (`00440270`) lists the battle
+windows and `ui_CreateUiWindow` (`0043c8d0`) creates each with the frame
+`[005f417c]` as parent. All are `WS_CHILD` (`0x40000000`) except two popups:
 
-* At handover, `004bf710` disables the frame for the incoming computer
-  side. Both branches do this (`4bf974` or `4bfa1d`, `4bfae2` or
-  `4bfb83`). A temporary enable for the phase change is undone, and
-  `4bffda` repeats the disable if needed. The child gets no clicks.
-* On a fresh start, `0042c4a0` instead sets autoplay at `42c50c` for
-  types 1, 2, 11 and 12 and calls `0042af70` directly. That path
-  lacks the frame disable. The normal message pump (`434959` in
-  `00434740`) dispatches input between idle ticks. `004d2e70` runs
-  `004c0a20` → `00475740` for one order then `0044bd20` to drain
-  commands. The reentrancy guard protects order processing, not input.
-* A HUD click on End Turn (`0x367`) in local play only checks the editor
-  and reassignment flags before submitting T (`0044c1a0`, `4c3e6c`).
-  `0044d0e0` advances even on a computer half. The menu and shortcut
-  use a separate test (`0x9c96`, `4d0e91..4d0e93`, `00486980(1)`)
-  that checks the human side in a single-player battle.
-* Undo (`0x380`, `4c3f72..4c3fdb`) requires a pending snapshot in local
-  play. Even the computer can leave one. For example, `4770b6..4770e9`
-  submits a formation change with the last argument to `0044c200` set
-  to zero. That sets command byte 3 to zero, so `0044bbd0` stores an
-  undo snapshot. The `0x9cc3` handler in `004d03b0` restores it without
-  an autoplay test.
+| id | class | style |
+|---|---|---|
+| `0x67` | MainWindowClass (the map) | child |
+| `0x68` | DRLOverviewWindowClass (the floating Overview) | popup `0x80c04000`, owned by the frame |
+| `0x69` | ChatWindowClass (net games) | popup `0x80c84000` |
+| `0x74` / `0x75` | Unit1 / Unit2 panels, elements `0x34a`..`0x35c` | child |
+| `0x346` / `0x347` | ButtonBar1 (Dig In, Rest, Formation) / ButtonBar2 (Tent, Menu) | child |
+| `0x348` | MessageBarClass | child |
+| `0x349` | TurnDisplayClass (Undo, Zoom, End Turn) | child |
 
-Deviation 41 keeps both buttons inactive on every computer turn. This
-extends the handover protection to the opening turn. Zoom and the other
-spectator controls are tracked separately in #405.
+**Every computer half disables the frame.** `004bf710` calls
+`EnableWindow(frame, 0)` when the incoming half is the computer's. Both
+branches do this (`4bf974` or `4bfa1d`, `4bfae2` or `4bfb83`). It hides the
+sprite cursor too. A temporary enable around its phase change is undone, and
+`4bffda` repeats the disable after the handover modal.
+
+The opening half takes the same path. The briefing's START in phase 0x3e2
+(`00449030`, `4492f7`) submits command `G` type 7 (`0044c490`). The command
+runs through `0044bd20` → `0044d9b0` case 7 → `00449a10` → `00449ba0` →
+`00405080` (`004057a0` for campaign battle 2+). The loader leaves phase
+0x3a1 and calls `004bf710(0)` at `40567c` (`405b13`). Loading an INI save
+also goes through `004bf710(0)` (`0040bfa0`, `40c5ab`).
+
+`0042c4a0` lacks the disable, but it belongs to the `Data.dat` `.scn` family.
+It is reached only from the phase-0x3e0 START (`004ddca0`), and no `.scn`
+file ships (campaign.md "The vestige"). It is not an opening path.
+
+Every frame enable reachable during a computer half is paired with a
+re-disable:
+
+* `00483e50`, the shared notice and question box, and `0048f7a0`, the
+  combat report;
+* `video_EnterVideoMode` `00403aa0` / `video_ExitVideoMode` `004040f0`,
+  which use the flag `[4eb8b8]`;
+* `004297c0`.
+
+The MsgBox close paths in `0047c2b0` enable the frame unconditionally, but
+during battle they run only inside `00483e50`. The frame's other enables
+belong to modem and net code, the legacy `004c4050`, the battle end
+`004c0800`, and quitting to the menu (`0044de40`).
+
+**What the disable blocks.** A disabled window's children get no mouse input
+(EnableWindow remarks). On a computer half, no click, release or hover
+reaches the strip: the Turn Display buttons, both button bars, the panels
+and their rows, the name strips, the mode icon or the message bar. The owned
+Overview popup is not disabled, so it still recenters and drags.
+
+The disable has three more effects, none ported (#405 follow-up):
+
+* The map window `0x67` is a child, so a right-click inspection is blocked
+  too.
+* The menu bar belongs to the frame itself, so it cannot be clicked.
+* `004d2eb0` tests `WindowFromPoint`, which skips disabled windows, so edge
+  scrolling probably stops.
+
+Keyboard input is not settled. The message loop passes the frame to
+`TranslateAcceleratorA`. Its documentation lists a disabled window only as
+suppressing `WM_INITMENU`/`WM_INITMENUPOPUP`, so the accelerator's
+`WM_COMMAND` still reaches `004d03b0` and each command's own gate. That
+reading is inferred from the documentation, not tested on Wine.
+
+**HUD clicks.** A click on End Turn (`0x367`) in local play checks only the
+editor and reassignment flags before submitting T (`0044c1a0`, `4c3e6c`).
+Undo (`0x380`, `4c3f72..4c3fdb`) needs only a pending snapshot. The computer
+can leave one: `4770b6..4770e9` submits a formation change with byte 3 = 0,
+so `0044bbd0` stores a snapshot, and the `0x9cc3` handler in `004d03b0`
+restores it without an autoplay test. Neither button is reachable while the
+frame is disabled. The menu's End Turn uses its own test (`0x9c96`,
+`4d0e91..4d0e93`, `00486980(1)`).
+
+Port: `BattleScreen::routeEvent` drops mouse events on the strip during every
+computer half (`BattleHud::stripWindowAt`). Deviation 41 (#283) blocks End
+Turn and Undo on every computer turn. That is now faithful as well, because
+its "opening" case was the `.scn` path.
