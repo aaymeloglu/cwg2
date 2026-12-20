@@ -555,17 +555,15 @@ TEST_CASE("Task 12: repeat right-click on a stacked hex cycles occupants") {
     CHECK(*s.model().selectedUnit == 0);   // and wraps back to the first
 }
 
-TEST_CASE("Stage 6 BUG 3b: left-click on an OUT-OF-RANGE friendly unit is INERT -- no "
+TEST_CASE("Stage 6 BUG 3b: left-click on an OUT-OF-RANGE friendly unit A may not stack with is INERT -- no "
           "move, no attack-rejection, no selection change (right-click is the select gesture)",
           "[battle_screen]") {
     // Two Confederates at DISTINCT hexes (505 and 507) plus the Union unit. The
     // owner's report: with unit A selected, left-clicking own unit B misfired --
     // it fell through to a MOVE onto B and surfaced a "too far"/"can't attack"
-    // rejection. The rule: left-click on a friendly unit you CAN'T legally reach
-    // does NOTHING (pass 4 refined this: a friendly unit you CAN reach is a
-    // legal stack move -- see the "legal stack" test below; here A's MP is set
-    // to 1 so the 2-hex-distant B, cost 2, is out of A's move range and the
-    // click stays legitimately inert).
+    // rejection. A and B are both Infantry (Stack 1), so 0045cd40 refuses the
+    // pair and the click is silent (004161e0 416a2c -> 416bfb). A stackable
+    // friendly hex out of reach plays No sir instead (#455).
     ScenarioSet set = makeBareMap();
     OrgRecord confedOrg;
     confedOrg.id = 100;
@@ -718,6 +716,131 @@ TEST_CASE("Stage 6 BUG 3b: left-click on the selected unit's own hex issues no m
     CHECK(s.model().state.units[0].hexId == 505);  // nothing moved
     CHECK(s.undoEmpty());
     CHECK(s.hud().messageText() == "");            // no rejection message
+}
+
+// #455: two Confederates, mover A (state index 0) at 505 and occupant B (state index 2) at 507, two
+// hexes apart (cost 2 on kTerrFxText's Move 1 Grass), plus the Union unit at 1010.
+struct FriendlyClickFixture {
+    int moverType = 9001;
+    int moverMp = 1;
+    int moverFormation = 0;
+    int moverWeapon = 0;
+    int occupantType = 9003;
+};
+
+BattleModel makeFriendlyClickModel(const FriendlyClickFixture& f) {
+    ScenarioSet set = makeBareMap();
+    OrgRecord confedOrg;
+    confedOrg.id = 100;
+    confedOrg.side = 0;
+    confedOrg.corpsOrgId = 100;
+    OrgRecord unionOrg;
+    unionOrg.id = 200;
+    unionOrg.side = 1;
+    unionOrg.corpsOrgId = 200;
+    UnitRecord mover;
+    mover.id = 1;
+    mover.side = 0;
+    mover.hexId = 505;
+    mover.movePoints = f.moverMp;
+    mover.u7 = 82;  // in condition to move (004651c0)
+    mover.u8 = 85;
+    mover.unitTypeId = f.moverType;
+    mover.formation = f.moverFormation;
+    mover.weaponId = f.moverWeapon;
+    mover.orgNodeId = confedOrg.id;
+    mover.men = 100;
+    UnitRecord occupant = mover;
+    occupant.id = 3;
+    occupant.hexId = 507;
+    occupant.unitTypeId = f.occupantType;
+    occupant.formation = 0;
+    occupant.weaponId = 0;
+    UnitRecord unionUnit;
+    unionUnit.id = 2;
+    unionUnit.side = 1;
+    unionUnit.hexId = 1010;
+    unionUnit.movePoints = 5;
+    unionUnit.unitTypeId = 9001;
+    unionUnit.orgNodeId = unionOrg.id;
+    unionUnit.men = 100;
+    set.roster = resolveTestRoster({mover, unionUnit, occupant}, {confedOrg, unionOrg});
+    return buildFixtureModel(std::move(set));
+}
+
+// kTerrFxText plus Artillery (class 7) rows shaped like the shipped TERRFX.TXT: Limbered Move 1,
+// Unlimbered Move 0 (every Unlimbered row of classes 7-10 there). Unlimbered Flee is 3, so only the
+// Move column refuses the hex.
+const std::string kArtilleryTerrFxText =
+    kTerrFxText +
+    "1\tGrass\t7\t0\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
+    "1\tGrass\t7\t1\tTest\t0\t0\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n";
+
+struct FriendlyClickOutcome {
+    int noSirPlays = 0;
+    int moverHex = 0;
+    bool undoEmpty = true;
+    std::string hint;
+    bool modalOpen = false;
+};
+
+FriendlyClickOutcome leftClickFriendlyHex(const FriendlyClickFixture& f, const std::string& terrFx = kTerrFxText) {
+    Harness h;
+    writeTextFile(h.dir / "SPREAD" / "TERRFX.TXT", terrFx);  // enter() reads it fresh
+    BattleScreen s(makeFriendlyClickModel(f));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the turn modal
+    // The auto-selection skips a deployed battery that cannot move; a right click selects the mover.
+    s.handleEvent(h.ctx, rightClickHex(*s.camera(), 5, 5));
+    REQUIRE(*s.model().selectedUnit == 0);
+    REQUIRE(s.hud().lastSelected(0) == 0);  // the panel unit too, so 507 is not its panel-toggle hex
+    REQUIRE(s.model().state.units[2].hexId == 507);
+    REQUIRE(s.hud().messageText() == "");
+    const int noSir = BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow);
+    const ScreenXY sxy = hexToScreen(*s.camera(), 5, 7);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));
+    return {BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow) - noSir, s.model().state.units[0].hexId,
+            s.undoEmpty(), s.hud().messageText(), BattleScreenTestApi::anyModalOpen(s)};
+}
+
+TEST_CASE("#455 [RE 004161e0 416a20 -> 0045cd40 -> 00475a20 -> 004dca30(.., 0); 416a65 -> 0045bd70]: a left "
+          "click on a friendly-held hex the mover may stack on but cannot reach plays No sir",
+          "[issue455]") {
+    SECTION("stackable, out of reach: 0045bd70's refusal feedback (No sir and the move hint)") {
+        const FriendlyClickOutcome out = leftClickFriendlyHex({/*moverType=*/9001, /*moverMp=*/1});
+        CHECK(out.noSirPlays == 1);
+        CHECK(out.moverHex == 505);
+        CHECK(out.undoEmpty);
+        CHECK(out.hint == "No path");  // issueMoveOrder's refusal, as on an empty hex out of reach
+        CHECK_FALSE(out.modalOpen);
+    }
+    SECTION("control: stackable and in reach moves, with no No sir") {
+        const FriendlyClickOutcome out = leftClickFriendlyHex({/*moverType=*/9001, /*moverMp=*/5});
+        CHECK(out.noSirPlays == 0);
+        CHECK(out.moverHex == 507);
+        CHECK_FALSE(out.undoEmpty);
+    }
+    SECTION("same Stack value (Infantry onto Infantry): 0045cd40 refuses silently, in reach or not") {
+        for (const int mp : {1, 5}) {
+            const FriendlyClickOutcome out =
+                leftClickFriendlyHex({/*moverType=*/9001, mp, 0, 0, /*occupantType=*/9001});
+            CHECK(out.noSirPlays == 0);
+            CHECK(out.moverHex == 505);
+            CHECK(out.undoEmpty);
+            CHECK(out.hint.empty());
+        }
+    }
+    SECTION("deployed battery (Range 5): Unlimbered Move 0 fails 00475a20 first, so neither No sir nor 0045bd70's "
+            "0x66 arm") {
+        const FriendlyClickOutcome out = leftClickFriendlyHex(
+            {/*moverType=*/9003, /*moverMp=*/5, /*moverFormation=*/1, /*moverWeapon=*/505, /*occupantType=*/9001},
+            kArtilleryTerrFxText);
+        CHECK(out.noSirPlays == 0);
+        CHECK(out.moverHex == 505);
+        CHECK(out.undoEmpty);
+        CHECK(out.hint.empty());
+        CHECK_FALSE(out.modalOpen);
+    }
 }
 
 TEST_CASE("Stage 33: a left click on the current side's panel unit's hex toggles all three panel rows "

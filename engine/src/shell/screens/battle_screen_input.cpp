@@ -7,6 +7,7 @@
 #include "rules/morale_history.h"
 #include "rules/battle_state.h"
 #include "rules/combat_eligibility.h"
+#include "rules/retreat.h"  // admitsAt (004dca30)
 #include "rules/rout_flight.h"
 #include "rules/spotting.h"
 #include "rules/los.h"  // attackRangeMark -- the mark-2 (indirect no-LOS) overlay set
@@ -535,9 +536,9 @@ std::optional<AttackResult> BattleScreenInput::handleMapLeftClick(int x, int y) 
     // pass 4):
     //  - enemy-occupied hex   -> ATTACK (issueAttackOrder);
     //  - FRIENDLY-occupied hex -> on the current side's panel unit's own hex,
-    //    toggle that panel's rows (Stage 33, below); else MOVE iff it's a
-    //    legal move destination for the selected unit (a legal 2-unit
-    //    STACK), else INERT;
+    //    toggle that panel's rows (Stage 33, below); else, when the
+    //    selected unit may stack there (0045cd40), MOVE or the move's refusal
+    //    feedback; else INERT;
     //  - empty hex -> MOVE (issueMoveOrder); for an indirect weapon, the
     //    attack path when no move was issued (Stage 14 #10, P-2).
     const std::vector<int>& occupants = model_.state.unitsAt(hexId);
@@ -558,20 +559,20 @@ std::optional<AttackResult> BattleScreenInput::handleMapLeftClick(int x, int y) 
             hud_.toggleAllRows(model_.state.currentSide);
             return std::nullopt;
         }
-        // FRIENDLY-occupied hex: a move when the hex is in moveRange_ (the
-        // cached legalMoves), else inert. 004161e0 tests the Stack pair first
-        // (416a20: 0045cd40 -> 00475a20 -> 004dca30 flag 0) and refuses
-        // silently (416b7a -> 416bfb). legalMoves already leaves out the hexes
-        // that test refuses (movement.h, orders.md "RESOLVED (#15)"). Not
-        // ported: a hex that passes the pair test but is out of reach gets
-        // 0045bd70's refusal feedback in the original (No_sir, or modal 0x66 for
-        // a deployed Range > 1 unit with no path; kind 1 skips the 416958
-        // clear); here it is inert. The selected unit's own
-        // hex is in moveRange_ at cost 0 but is never a move (hexId != selHex).
+        // FRIENDLY-occupied hex (kind 1), 004161e0 416a0e..416a71. 0045cd40 (416a20) is 00475a20 ->
+        // 004dca30(.., 0) (475aeb): admitsAt with flag 0, whose Move range [1,19] includes 00475a20's
+        // Move > 0 seed test. A refusal is silent (416a2c -> 416b7a -> 416bfb). An admitted hex goes on
+        // to 0045bd70 (416a65) with the feedback flag still set, since kind 1 skips the 416958 clear:
+        // issueMoveOrder, which moves or plays the refusal feedback (#455). Its 0x66 arm (deployed,
+        // Range > 1, no path) cannot fire here with shipped data: every Unlimbered TERRFX row of a
+        // Range > 1 class has Move 0, so 0045cd40 refuses first (orders.md "RESOLVED (#15)"). The
+        // selected unit's own hex is never a move (hexId != selHex).
         if (model_.selectedUnit) {
-            const int selHex = model_.state.units[size_t(*model_.selectedUnit)].hexId;
-            const std::unordered_map<int, int>* range = moveRangePtr();
-            if (hexId != selHex && range && range->count(hexId)) issueMoveOrder(hexId);
+            const int selIdx = *model_.selectedUnit;
+            const auto [col, row] = hexColRow(hexId);
+            if (hexId != model_.state.units[size_t(selIdx)].hexId &&
+                admitsAt(model_.state, selIdx, col, row, ruleTables(), /*fleeFlag=*/false))
+                issueMoveOrder(hexId);
         }
         return std::nullopt;
     }

@@ -1,0 +1,7 @@
+== 2026-12-19 18:58 at 2b83f8e: every mutant
+baseline [issue455]: 1 test cases pass
+pair-gate-dropped: killed at battle_screen_test.cpp:827, battle_screen_test.cpp:830, battle_screen_test.cpp:838, battle_screen_test.cpp:841
+flag-1-instead-of-0: killed at battle_screen_test.cpp:838, battle_screen_test.cpp:841
+inert-out-of-range: killed at battle_screen_test.cpp:811, battle_screen_test.cpp:814
+feedback-flag-cleared: killed at battle_screen_test.cpp:811, battle_screen_test.cpp:814
+never-ordered: killed at battle_screen_test.cpp:811, battle_screen_test.cpp:814, battle_screen_test.cpp:820, battle_screen_test.cpp:821

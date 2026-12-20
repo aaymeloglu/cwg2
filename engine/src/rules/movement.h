@@ -392,7 +392,9 @@ bool stackPairAllowed(int moverStack, int occStack);
 // (#15)"). `004161e0` sends a click on a hex whose first occupant is
 // friendly to `0045cd40` (416a20) -> `00475a20` -> `004dca30(.., 0)`
 // (475aeb). A refusal returns silently (416b7a -> 416bfb) before any path
-// is computed. For a hex the flood reaches, that test is exactly the
+// is computed; an admitted hex goes to 0045bd70, a move or its refusal
+// feedback (BattleScreenInput applies admitsAt flag 0, then issueMoveOrder;
+// #455). For a hex the flood reaches, that test is exactly the
 // transit-only mark: the flood already applies `00475620` and the cap of
 // 2, and `moveCost` already applies `00415680` flag 0 to the same seed.
 // Andy's 2026-09-09 ruling extends the same endpoint block to every

@@ -1213,9 +1213,8 @@ and `00475a20` sits in drlai.c's range, so `475aeb` reads as AI movement. The fu
 caller is `004161e0`'s `g_EditorMode != 0` branch, so it is editor only.
 
 **Port.** `evaluateMoveStep` marks a hex with one friendly occupant that fails `stackPairAllowed` as
-transit-only, and `legalMoves`/`computeMovePath`/`previewMovePath` refuse it as a destination. The
-friendly-hex click in `BattleScreenInput` moves only to a hex in that range, and is inert otherwise. That
-equals `0045cd40` for every hex the flood reaches:
+transit-only, and `legalMoves`/`computeMovePath`/`previewMovePath` refuse it as a destination. For every
+hex the flood reaches, that equals `0045cd40`:
 
 - the flood's `00475620` test covers playability;
 - the cap of 2 covers the occupant count;
@@ -1223,14 +1222,24 @@ equals `0045cd40` for every hex the flood reaches:
 - `moveCost`'s `stepAdmits` has already applied `00415680` flag 0 to the same 00414c40 seed for the hex.
   That covers the Move > 0 test and the Move range [1,19] with the coast ladder.
 
-**One feedback difference, not ported.** In the original, a kind-1 hex that passes `0045cd40` but is out
-of reach reaches `0045bd70` with the feedback flag set, because kind 1 skips the `416958` clear. It then
-gets the refusal feedback:
+**The click (#455).** `BattleScreenInput`'s friendly-hex click applies `0045cd40` itself: `admitsAt` with
+flag 0. 00475a20's Move > 0 test lies inside that flag's Move range [1,19]. A refusal is silent. An
+admitted hex goes to `issueMoveOrder`, the port's `0045bd70` call with the feedback flag set, because kind 1
+skips the `416958` clear. That call moves the unit, or plays No_sir with the refusal hint, as on an empty
+hex.
 
-- No_sir;
-- modal 0x66 instead, when there is no path and the unit is a deployed Range > 1 unit.
+`0045bd70`'s modal 0x66 arm needs formation 1, weapon Range > 1 and no path. It cannot fire on kind 1
+with the shipped data:
 
-The port's friendly-hex click is inert there.
+- only artillery classes 7–10 have Range > 1 (WEAPON.TXT);
+- every one of their Unlimbered TERRFX.TXT rows has Move 0 on every terrain (the CD copy is identical);
+- so `00475a20` refuses the hex first.
+
+On an empty hex (kind 0) the arm is live: a deployed battery with `Indirect?` 0 keeps the feedback flag
+(the clear at `41690a..416958` needs `Indirect?` != 0). `0045bd70` then finds no path and shows string
+668 (`0041a570` slot 0x1f2), "General, this battery is not equipped with weapons capable of indirect fire
+attacks. ...". The no-path step is inferred from Move 0 on every hex, not traced through
+`state_ComputeMovePath`. The port plays No_sir there instead.
 
 ### 3a. Movement-range shading — MECHANISM RESOLVED (corrects the MASK*.LBM hypothesis)
 
