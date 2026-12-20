@@ -7,3 +7,26 @@ hq-follow-dropped: killed by leader_replacement_test.cpp
 hq-follow-placed-only: killed by leader_replacement_test.cpp
 follow-writes-carrier: killed by leader_question_screen_test.cpp, leader_replacement_test.cpp
 self-attached-org-path: SURVIVED (manual run; equivalent, as the script's comment says)
+== 2026-12-20 16:11 at 0ffca50: every mutant
+baseline [fix460]: 5 test cases pass
+attached-replaces-own-org: killed by leader_question_screen_test.cpp, leader_replacement_test.cpp
+site-calls-own-org: killed by leader_question_screen_test.cpp
+f18-written: killed by leader_replacement_test.cpp
+hq-follow-dropped: killed by leader_replacement_test.cpp
+hq-follow-placed-only: killed by leader_replacement_test.cpp
+follow-writes-carrier: SURVIVED
+follow-moves-diverged: killed by leader_replacement_test.cpp
+self-attached-org-path: killed by leader_replacement_test.cpp
+== 2026-12-20 16:12 at 0ffca50: follow-writes-carrier
+baseline [fix460]: 5 test cases pass
+follow-writes-carrier: killed by leader_replacement_test.cpp
+== 2026-12-20 16:12 at 0ffca50: every mutant
+baseline [fix460]: 5 test cases pass
+attached-replaces-own-org: killed by leader_question_screen_test.cpp, leader_replacement_test.cpp
+site-calls-own-org: killed by leader_question_screen_test.cpp
+f18-written: killed by leader_replacement_test.cpp
+hq-follow-dropped: killed by leader_replacement_test.cpp
+hq-follow-placed-only: killed by leader_replacement_test.cpp
+follow-writes-carrier: killed by leader_replacement_test.cpp
+follow-moves-diverged: killed by leader_replacement_test.cpp
+self-attached-org-path: killed by leader_replacement_test.cpp

@@ -1205,6 +1205,21 @@ TEST_CASE("#460: Yes replaces a wounded attached commander; the carrier keeps it
     }
 }
 
+TEST_CASE("#460: a unit of the attached org whose leader had already diverged keeps him", "[leaders][fix460]") {
+    Command c;
+    c.units[1].attachedOrgId = 120;
+    c.leader(5120).health = 55;
+    c.leaders.push_back(leaderRec(5220, 1008));
+    c.leaders.push_back(leaderRec(5320, 1009));  // the HQ unit's leader after, say, a tier-2 refill
+    c.setPool(120, poolOf(5220));
+    Chain ch = build(c);
+    ch.st.units[kBrigadeUnit].leaderIdx = ch.leader(5320);
+    ScriptedRng rng({});
+    REQUIRE(replaceMoveQuestionLeader(ch.st, kRegimentUnit, rng));
+    CHECK(ch.org(120).commanderIdx == ch.leader(5220));
+    CHECK(ch.st.units[kBrigadeUnit].leaderIdx == ch.leader(5320));
+}
+
 // The usual shape in the corpus: an attached brigade with no unit of its own and an empty pool (825 of
 // 853 attached brigades; re/export/fix460-evidence/hq_corpus.log), so tier 2 promotes a regiment's
 // colonel and refills his regiment with unit -1.
@@ -1224,19 +1239,32 @@ TEST_CASE("#460: an attached brigade with no unit and no pool promotes the carri
     // The refill writes no unit (462ec8), so the carrier's own leader is still the promoted colonel.
     CHECK(ch.st.units[kCarrier].leaderIdx == ch.leader(5131));
     CHECK_FALSE(moveLeaderQuestionDue(ch.st, kCarrier));
+    // The promoted colonel is wounded in turn: brigade 130 gets another commander, and the carrier,
+    // a unit of regiment 131, keeps him as its own leader (the follow takes only brigade 130's units).
+    ch.st.leaders[size_t(ch.leader(5131))].health = 50;
+    REQUIRE(moveLeaderQuestionDue(ch.st, kCarrier));
+    REQUIRE(replaceMoveQuestionLeader(ch.st, kCarrier, rng));
+    CHECK(ch.org(130).commanderIdx != ch.leader(5131));
+    CHECK(ch.st.units[kCarrier].leaderIdx == ch.leader(5131));
+    CHECK_FALSE(moveLeaderQuestionDue(ch.st, kCarrier));
 }
 
 TEST_CASE("#460: the unit's own leader, and a carrier of its own org, still go through 00462e60(-1, unit)",
           "[leaders][fix460]") {
-    for (const bool selfAttached : {false, true}) {
-        CAPTURE(selfAttached);
+    // A diverged self-carrier is asked about its org's commander while leading with another man;
+    // 00463600 writes the unit it is given whatever it held.
+    enum Case { kOwn, kSelfAttached, kSelfAttachedDiverged };
+    for (const Case k : {kOwn, kSelfAttached, kSelfAttachedDiverged}) {
+        CAPTURE(int(k));
         Command c;
-        if (selfAttached) c.units[0].attachedOrgId = 120;  // MCDL2 / MCDL4H's Campbell's Brigade
+        if (k != kOwn) c.units[0].attachedOrgId = 120;  // MCDL2 / MCDL4H's Campbell's Brigade
         c.leader(5120).health = 55;
         c.leaders.push_back(leaderRec(5220, 1008));
+        c.leaders.push_back(leaderRec(5320, 1009));
         c.setPool(120, poolOf(5220));
         Chain ch = build(c);
-        Chain expected = build(c);
+        if (k == kSelfAttachedDiverged) ch.st.units[kBrigadeUnit].leaderIdx = ch.leader(5320);
+        Chain expected = ch;
         REQUIRE(moveLeaderQuestionDue(ch.st, kBrigadeUnit));
         ScriptedRng rng({}), expectedRng({});
         REQUIRE(replaceMoveQuestionLeader(ch.st, kBrigadeUnit, rng));

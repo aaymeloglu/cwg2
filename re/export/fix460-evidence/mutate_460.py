@@ -15,7 +15,7 @@ F = "[fix460]"
 
 BRANCH = "    if (!validOrg(state, attached) || attached == unit.orgIdx) return selectAndReplaceLeader(state, unitIdx, rng);\n"
 FILL = "    fillOrgCommand(state, attached, rng, /*writeF18=*/false);\n"
-LOOP = "    for (BattleUnit& u : state.rosterRecords())\n        if (u.orgIdx == attached) u.leaderIdx = commander;\n"
+LOOP = "    for (BattleUnit& u : state.rosterRecords())\n        if (u.orgIdx == attached && u.leaderIdx == outgoing) u.leaderIdx = commander;\n"
 SITE = "    if (yes) replaceMoveQuestionLeader(model_.state, pending->unitIdx, rng_);\n"
 
 MUTANTS = {
@@ -27,11 +27,10 @@ MUTANTS = {
     # The HQ unit
     "hq-follow-dropped": (F, [(RULES, LOOP, "")]),
     "hq-follow-placed-only": (F, [(RULES, LOOP, LOOP.replace("state.rosterRecords()", "state.units"))]),
-    "follow-writes-carrier": (F, [(RULES, LOOP, LOOP.replace("u.orgIdx == attached", "u.orgIdx == attached || u.attachedOrgIdx == attached"))]),
-    # Not a mutant: sending a carrier of its own org down the attached path. fillOrgCommand then the
-    # follow loop write the same commander and unit leader as selectAndReplaceLeader (00463600 writes
-    # the unit after the same tiers; deriveHomeOrgIds reads no unit). Run once as
-    # "self-attached-org-path": survived, as expected.
+    "follow-writes-carrier": (F, [(RULES, LOOP, LOOP.replace("u.orgIdx == attached", "(u.orgIdx == attached || u.attachedOrgIdx == attached)"))]),
+    "follow-moves-diverged": (F, [(RULES, LOOP, LOOP.replace(" && u.leaderIdx == outgoing", ""))]),
+    # A carrier of its own org down the attached path: the follow skips it once its leader has diverged.
+    "self-attached-org-path": (F, [(RULES, BRANCH, BRANCH.replace(" || attached == unit.orgIdx", ""))]),
 }
 names = only or list(MUTANTS)
 unknown = [n for n in names if n not in MUTANTS]
