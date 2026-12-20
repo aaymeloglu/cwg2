@@ -103,7 +103,7 @@ multi-purpose/partially characterized), and **corrects a wrong prior pin**:
 | `+0x04` | `action` | order action code (unchanged pin) |
 | `+0x08` | *opaque* | written by `ai_DrlAppendOrder` param_2; no read site traced this pass |
 | `+0x0c` | *opaque* | written by `ai_DrlAppendOrder` param_3; no read site traced this pass |
-| `+0x10` | `auxTarget` (multi-purpose) | action 4 (Dig-In): the move-to hex before entrenching (`local_30 = param_1[4]`, fed to `ai_TraceOrder`/`ai_DrlProcessOrderMessage`). Also written by `ai_DrlAppendOrder` param_4: the unit's own hex (`[unit+0x8c]`) at the post-attack order-8 insert (`0x477476`) and the Dig In fallback (`0x477581`); an earlier pass misread the first as a weapon column (#230 pins) |
+| `+0x10` | `auxTarget` (multi-purpose) | action 4 (Dig-In): the move-to hex before entrenching (`local_30 = param_1[4]`, fed to `ai_TraceOrder`/`ai_DrlProcessOrderMessage`). Also written by `ai_DrlAppendOrder` param_4: the unit's own hex (`[unit+0x8c]`) at the post-attack order-8 insert (`0x477476`) and the Dig In fallback (`0x477581`); an earlier pass misread the first as a weapon column (#454 pins) |
 | `+0x14` | `targetHex` | **CORRECTED**, was mislabeled `unitNum`. Decoded via `util_HexIdToColRow` in `ai_DrlProcessOrderMessage`'s attack case; compared against `unit.currentHex` throughout both executors; written by `ai_DrlAppendOrder` param_6 |
 | `+0x18` | `skipFlag` | nonzero → `ai_DrlGetNextOrder` (004757d0) skips this order without dispatch (bumps the index and refetches); zeroed by `ai_DrlAppendOrder` at insertion. What *sets* it nonzero is not traced this pass — tentative |
 | `+0x1c` | *opaque* | NOT touched by `ai_DrlAppendOrder`'s insert (only +0x18 is zeroed); no read site traced |
@@ -133,7 +133,7 @@ provisional (Task 13/14 own the actual port mapping):
 | `5`, `0x47`, `0x48` | Rest / move-continuation sync | a lightweight shared arm: select-and-sync the unit (`ai_DrlSelectAndSyncUnit`) and return — does **not** reach the move/attack tail. `0x47`/`0x48` are also self-assigned here: the executor rewrites an order's own action to 0x47 when the unit's outcome code `+0xac` reads 2, routed (`475c36`; Ghidra's `unk_0x9c+0x10`, earlier misread as a dug-in status; see "Order 0x47: a routed unit's Rally" below), and 0x48 is queued by the redirect handlers (`00438780`, `00438aa0`, `00439780`: `param_1[1] = 0x48`); the funnel's case 0x48 is a formation change (`4772ca..`: `0045d9c0` → `0044c200`), dropped by the executor for types with Form Change 0 (`475d62`) (corrected by the Stage 54 audit) — the ai_TraceOrder *phase* code and this *action* code genuinely collide at runtime for these two values, not just as a naming coincidence |
 | `6`, `7` | **planner-intent codes — redirected before the switch, DEAD in-switch** | `ai_DrlExecuteOrder`'s own body opens with an *unconditional* gate, BEFORE the switch (00475b00, action∈{6,7,9,10} → `ai_DrlRedirectOrder()`, return): every order queued with action 6 or 7 is intercepted there and never reaches the switch's own case 6/7 arm. See "6/7/9/10: the real handler" below |
 | `9`, `10` | **planner-intent codes, gate-only** | same unconditional top-of-function gate as 6/7 — caught before the switch, which doesn't even declare cases for these two. `9` is confirmed queued by the planner (newai.c sub-handlers, several sites — see below); `10` was not found queued at any directly-readable call site this pass (bounded check, see below) |
-| `8` | **executor: deliberate no-op; LIVE handler is the funnel, not the executor** | `ai_DrlExecuteOrder`'s switch has no case for 8 (falls to `default: return;`) — but `ai_DrlProcessOrderMessage`'s own switch has a real `case 0x8` (00476e60.c:359-389): calls `ai_DrlSelfRepositionUnit` (0x435700) — a SELF-DIRECTED heuristic that takes only the unit number and computes its own destination (it never reads this order's own `targetHex` field at all) — and if the result isn't the "no candidate" sentinel (99999 / `0x1869f`), builds and submits a real move command to that self-chosen hex (`input_BuildMoveCommand`→`input_SubmitCommand`). Queued only by the funnel's post-attack block in the shared case-3 landing (`0x477473`, MP >= 2; #230 pins). The appended record runs after every planned order: the terminator re-appends itself while orders follow it (`0x477333`) |
+| `8` | **executor: deliberate no-op; LIVE handler is the funnel, not the executor** | `ai_DrlExecuteOrder`'s switch has no case for 8 (falls to `default: return;`) — but `ai_DrlProcessOrderMessage`'s own switch has a real `case 0x8` (00476e60.c:359-389): calls `ai_DrlSelfRepositionUnit` (0x435700) — a SELF-DIRECTED heuristic that takes only the unit number and computes its own destination (it never reads this order's own `targetHex` field at all) — and if the result isn't the "no candidate" sentinel (99999 / `0x1869f`), builds and submits a real move command to that self-chosen hex (`input_BuildMoveCommand`→`input_SubmitCommand`). Queued only by the funnel's post-attack block in the shared case-3 landing (`0x477473`, MP >= 2; #454, pins under "The remaining stop-hex sites"). The appended record runs after every planned order: the terminator re-appends itself while orders follow it (`0x477333`) |
 | `0x49` | Queue terminator | appended by the planner; also the terminator `ai_DrlProcessOrderMessage` checks to end the AI half (see Pacing below) |
 | `0x4b` | Attack (variant) | grouped identically with `3` in every conditional throughout the executor; the semantic distinction from plain Attack is unresolved this pass |
 | `0x4c` | Move-Adjacent (regroup/rally) | if already at the target, no-op; else `ai_DrlFindAdjacentFreeHex` (0043c120) tries 5 candidate hexes around the (blocked) target and moves there |
@@ -159,9 +159,9 @@ beats the current-hex baseline, each candidate gated reachable via
 `state_RecomputeMoveRange`/`state_ExtractMovePath` first; type `5` picks a
 hex via `FUN_00434230`/`FUN_00434d70` up to three hexes on in the
 direction from `g_ComboAttackerHex` toward `g_ComboDefenderHex` (corrected
-#230: the arguments are (attacker, defender) and `00434230(a, b)` is the
+#454: the arguments are (attacker, defender) and `00434230(a, b)` is the
 direction from a toward b, the port's `hexFacingDirection`); types
-`0xb`/`0xc` use `FUN_0043ba70`/`FUN_0043b910` (pinned under "#230: the
+`0xb`/`0xc` use `FUN_0043ba70`/`FUN_0043b910` (pinned under "The
 remaining stop-hex sites" below). Every path that fails to
 find a reachable improvement, or whose type matches no case, returns the
 sentinel `99999` (`0x1869f`) — independently confirmed by reading this
@@ -241,7 +241,7 @@ becomes a submitted game command:
   **single argument `targetHex`** (objdump-verified at `0x47743e`-`0x477444`:
   one `push esi` / `call 0x416c10` / `add esp,0x4`, with `esi` holding the
   decoded target hex through this block). The post-attack block
-  (bytes 477447..477486, #230 pin): after `0044ba00` drains the command
+  (bytes 477447..477486, #454): after `0044ba00` drains the command
   queue (so the attack has resolved), the funnel returns if the unit index
   is now `>= g_NumUnits` (47744c) or the unit is not on `g_CurrentPlayer`'s
   side (477462). Otherwise, with MP (`+0xa0`) `>= 2` (47746a) it appends
@@ -251,7 +251,7 @@ becomes a submitted game command:
   `groupIndex`) and returns. With MP `< 2` it jumps (`477471 jl 4774a8`)
   into the walk below, toward the same target. The port's
   `dispatchMoveOrAttack` returns after a successful attack and has neither
-  edge (#230 pins below). **When the unit is NOT yet
+  edge (#454, pins below). **When the unit is NOT yet
   close enough for a direct attack** (`FUN_004752d0()` returns something
   other than `2`), this is where the mis-attributed move machinery from an
   earlier pass of this note actually lives (#230). At 4774a8..4774cb
@@ -269,7 +269,7 @@ becomes a submitted game command:
   that fallback inline using the same action-4 handler.
 
   This covers the active move and attack fallback in the port. The other
-  `00498000(..., 0)` sites are pinned under "#230: the remaining stop-hex
+  `00498000(..., 0)` sites are pinned under "The remaining stop-hex
   sites" below. **Dead-pseudocode hazard:**
   whenever `ai_DrlAppendOrder`'s call sites render as `FUN_004a8580()`
   (sic, decompiler rendering — the raw Ghidra output literally shows the
@@ -338,7 +338,7 @@ double-click "auto-move to this hex" convenience feature) and can be left
 opaque for the port — no separate AI pathfinding formula needs porting; AI
 moves reuse the human movement-range/path system exactly.
 
-### #230: the remaining stop-hex sites (pinned 2026-12-19)
+### The remaining stop-hex sites (#17, #454; pinned 2026-12-19 under #230)
 
 `--xref 0x498000`: nine calls. `004976f2` (withdrawal) and `0047750f` (the
 funnel walk) are ported through `ordinaryMovePath` (`rout_flight.cpp`);
@@ -348,7 +348,7 @@ remaining stand-in at these sites: `closestReachableHexToward`,
 `tryRelocate` and `nearestHexInRange` are gone (PR #413).
 
 - **`00435700` ×3 (`435874`, `4359eb`, `435a68`): `ai_DrlSelfRepositionUnit`,
-  order 8.** Its only caller is the funnel's case 8 (`477207`; the abs32
+  order 8 (#454).** Its only caller is the funnel's case 8 (`477207`; the abs32
   "reference" at `.data 4f0edb` is the string bytes `"LC\0\0WC"`). Case 8
   submits a move to the result unless it is 99999 (`47720f`), the same 'M'
   command as the walk (`44c130`, `44bbd0`), so a stop on the unit's own hex
@@ -389,10 +389,10 @@ remaining stand-in at these sites: `closestReachableHexToward`,
     else `0043b910` (unported; it scores every hex in a 200-point flood with
     `00438030`, also unported). Naval units dispatch 0.6% of computer
     orders in the sweep (3,373 of 537,899).
-- **`00438640` ×1 (`438752`): `ai_DrlRedirectNaval`.** Callers `43642e` and
+- **`00438640` ×1 (`438752`): `ai_DrlRedirectNaval` (#17).** Callers `43642e` and
   `43648e`, both in `ai_DrlRedirectOrder` `00436230`. It walks toward
   `0043a810(order, 0)`'s hex and stores the stop as an Attack target.
-- **`0043a810` ×2 (`43a8c7`, `43a944`).** Every caller (`438701`, `43891a`,
+- **`0043a810` ×2 (`43a8c7`, `43a944`) (#17).** Every caller (`438701`, `43891a`,
   `438c25`, `439910`, `439ca5`, `439e9b`, `43a0b1`, `43a1c9`, `43a41d`,
   `43a554`, and itself at `43a9d7`/`43aa36`) is a redirect sub-handler.
   Floods at 10 × distance, walks; within 9 hexes it repeats with
@@ -402,7 +402,7 @@ The port sends redirect-bound orders (6, 9, 0xa, and 3 for classes
 2..6/0xb/0xc, `redirectsBeforeSelectable`) straight to the funnel walk
 instead of `00436230`. That is #17's stand-in for the whole tree, so these
 three sites are part of #17's port. The order-8 edge, case 8 and
-`00435700` are not in that tree: porting them needs the attack-MP question
+`00435700` are not in that tree (#454): porting them needs the attack-MP question
 first (does an attacker keep MP the original's 0044a670 says it can use?).
 With the port's MP = 0, only the MP < 2 edge would fire, after every
 successful AI attack: a move to the unit's own hex that clears entrenchment

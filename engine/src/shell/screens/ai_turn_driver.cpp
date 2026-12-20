@@ -327,7 +327,7 @@ void AiTurnDriver::dispatchMoveOrAttack(AppContext& ctx, const AiOrder& order, i
             const auto [col, row] = hexColRow(targetHex);
             const AttackResult r = screen_.devIssueAttack(ctx, col, row);
             // A human defender can answer after impact. The order already owns this tick.
-            // Port bound (#230): the original's post-attack block (477447..477486: order 8 with
+            // Port bound (#454): the original's post-attack block (477447..477486: order 8 with
             // MP >= 2, else the walk at 4774a8) is not ported; re/notes/ai.md has the pins.
             if (r.ok || screen_.awaitingArtilleryWithdrawal()) return;
         }

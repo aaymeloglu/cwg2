@@ -129,8 +129,8 @@ RoutFlightResult executeRoutFlight(BattleState& state, int unitIdx, std::optiona
 // when a walk-back hex is not on the path (unreachable from the loop above).
 // `stepCost(from, to, mp)` is 00414e30(U, D=to, S=from, 0)'s Move (flee 0) or Flee (flee 1)
 // entry, with its Attack entry when that is 0 (4980fa..49810d). The original's other callers pass
-// flee 0: 00476e60 and 004975e0 through ordinaryMovePath; 00435700 (order 8) and the redirect tree's
-// 00438640 and 0043a810 have no port counterpart (re/notes/ai.md "#230: the remaining stop-hex sites").
+// flee 0: 00476e60 and 004975e0 through ordinaryMovePath; 00435700 (order 8, #454) and the redirect
+// tree's 00438640 and 0043a810 (#17) have no port counterpart (re/notes/ai.md "The remaining stop-hex sites").
 using PathStepCost = std::function<int(int fromHexId, int toHexId, int mp)>;
 int stopHexAlongPath(const BattleState& state, int unitIdx, std::span<const int> path, int mp,
                      const PathStepCost& stepCost, bool fleeFlag, const RuleTables& tables);
