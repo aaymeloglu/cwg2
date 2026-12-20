@@ -1,0 +1,6 @@
+MECH4 ford 1018 col1 1 from 1017 admits 1 path@MP0 0 path@MP20 1
+MECH4 ford 1116 col1 1 from 1115 admits 1 path@MP0 0 path@MP20 1
+MECH4 ford 1117 col1 1 from 1116 admits 1 path@MP0 0 path@MP20 1
+MECH4 ford 1118 col1 1 from 1117 admits 1 path@MP0 0 path@MP20 1
+MECH4 ford 1216 col1 1 from 1316 admits 1 path@MP0 0 path@MP20 1
+scenarios 213 probes 3343 admitsAt 3343 path@MP0 0 path@MP20 3343

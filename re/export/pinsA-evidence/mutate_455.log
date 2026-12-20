@@ -1,0 +1,71 @@
+== 2026-12-19 18:58 at 2b83f8e: every mutant
+baseline [issue455]: 1 test cases pass
+pair-gate-dropped: killed at battle_screen_test.cpp:827, battle_screen_test.cpp:830, battle_screen_test.cpp:838, battle_screen_test.cpp:841
+flag-1-instead-of-0: killed at battle_screen_test.cpp:838, battle_screen_test.cpp:841
+inert-out-of-range: killed at battle_screen_test.cpp:811, battle_screen_test.cpp:814
+feedback-flag-cleared: killed at battle_screen_test.cpp:811, battle_screen_test.cpp:814
+never-ordered: killed at battle_screen_test.cpp:811, battle_screen_test.cpp:814, battle_screen_test.cpp:820, battle_screen_test.cpp:821
+== 2026-12-19 19:09 at 2f74e51: every mutant
+baseline [issue455]: 2 test cases pass
+pair-gate-dropped: killed at battle_screen_test.cpp:852, battle_screen_test.cpp:855, battle_screen_test.cpp:868
+flag-1-instead-of-0: killed at battle_screen_test.cpp:868
+inert-out-of-range: killed at battle_screen_test.cpp:837, battle_screen_test.cpp:840, battle_screen_test.cpp:878
+feedback-flag-cleared: killed at battle_screen_test.cpp:837, battle_screen_test.cpp:840, battle_screen_test.cpp:878
+never-ordered: killed at battle_screen_test.cpp:837, battle_screen_test.cpp:840, battle_screen_test.cpp:846, battle_screen_test.cpp:847, battle_screen_test.cpp:878
+battery-arm-dropped: killed at battle_screen_test.cpp:875, battle_screen_test.cpp:877, battle_screen_test.cpp:878, battle_screen_test.cpp:889, battle_screen_test.cpp:892, battle_screen_test.cpp:893
+battery-no-formation: killed at battle_screen_test.cpp:911, battle_screen_test.cpp:912
+battery-no-range: killed at battle_screen_test.cpp:916, battle_screen_test.cpp:918
+battery-flag-ignored: killed at battle_screen_test.cpp:904
+battery-notice-not-opened: killed at battle_screen_test.cpp:878, battle_screen_test.cpp:893
+== 2026-12-19 19:35 at bef20ec: every mutant
+baseline [issue455]: 3 test cases pass
+pair-gate-dropped: killed at battle_screen_test.cpp:851, battle_screen_test.cpp:854, battle_screen_test.cpp:867
+flag-1-instead-of-0: killed at battle_screen_test.cpp:867
+inert-out-of-range: killed at battle_screen_test.cpp:836, battle_screen_test.cpp:839, battle_screen_test.cpp:877
+feedback-flag-cleared: killed at battle_screen_test.cpp:836, battle_screen_test.cpp:839, battle_screen_test.cpp:877
+never-ordered: killed at battle_screen_test.cpp:836, battle_screen_test.cpp:839, battle_screen_test.cpp:845, battle_screen_test.cpp:846, battle_screen_test.cpp:877, battle_screen_test.cpp:883
+battery-arm-dropped: killed at battle_screen_test.cpp:874, battle_screen_test.cpp:876, battle_screen_test.cpp:877, battle_screen_test.cpp:894, battle_screen_test.cpp:897, battle_screen_test.cpp:898, battle_screen_test.cpp:948, battle_screen_test.cpp:954
+battery-no-formation: killed at battle_screen_test.cpp:916, battle_screen_test.cpp:917
+battery-no-range: killed at battle_screen_test.cpp:923, battle_screen_test.cpp:924, battle_screen_test.cpp:928, battle_screen_test.cpp:930
+battery-flag-ignored: killed at battle_screen_test.cpp:909
+battery-range-gt-0: killed at battle_screen_test.cpp:923, battle_screen_test.cpp:924
+battery-ai-seat-stashes: killed at battle_screen_test.cpp:955
+dev-move-keeps-notice: killed at battle_screen_test.cpp:949, battle_screen_test.cpp:955
+battery-notice-not-opened: killed at battle_screen_test.cpp:877, battle_screen_test.cpp:898
+== 2026-12-19 20:09 at fec2358: silent-ignores-unseen silent-unseen-any-formation fallthrough-ignores-unseen fallthrough-everyone routed-arm-dropped routed-arm-respects-flag
+baseline [issue455]: 5 test cases pass
+silent-ignores-unseen: killed at battle_screen_test.cpp:1005, battle_screen_test.cpp:1007, battle_screen_test.cpp:1018
+silent-unseen-any-formation: killed at battle_screen_test.cpp:1025
+fallthrough-ignores-unseen: killed at battle_screen_test.cpp:1007, battle_screen_test.cpp:1019, battle_screen_test.cpp:1026
+fallthrough-everyone: killed at battle_screen_test.cpp:1032, battle_screen_test.cpp:1034, battle_screen_test.cpp:1047, battle_screen_test.cpp:937, battle_screen_test.cpp:955, battle_screen_test.cpp:956, battle_screen_test.cpp:962, battle_screen_test.cpp:963, battle_screen_test.cpp:967, battle_screen_test.cpp:969
+routed-arm-dropped: killed at battle_screen_test.cpp:1043, battle_screen_test.cpp:1044, battle_screen_test.cpp:1047, battle_screen_test.cpp:1059, battle_screen_test.cpp:1068
+routed-arm-respects-flag: killed at battle_screen_test.cpp:1059, battle_screen_test.cpp:1068
+== 2026-12-19 20:09 at fec2358: routed-arm-plays-no-sir deferred-attack-dropped deferred-attack-not-held deferred-attack-not-run battery-arm-dropped battery-no-formation battery-no-range
+baseline [issue455]: 5 test cases pass
+routed-arm-plays-no-sir: killed at battle_screen_test.cpp:1043, battle_screen_test.cpp:1044, battle_screen_test.cpp:1057, battle_screen_test.cpp:1066
+deferred-attack-dropped: killed at battle_screen_test.cpp:1068
+deferred-attack-not-held: killed at battle_screen_test.cpp:1068
+deferred-attack-not-run: killed at battle_screen_test.cpp:1068
+battery-arm-dropped: killed at battle_screen_test.cpp:1011, battle_screen_test.cpp:913, battle_screen_test.cpp:915, battle_screen_test.cpp:916, battle_screen_test.cpp:933, battle_screen_test.cpp:936, battle_screen_test.cpp:937, battle_screen_test.cpp:987, battle_screen_test.cpp:993
+battery-no-formation: killed at battle_screen_test.cpp:955, battle_screen_test.cpp:956
+battery-no-range: killed at battle_screen_test.cpp:1032, battle_screen_test.cpp:1033, battle_screen_test.cpp:962, battle_screen_test.cpp:963, battle_screen_test.cpp:967, battle_screen_test.cpp:969
+== 2026-12-19 20:10 at fec2358: pair-gate-dropped flag-1-instead-of-0 inert-out-of-range feedback-flag-cleared never-ordered battery-flag-ignored
+baseline [issue455]: 5 test cases pass
+pair-gate-dropped: killed at battle_screen_test.cpp:890, battle_screen_test.cpp:893, battle_screen_test.cpp:906
+flag-1-instead-of-0: killed at battle_screen_test.cpp:906
+inert-out-of-range: killed at battle_screen_test.cpp:875, battle_screen_test.cpp:878, battle_screen_test.cpp:916
+feedback-flag-cleared: killed at battle_screen_test.cpp:875, battle_screen_test.cpp:878, battle_screen_test.cpp:916
+never-ordered: killed at battle_screen_test.cpp:875, battle_screen_test.cpp:878, battle_screen_test.cpp:884, battle_screen_test.cpp:885, battle_screen_test.cpp:916, battle_screen_test.cpp:922
+battery-flag-ignored: killed at battle_screen_test.cpp:1005, battle_screen_test.cpp:1007, battle_screen_test.cpp:948
+== 2026-12-19 20:10 at fec2358: battery-range-gt-0 battery-ai-seat-stashes dev-move-keeps-notice battery-notice-not-opened
+baseline [issue455]: 5 test cases pass
+battery-range-gt-0: killed at battle_screen_test.cpp:962, battle_screen_test.cpp:963
+battery-ai-seat-stashes: killed at battle_screen_test.cpp:994
+dev-move-keeps-notice: killed at battle_screen_test.cpp:988, battle_screen_test.cpp:994
+battery-notice-not-opened: killed at battle_screen_test.cpp:1047, battle_screen_test.cpp:1058, battle_screen_test.cpp:1068, battle_screen_test.cpp:916, battle_screen_test.cpp:937
+== 2026-12-19 20:16 at 47a8146: unseen-target-refused
+baseline [issue455]: 5 test cases pass
+unseen-target-refused: killed at battle_screen_test.cpp:1020, battle_screen_test.cpp:1021
+== 2026-12-19 20:40 at 33d8634: unseen-target-refused
+baseline [issue455]: 6 test cases pass
+unseen-target-refused: killed at battle_screen_test.cpp:1020, battle_screen_test.cpp:1021, battle_screen_test.cpp:1072, battle_screen_test.cpp:1073

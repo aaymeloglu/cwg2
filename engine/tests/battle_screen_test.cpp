@@ -555,17 +555,15 @@ TEST_CASE("Task 12: repeat right-click on a stacked hex cycles occupants") {
     CHECK(*s.model().selectedUnit == 0);   // and wraps back to the first
 }
 
-TEST_CASE("Stage 6 BUG 3b: left-click on an OUT-OF-RANGE friendly unit is INERT -- no "
+TEST_CASE("Stage 6 BUG 3b: left-click on an OUT-OF-RANGE friendly unit A may not stack with is INERT -- no "
           "move, no attack-rejection, no selection change (right-click is the select gesture)",
           "[battle_screen]") {
     // Two Confederates at DISTINCT hexes (505 and 507) plus the Union unit. The
     // owner's report: with unit A selected, left-clicking own unit B misfired --
     // it fell through to a MOVE onto B and surfaced a "too far"/"can't attack"
-    // rejection. The rule: left-click on a friendly unit you CAN'T legally reach
-    // does NOTHING (pass 4 refined this: a friendly unit you CAN reach is a
-    // legal stack move -- see the "legal stack" test below; here A's MP is set
-    // to 1 so the 2-hex-distant B, cost 2, is out of A's move range and the
-    // click stays legitimately inert).
+    // rejection. A and B are both Infantry (Stack 1), so 0045cd40 refuses the
+    // pair and the click is silent (004161e0 416a2c -> 416bfb). A stackable
+    // friendly hex out of reach plays No sir instead (#455).
     ScenarioSet set = makeBareMap();
     OrgRecord confedOrg;
     confedOrg.id = 100;
@@ -718,6 +716,396 @@ TEST_CASE("Stage 6 BUG 3b: left-click on the selected unit's own hex issues no m
     CHECK(s.model().state.units[0].hexId == 505);  // nothing moved
     CHECK(s.undoEmpty());
     CHECK(s.hud().messageText() == "");            // no rejection message
+}
+
+namespace {
+std::vector<std::pair<std::string, std::string>> drainTitledModals(Harness& h, BattleScreen& s);  // below
+
+// #455: two Confederates, mover A (state index 0) at 505 and occupant B (state index 2) at `occupantHex`
+// (default 507, two hexes away: cost 2 on kTerrFxText's Move 1 Grass), plus the Union unit at 1010.
+// `fordMove` > 0 gives the occupant's hex a .TMD row whose column 1 adds that much Move (00414bc0).
+struct FriendlyClickFixture {
+    int moverType = 9001;
+    int moverMp = 1;
+    int moverFormation = 0;
+    int moverWeapon = 0;
+    int occupantType = 9003;
+    int occupantHex = 507;
+    int fordMove = 0;
+};
+
+// kWeaponText plus an indirect Range 5 weapon (506) and a direct Range 1 weapon (507).
+const std::string kBatteryWeaponText =
+    "ID\tFull Supply\tSupply Cost\tRange\tIndirect?\r\n501\t8\t5\t0\t0\r\n505\t8\t5\t5\t0\r\n506\t8\t5\t5\t1\r\n"
+    "507\t8\t5\t1\t0\r\n";
+
+BattleModel makeFriendlyClickModel(const FriendlyClickFixture& f) {
+    ScenarioSet set = makeBareMap();
+    if (f.fordMove > 0) {
+        set.map.terrainMods.push_back({{0, f.fordMove, 0, 0, 0, 0}});
+        hexAt(set.map, f.occupantHex)->terrModIdx = 0;
+    }
+    OrgRecord confedOrg;
+    confedOrg.id = 100;
+    confedOrg.side = 0;
+    confedOrg.corpsOrgId = 100;
+    OrgRecord unionOrg;
+    unionOrg.id = 200;
+    unionOrg.side = 1;
+    unionOrg.corpsOrgId = 200;
+    UnitRecord mover;
+    mover.id = 1;
+    mover.side = 0;
+    mover.hexId = 505;
+    mover.movePoints = f.moverMp;
+    mover.u7 = 82;  // in condition to move (004651c0)
+    mover.u8 = 85;
+    mover.unitTypeId = f.moverType;
+    mover.formation = f.moverFormation;
+    mover.weaponId = f.moverWeapon;
+    mover.orgNodeId = confedOrg.id;
+    mover.men = 100;
+    UnitRecord occupant = mover;
+    occupant.id = 3;
+    occupant.hexId = f.occupantHex;
+    occupant.unitTypeId = f.occupantType;
+    occupant.formation = 0;
+    occupant.weaponId = 0;
+    UnitRecord unionUnit;
+    unionUnit.id = 2;
+    unionUnit.side = 1;
+    unionUnit.hexId = 1010;
+    unionUnit.movePoints = 5;
+    unionUnit.unitTypeId = 9001;
+    unionUnit.orgNodeId = unionOrg.id;
+    unionUnit.men = 100;
+    set.roster = resolveTestRoster({mover, unionUnit, occupant}, {confedOrg, unionOrg}, kBatteryWeaponText);
+    return buildFixtureModel(std::move(set));
+}
+
+std::string artilleryTerrFxRow(int terrainId, int formation, int move) {
+    return std::to_string(terrainId) + "\tGrass\t7\t" + std::to_string(formation) + "\tTest\t0\t" +
+           std::to_string(move) + "\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n";
+}
+
+// kTerrFxText plus Artillery (class 7) rows shaped like the shipped TERRFX.TXT: Limbered Move 1,
+// Unlimbered Move 0 (every Unlimbered row of classes 7-10 there). Unlimbered Flee is 3, so only the
+// Move column refuses the hex.
+const std::string kArtilleryTerrFxText = kTerrFxText + artilleryTerrFxRow(1, 0, 1) + artilleryTerrFxRow(1, 1, 0);
+
+struct ClickOutcome {
+    int noSirPlays = 0;
+    int moverHex = 0;
+    bool undoEmpty = true;
+    std::string hint;
+    std::vector<std::pair<std::string, std::string>> modals;  // (title, text), drained
+    bool otherModalOpen = false;  // a modal other than a notice is still up afterwards
+};
+
+ClickOutcome leftClickHex(const FriendlyClickFixture& f, int col, int row, const std::string& terrFx = kTerrFxText,
+                          const std::function<void(BattleState&)>& beforeClick = {}) {
+    Harness h(kBatteryWeaponText);
+    writeTextFile(h.dir / "SPREAD" / "TERRFX.TXT", terrFx);  // enter() reads it fresh
+    BattleScreen s(makeFriendlyClickModel(f));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the turn modal
+    // The auto-selection skips a deployed battery that cannot move; a right click selects the mover.
+    s.handleEvent(h.ctx, rightClickHex(*s.camera(), 5, 5));
+    REQUIRE(*s.model().selectedUnit == 0);
+    REQUIRE(s.hud().lastSelected(0) == 0);  // the panel unit too, so 507 is not its panel-toggle hex
+    REQUIRE(s.model().state.units[2].hexId == f.occupantHex);
+    REQUIRE(s.hud().messageText() == "");
+    REQUIRE_FALSE(s.turnModalOpen());
+    if (beforeClick) beforeClick(BattleScreenTestApi::modelForTest(s).state);
+    const int noSir = BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow);
+    const ScreenXY sxy = hexToScreen(*s.camera(), col, row);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));
+    ClickOutcome out{BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow) - noSir,
+                     s.model().state.units[0].hexId, s.undoEmpty(), s.hud().messageText(), {}};
+    out.modals = drainTitledModals(h, s);
+    out.otherModalOpen = BattleScreenTestApi::anyModalOpen(s);
+    return out;
+}
+
+const std::vector<std::pair<std::string, std::string>> kBatteryNotice{{kNoticeTitleText, kBatteryCannotMoveText}};
+const std::vector<std::pair<std::string, std::string>> kRoutedNotice{{kNoticeTitleText, kRoutedMoveRefusal}};
+
+void routMover(BattleState& st) { st.units[0].outcomeCode = kOutcomeRouted; }
+
+// Fog on, the Union unit at 1010 unspotted: its hex is an unspotted kind 2 for the Confederate mover.
+void hideUnionUnit(BattleState& st) {
+    st.fogOfWar = true;
+    st.units[1].spotted = false;
+    REQUIRE_FALSE(st.unitVisible(1));
+}
+
+// The click straight through BattleScreenInput::handleMapLeftClick, so its return (the 416b7a attack path ran)
+// is visible even when that attack is refused silently.
+struct DirectClick {
+    int noSirPlays = 0;
+    std::string hint;
+    const char* notice = nullptr;
+    bool attackPathRan = false;
+    AttackResult attack;
+    bool fired = false;  // the mover has fired after the click
+};
+
+DirectClick handleLeftClick(const FriendlyClickFixture& f, int col, int row, const std::string& terrFx,
+                            const std::function<void(BattleState&)>& beforeClick) {
+    Harness h(kBatteryWeaponText);
+    writeTextFile(h.dir / "SPREAD" / "TERRFX.TXT", terrFx);
+    BattleScreen s(makeFriendlyClickModel(f));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    s.handleEvent(h.ctx, rightClickHex(*s.camera(), 5, 5));
+    REQUIRE(*s.model().selectedUnit == 0);
+    beforeClick(BattleScreenTestApi::modelForTest(s).state);
+    BattleScreenInput& input = BattleScreenTestApi::input(s);
+    const int noSir = BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow);
+    const ScreenXY sxy = hexToScreen(*s.camera(), col, row);
+    const std::optional<AttackResult> atk = input.handleMapLeftClick(sxy.x + 35, sxy.y + 30);
+    return {BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow) - noSir, s.hud().messageText(),
+            input.pendingMoveNotice(), atk.has_value(), atk.value_or(AttackResult{}),
+            s.model().state.units[0].fired};
+}
+}  // namespace
+
+TEST_CASE("#455 [RE 004161e0 416a20 -> 0045cd40 -> 00475a20 -> 004dca30(.., 0); 416a65 -> 0045bd70]: a left "
+          "click on a friendly-held hex the mover may stack on but cannot reach plays No sir",
+          "[issue455]") {
+    SECTION("stackable, out of reach: 0045bd70's refusal feedback (No sir and the move hint)") {
+        const ClickOutcome out = leftClickHex({/*moverType=*/9001, /*moverMp=*/1}, 5, 7);
+        CHECK(out.noSirPlays == 1);
+        CHECK(out.moverHex == 505);
+        CHECK(out.undoEmpty);
+        CHECK(out.hint == "No path");  // issueMoveOrder's refusal, as on an empty hex out of reach
+        CHECK(out.modals.empty());
+    }
+    SECTION("control: stackable and in reach moves, with no No sir") {
+        const ClickOutcome out = leftClickHex({/*moverType=*/9001, /*moverMp=*/5}, 5, 7);
+        CHECK(out.noSirPlays == 0);
+        CHECK(out.moverHex == 507);
+        CHECK_FALSE(out.undoEmpty);
+    }
+    SECTION("same Stack value (Infantry onto Infantry): 0045cd40 refuses silently, in reach or not") {
+        for (const int mp : {1, 5}) {
+            const ClickOutcome out = leftClickHex({/*moverType=*/9001, mp, 0, 0, /*occupantType=*/9001}, 5, 7);
+            CHECK(out.noSirPlays == 0);
+            CHECK(out.moverHex == 505);
+            CHECK(out.undoEmpty);
+            CHECK(out.hint.empty());
+            CHECK(out.modals.empty());
+        }
+    }
+    SECTION("deployed battery (Range 5), shipped-shape data: Unlimbered Move 0 fails 00475a20 first, so neither "
+            "No sir nor 0045bd70's battery NOTICE") {
+        const ClickOutcome out = leftClickHex(
+            {/*moverType=*/9003, /*moverMp=*/5, /*moverFormation=*/1, /*moverWeapon=*/505, /*occupantType=*/9001}, 5, 7,
+            kArtilleryTerrFxText);
+        CHECK(out.noSirPlays == 0);
+        CHECK(out.moverHex == 505);
+        CHECK(out.undoEmpty);
+        CHECK(out.hint.empty());
+        CHECK(out.modals.empty());
+    }
+    SECTION("deployed battery beside a friendly-held .TMD ford (column 1 = 3): 0045cd40 admits; short of MP, "
+            "0045bd70's MP-bounded search finds no path and shows the battery NOTICE") {
+        FriendlyClickFixture ford{/*moverType=*/9003, /*moverMp=*/2, /*moverFormation=*/1, /*moverWeapon=*/505,
+                                  /*occupantType=*/9001, /*occupantHex=*/506, /*fordMove=*/3};
+        const ClickOutcome out = leftClickHex(ford, 5, 6, kArtilleryTerrFxText);
+        CHECK(out.noSirPlays == 0);
+        CHECK(out.moverHex == 505);
+        CHECK(out.hint.empty());
+        CHECK(out.modals == kBatteryNotice);
+        CHECK_FALSE(out.otherModalOpen);  // nothing follows the notice
+
+        ford.moverMp = 3;  // control: the ford's Move 3 fits, so the battery stacks onto it
+        const ClickOutcome moved = leftClickHex(ford, 5, 6, kArtilleryTerrFxText);
+        CHECK(moved.noSirPlays == 0);
+        CHECK(moved.moverHex == 506);
+        CHECK(moved.modals.empty());
+    }
+}
+
+TEST_CASE("#455 [RE 0045bd70 45be14..45be7b; 004161e0 41690a..416958]: an empty-hex click by a deployed battery "
+          "whose weapon is not indirect shows NOTICE string 668, not No sir",
+          "[issue455]") {
+    const FriendlyClickFixture battery{/*moverType=*/9003, /*moverMp=*/5, /*moverFormation=*/1, /*moverWeapon=*/505};
+    SECTION("deployed, Range 5, Indirect? 0: the NOTICE, and nothing else") {
+        const ClickOutcome out = leftClickHex(battery, 5, 4, kArtilleryTerrFxText);
+        CHECK(out.noSirPlays == 0);
+        CHECK(out.moverHex == 505);
+        CHECK(out.undoEmpty);
+        CHECK(out.hint.empty());
+        CHECK(out.modals == kBatteryNotice);
+        CHECK_FALSE(out.otherModalOpen);  // nothing follows the notice
+    }
+    SECTION("control: a deployed indirect battery (Indirect? 1) validates with the flag cleared (416958): no "
+            "NOTICE, no No sir") {
+        FriendlyClickFixture indirect = battery;
+        indirect.moverWeapon = 506;
+        const ClickOutcome out = leftClickHex(indirect, 5, 4, kArtilleryTerrFxText);
+        CHECK(out.noSirPlays == 0);
+        CHECK(out.moverHex == 505);
+        // It falls through to its attack on the empty hex (00416c10), whose own refusal may show.
+        for (const auto& modal : out.modals) CHECK(modal.second != kBatteryCannotMoveText);
+    }
+    SECTION("control: the same battery limbered (formation 0), out of reach, plays No sir") {
+        FriendlyClickFixture limbered = battery;
+        limbered.moverFormation = 0;
+        limbered.moverMp = 1;
+        const ClickOutcome out = leftClickHex(limbered, 5, 2, kArtilleryTerrFxText);
+        CHECK(out.noSirPlays == 1);
+        CHECK(out.modals.empty());
+    }
+    SECTION("control: a deployed battery whose weapon has Range 1 (45be40 needs > 1) plays No sir") {
+        FriendlyClickFixture shortRange = battery;
+        shortRange.moverWeapon = 507;
+        const ClickOutcome out = leftClickHex(shortRange, 5, 4, kArtilleryTerrFxText);
+        CHECK(out.noSirPlays == 1);
+        CHECK(out.modals.empty());
+    }
+    SECTION("control: Infantry in line (formation 1, Range 0) out of reach plays No sir") {
+        const ClickOutcome out = leftClickHex({/*moverType=*/9001, /*moverMp=*/1, /*moverFormation=*/1}, 5, 2);
+        CHECK(out.noSirPlays == 1);
+        CHECK(out.moverHex == 505);
+        CHECK(out.modals.empty());
+    }
+}
+
+TEST_CASE("#455: the battery NOTICE is stashed for a human seat only, and devIssueMove (no AppContext) drops it "
+          "and returns its text", "[issue455]") {
+    Harness h(kBatteryWeaponText);
+    writeTextFile(h.dir / "SPREAD" / "TERRFX.TXT", kArtilleryTerrFxText);
+    BattleScreen s(makeFriendlyClickModel({/*moverType=*/9003, /*moverMp=*/5, /*moverFormation=*/1,
+                                           /*moverWeapon=*/505}));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    s.handleEvent(h.ctx, rightClickHex(*s.camera(), 5, 5));
+    REQUIRE(*s.model().selectedUnit == 0);
+    BattleScreenInput& input = BattleScreenTestApi::input(s);
+
+    const OrderResult human = s.devIssueMove(5, 4);
+    CHECK_FALSE(human.ok);
+    CHECK(human.reason == kBatteryCannotMoveText);
+    CHECK_FALSE(input.pendingMoveNotice());
+    CHECK_FALSE(BattleScreenTestApi::anyModalOpen(s));
+
+    BattleScreenTestApi::modelForTest(s).state.aiControlled[0] = true;
+    const OrderResult ai = input.issueMoveOrder(504);
+    CHECK(ai.reason == kBatteryCannotMoveText);
+    CHECK_FALSE(input.pendingMoveNotice());
+}
+
+TEST_CASE("#455 audit [RE 004161e0 4168d3..416958, 416b7a..416be5; 004b79b0]: a click on an unseen enemy's hex "
+          "clears the feedback flag for any formation-1 unit and falls through to the attack for any weapon",
+          "[issue455]") {
+    // The move's own feedback is the hint and the NOTICE; the attack's refusal never writes the hint.
+    const FriendlyClickFixture directBattery{/*moverType=*/9003, /*moverMp=*/5, /*moverFormation=*/1,
+                                             /*moverWeapon=*/505};
+    SECTION("deployed direct-fire battery: no NOTICE, then the attack path") {
+        const DirectClick out = handleLeftClick(directBattery, 10, 10, kArtilleryTerrFxText, hideUnionUnit);
+        CHECK(out.notice == nullptr);
+        CHECK(out.hint.empty());
+        CHECK(out.attackPathRan);
+    }
+    SECTION("deployed direct-fire battery, supplied, unseen enemy in reach: it fires (no 004b79b0 in 00490430)") {
+        const DirectClick out = handleLeftClick(directBattery, 5, 8, kArtilleryTerrFxText, [](BattleState& st) {
+            st.moveUnit(1, 508);
+            st.units[0].supply = 8;
+            hideUnionUnit(st);
+        });
+        CHECK(out.notice == nullptr);
+        CHECK(out.attackPathRan);
+        CHECK(out.attack.ok);
+        CHECK(out.fired);
+    }
+    SECTION("control: the same battery on an empty hex gets the NOTICE and no attack") {
+        const DirectClick out = handleLeftClick(directBattery, 5, 4, kArtilleryTerrFxText, hideUnionUnit);
+        CHECK(out.notice == kBatteryCannotMoveText);
+        CHECK_FALSE(out.attackPathRan);
+    }
+    SECTION("Infantry in line (formation 1), out of reach: no move feedback, then the attack path") {
+        const DirectClick out =
+            handleLeftClick({/*moverType=*/9001, /*moverMp=*/1, /*moverFormation=*/1}, 10, 10, kTerrFxText,
+                            hideUnionUnit);
+        CHECK(out.hint.empty());
+        CHECK(out.attackPathRan);
+    }
+    SECTION("Infantry in formation 0 keeps the flag (41693c): the move's No sir and hint, then the attack path") {
+        const DirectClick out = handleLeftClick({/*moverType=*/9001, /*moverMp=*/1}, 10, 10, kTerrFxText,
+                                                hideUnionUnit);
+        CHECK(out.noSirPlays >= 1);
+        CHECK(out.hint == "No path");
+        CHECK(out.attackPathRan);
+    }
+    SECTION("control: line Infantry on an empty hex out of reach plays No sir and stops (416bdb)") {
+        const DirectClick out =
+            handleLeftClick({/*moverType=*/9001, /*moverMp=*/1, /*moverFormation=*/1}, 5, 2, kTerrFxText,
+                            hideUnionUnit);
+        CHECK(out.noSirPlays == 1);
+        CHECK(out.hint == "No path");
+        CHECK_FALSE(out.attackPathRan);
+    }
+}
+
+TEST_CASE("#462 [RE 00416c10, 00490430, 00491260: no 004b79b0 call]: with fog on, a computer seat's attack on "
+          "a unit the viewer cannot see is not refused",
+          "[issue455]") {
+    Harness h(kBatteryWeaponText);
+    writeTextFile(h.dir / "SPREAD" / "TERRFX.TXT", kArtilleryTerrFxText);
+    BattleScreen s(makeFriendlyClickModel({/*moverType=*/9003, /*moverMp=*/5, /*moverFormation=*/1,
+                                           /*moverWeapon=*/505}));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    s.handleEvent(h.ctx, rightClickHex(*s.camera(), 5, 5));
+    REQUIRE(*s.model().selectedUnit == 0);
+    BattleState& st = BattleScreenTestApi::modelForTest(s).state;
+    st.moveUnit(1, 508);
+    st.units[0].supply = 8;
+    // Both seats computer, the spectator view on side 0: side 0's battery is the computer attacking an
+    // unspotted side-1 unit, which 004b79b0 hides from that view.
+    st.aiControlled = {true, true};
+    st.spectatorSide = 0;
+    hideUnionUnit(st);
+    const AttackResult r = s.devIssueAttack(h.ctx, 5, 8);
+    CHECK(r.ok);
+    CHECK(s.model().state.units[0].fired);
+}
+
+TEST_CASE("#455 audit [RE 0045bd70 45bda9..45bdc4]: a routed unit's move gets NOTICE string 167 whatever the "
+          "feedback flag, with no No sir; the click's attack path follows its dismissal",
+          "[issue455]") {
+    SECTION("routed Infantry, adjacent empty hex: the NOTICE only, and no move") {
+        const ClickOutcome out = leftClickHex({/*moverType=*/9001, /*moverMp=*/5}, 5, 4, kTerrFxText, routMover);
+        CHECK(out.noSirPlays == 0);
+        CHECK(out.hint.empty());
+        CHECK(out.moverHex == 505);
+        CHECK(out.undoEmpty);
+        CHECK(out.modals == kRoutedNotice);
+        CHECK_FALSE(out.otherModalOpen);
+    }
+    SECTION("routed line Infantry on an unseen enemy's hex (flag cleared): still the NOTICE") {
+        const ClickOutcome out =
+            leftClickHex({/*moverType=*/9001, /*moverMp=*/5, /*moverFormation=*/1}, 10, 10, kTerrFxText,
+                         [](BattleState& st) {
+                             routMover(st);
+                             hideUnionUnit(st);
+                         });
+        CHECK(out.hint.empty());
+        REQUIRE_FALSE(out.modals.empty());
+        CHECK(out.modals.front() == kRoutedNotice.front());  // then 416b7a's attack on the unseen enemy
+    }
+    SECTION("routed deployed indirect battery, empty hex: the NOTICE, then 416b7a's indirect attack (here refused "
+            "for supply, 00490430 rung 5)") {
+        const ClickOutcome out = leftClickHex({/*moverType=*/9003, /*moverMp=*/5, /*moverFormation=*/1,
+                                               /*moverWeapon=*/506},
+                                              5, 4, kArtilleryTerrFxText, routMover);
+        CHECK(out.noSirPlays == 0);
+        CHECK(out.modals == std::vector<std::pair<std::string, std::string>>{kRoutedNotice.front(),
+                                                                             {"", kNoSupplyText}});
+        CHECK_FALSE(out.otherModalOpen);
+    }
 }
 
 TEST_CASE("Stage 33: a left click on the current side's panel unit's hex toggles all three panel rows "
@@ -5888,11 +6276,12 @@ TEST_CASE("#249: ButtonBar2 refuses the menu toggle before feedback on a blocked
             CHECK(s.menuBar().barVisible() == (visible != allowed));
         }
     };
+    // Every computer half disables the frame, so the click never reaches 004869b0 (#405).
     for (int side : {0, 1}) {
         check({false, false}, side, true);
         check({false, true}, side, side == 0);
-        check({true, false}, side, side == 1);  // deviation 30 (#252)
-        check({true, true}, side, side == 0);
+        check({true, false}, side, side == 1);
+        check({true, true}, side, false);
     }
 }
 
@@ -5916,7 +6305,7 @@ TEST_CASE("Task 14: the menu bar opens the Command Tent directly") {
 // 004869b0(1) passes (004d03b0, 4d0a7e..4d0a9b); the HUD button (0048a110, zone 0x35a) tests
 // 004869b0(1) alone, which the port reads as panelClicksRefused(). The tent shows the current
 // player's side (004caeb0:62). The button on the Confederate AI's half while the human plays the
-// Union is refused by deviation 30 (#252); the original would open it.
+// Union is refused because the frame is disabled on every computer half (#405), as in the original.
 namespace {
 struct TentOpen {
     bool menu = false, button = false, ctrlC = false;
@@ -6031,12 +6420,12 @@ TEST_CASE("#246: in hotseat the tent opens on either half, showing the current p
     }
 }
 
-TEST_CASE("#246: with both sides AI the button passes on side 0's half; the menu also needs the picked side",
+TEST_CASE("#246: with both sides AI the menu opens on the picked side 0's half; the button never does",
           "[battle_screen]") {
     CHECK(tentOpens({true, true}, 0, 0).menu);
-    CHECK(tentOpens({true, true}, 0, 0).button);
+    CHECK_FALSE(tentOpens({true, true}, 0, 0).button);  // the frame is disabled on every computer half (#405)
     CHECK_FALSE(tentOpens({true, true}, 1, 0).menu);  // g_CampaignSideFlag 1 != g_CurrentPlayer 0
-    CHECK(tentOpens({true, true}, 1, 0).button);
+    CHECK_FALSE(tentOpens({true, true}, 1, 0).button);
     CHECK_FALSE(tentOpens({true, true}, 1, 1).menu);  // 004869b0(1): g_LocalPlayerSide stays 0
     CHECK_FALSE(tentOpens({true, true}, 1, 1).button);
 }
@@ -6159,6 +6548,204 @@ TEST_CASE("#283: HUD End Turn and Undo cannot interfere with a computer opening 
     }
 }
 
+// #405: 004bf710 disables the frame [005f417c] on every computer half, the opening one included
+// (00405080 -> 004bf710(0)), so neither the frame (its menu bar) nor any child window (the strip, the
+// map) takes a click. The human's half is a positive control.
+TEST_CASE("#405: no strip control, map right-click or menu bar click works on a computer opening or handover",
+          "[hud405]") {
+    using Row = BattleHud::PanelRow;
+    constexpr int leftStatX = 149, rightStatX = 320 + 160, statY = 398;  // the stat rows (Stage 34 #137)
+    for (int computerSide : {0, 1}) {
+        CAPTURE(computerSide);
+        Harness h;
+        installMenuFont(h.ctx);
+        BattleModel m = makeTestModel(1 - computerSide);
+        m.state.aiControlled[computerSide] = true;
+        BattleScreen s(std::move(m));
+        enterPastOpeningModal(s, h);
+        if (computerSide == 1) {
+            // The human's half first: the strip is live.
+            REQUIRE(s.model().state.currentSide == 0);
+            const int sounds = butpresses(s);
+            CHECK(pressHudButton(s, h.ctx, BattleHud::kZoomButtonIndex));
+            CHECK(butpresses(s) == sounds + 1);
+            s.handleEvent(h.ctx, UiEvent::mouseDown(leftStatX, statY));
+            CHECK(s.hud().rowExpanded(0, Row::kStat));
+            s.handleEvent(h.ctx, UiEvent::mouseDown(leftStatX, statY));
+            REQUIRE_FALSE(s.hud().rowExpanded(0, Row::kStat));
+            s.handleEvent(h.ctx, rightClickHex(*s.camera(), 10, 10));  // the Union unit
+            CHECK(s.hud().lastSelected(1) == 1);
+            s.devShowMenuBar();
+            s.handleEvent(h.ctx, clickHeaderOf(s.menuBar(), 1));
+            CHECK(s.menuBar().menuOpen());
+            s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));
+            REQUIRE(pressHudButton(s, h.ctx, BattleHud::kMenuButtonIndex));  // hide it again
+            REQUIRE_FALSE(s.menuBar().barVisible());
+            s.devFinishEndTurn(h.ctx);
+            drainAllModals(h, s);
+        }
+        REQUIRE(s.model().state.currentSide == computerSide);
+        REQUIRE(s.aiSelectUnit(computerSide));
+        REQUIRE(s.devIssueFormationToggle().ok);  // a pending order, so Undo has something to take
+        const BattleState before = s.model().state;
+        const int sounds = butpresses(s);
+        for (int index : {BattleHud::kDigInButtonIndex, BattleHud::kRestButtonIndex,
+                          BattleHud::kFormationButtonIndex, BattleHud::kTentButtonIndex,
+                          BattleHud::kMenuButtonIndex, BattleHud::kUndoButtonIndex, BattleHud::kZoomButtonIndex,
+                          BattleHud::kEndTurnButtonIndex}) {
+            CAPTURE(index);
+            CHECK_FALSE(pressHudButton(s, h.ctx, index));
+        }
+        for (int side : {0, 1}) {
+            const Rect icon = BattleHud::modeIconRect(side);
+            s.handleEvent(h.ctx, UiEvent::mouseDown(icon.x + icon.w / 2, icon.y + icon.h / 2));
+        }
+        for (const auto& [x, y] : {std::pair{leftStatX, statY}, std::pair{rightStatX, statY},
+                                   std::pair{40, statY}, std::pair{20, 428}}) {
+            s.handleEvent(h.ctx, UiEvent::mouseDown(x, y));
+            s.handleEvent(h.ctx, UiEvent::mouseUp(x, y));
+        }
+        CHECK(butpresses(s) == sounds);
+        CHECK_FALSE(s.menuBar().barVisible());
+
+        // The map: a right-click on the other side's unit inspects nothing.
+        const std::optional<int> selected = s.model().selectedUnit;
+        const int otherUnit = 1 - computerSide;  // unit 0 (Confederate) at 5,5; unit 1 (Union) at 10,10
+        const std::optional<int> otherLast = s.hud().lastSelected(otherUnit);  // its side's panel
+        s.handleEvent(h.ctx, computerSide == 0 ? rightClickHex(*s.camera(), 10, 10) : rightClickHex(*s.camera(), 5, 5));
+        CHECK(s.model().selectedUnit == selected);
+        CHECK(s.hud().lastSelected(otherUnit) == otherLast);
+
+        // The menu bar, already shown: its headers do not open.
+        s.devShowMenuBar();
+        s.handleEvent(h.ctx, clickHeaderOf(s.menuBar(), 1));
+        CHECK_FALSE(s.menuBar().menuOpen());
+
+        CHECK_FALSE(s.overlayOpen());
+        CHECK_FALSE(s.resupplyModalOpen());
+        CHECK(BattleScreenTestApi::nameChangeModal(s) == nullptr);
+        CHECK_FALSE(s.undoEmpty());
+        for (int side : {0, 1}) {
+            CHECK_FALSE(s.hud().rowExpanded(side, Row::kStat));
+            CHECK_FALSE(s.hud().rowExpanded(side, Row::kLeader));
+        }
+        CHECK(s.model().state == before);
+    }
+}
+
+// #405: edge scroll keeps running while the computer plays. 004d2eb0 reads GetCursorPos, not a window
+// message, from main_IdleTick on every half, and 00434a80 SendMessageA's the direction to the map, which
+// the disabled frame does not stop.
+TEST_CASE("#405: edge scroll works on a computer half", "[hud405]") {
+    for (const bool computerHalf : {false, true}) {
+        CAPTURE(computerHalf);
+        Harness h;
+        BattleModel m = makeTestModel(computerHalf ? 1 : 0);
+        m.state.aiControlled[computerHalf ? 0 : 1] = true;
+        BattleScreen s(std::move(m));
+        enterPastOpeningModal(s, h);
+        REQUIRE(s.model().state.currentSide == 0);
+        REQUIRE(s.aiControlled(0) == computerHalf);
+        const int col = s.camera()->scrollCol(), row = s.camera()->scrollRow();
+        s.handleEvent(h.ctx, UiEvent::mouseMove(639, 400));  // the right edge, over the strip
+        s.update(h.ctx, .001);
+        CHECK(s.camera()->scrollCol() == col + 1);
+        CHECK(s.camera()->scrollRow() == row);
+    }
+}
+
+// #405: the Overview is a popup above the frame and its children. Dragged over End Turn, a press on it
+// recentres (00432230) and never reaches the button beneath, on the human's half or the computer's.
+TEST_CASE("#405: a press on the Overview over End Turn recentres and does not end the half", "[hud405]") {
+    for (const bool computerHalf : {false, true}) {
+        CAPTURE(computerHalf);
+        Harness h;
+        BattleModel m = makeTestModel(computerHalf ? 1 : 0);
+        m.state.aiControlled[computerHalf ? 0 : 1] = true;
+        BattleScreen s(std::move(m));
+        enterPastOpeningModal(s, h);
+        REQUIRE(s.model().state.currentSide == 0);
+        const Rect endTurn = BattleHud::buttonRect(BattleHud::kEndTurnButtonIndex, 0);
+        // Drag the Overview by its caption so its content covers End Turn's centre.
+        const Rect mm = s.hud().minimapRect();
+        const int cx = endTurn.x + endTurn.w / 2, cy = endTurn.y + endTurn.h / 2;
+        s.handleEvent(h.ctx, UiEvent::mouseDown(mm.x + 5, mm.y + 2));
+        s.handleEvent(h.ctx, UiEvent::mouseMove(cx - 20 + 5, cy - 20 + 2));
+        s.handleEvent(h.ctx, UiEvent::mouseUp(cx - 20 + 5, cy - 20 + 2));
+        REQUIRE(s.hud().minimapContentRect().contains(cx, cy));
+        // Hovering there shows no button hint either.
+        s.handleEvent(h.ctx, UiEvent::mouseMove(cx, cy));
+        CHECK(s.hud().messageText() != BattleHud::buttonHint(BattleHud::kEndTurnButtonIndex));
+        const int col = s.camera()->scrollCol(), row = s.camera()->scrollRow();
+        const int sounds = butpresses(s);
+        s.handleEvent(h.ctx, UiEvent::mouseDown(cx, cy));
+        CHECK_FALSE(BattleScreenTestApi::finishButtonPress(s, h.ctx));
+        drainAllModals(h, s);
+        CHECK(butpresses(s) == sounds);
+        CHECK(s.model().state.currentSide == 0);
+        CHECK((s.camera()->scrollCol() != col || s.camera()->scrollRow() != row));
+    }
+}
+
+// #405: the Overview, an owned popup, sits above the frame's menu bar. Dragged over a menu header, a
+// press on it stays the Overview's on either half; no dropdown opens.
+TEST_CASE("#405: a press on the Overview over a menu header opens no dropdown", "[hud405]") {
+    for (const bool computerHalf : {false, true}) {
+        CAPTURE(computerHalf);
+        Harness h;
+        installMenuFont(h.ctx);
+        BattleModel m = makeTestModel(computerHalf ? 1 : 0);
+        m.state.aiControlled[computerHalf ? 0 : 1] = true;
+        BattleScreen s(std::move(m));
+        enterPastOpeningModal(s, h);
+        REQUIRE(s.model().state.currentSide == 0);
+        s.devShowMenuBar();
+        const Rect head = s.menuBar().headerRect(1);
+        const int hx = head.x + head.w / 2, hy = head.y + head.h / 2;
+        const Rect mm = s.hud().minimapRect();
+        s.handleEvent(h.ctx, UiEvent::mouseDown(mm.x + 5, mm.y + 2));  // its caption
+        s.handleEvent(h.ctx, UiEvent::mouseMove(hx + 5, 2));
+        s.handleEvent(h.ctx, UiEvent::mouseUp(hx + 5, 2));
+        REQUIRE(s.hud().minimapRect().contains(hx, hy));
+        s.handleEvent(h.ctx, UiEvent::mouseDown(hx, hy));
+        CHECK_FALSE(s.menuBar().menuOpen());
+        s.handleEvent(h.ctx, UiEvent::mouseUp(hx, hy));
+    }
+}
+
+// #405: EnableWindow(FALSE) at a computer handover sends WM_CANCELMODE, which closes an open dropdown.
+TEST_CASE("#405: a dropdown open when the human's half ends closes for the computer half", "[hud405]") {
+    Harness h;
+    installMenuFont(h.ctx);
+    BattleModel m = makeTestModel(0);
+    m.state.aiControlled[1] = true;
+    BattleScreen s(std::move(m));
+    enterPastOpeningModal(s, h);
+    s.devShowMenuBar(1);
+    REQUIRE(s.menuBar().menuOpen());
+    s.devFinishEndTurn(h.ctx);
+    REQUIRE(s.model().state.currentSide == 1);
+    CHECK_FALSE(s.menuBar().menuOpen());
+}
+
+// #405: the strip gets no WM_MOUSEMOVE on a computer half, so a button hint left from the human's half
+// gives way to the computer's status text.
+TEST_CASE("#405: a button hint from the human's half does not outlast the handover", "[hud405]") {
+    Harness h;
+    BattleModel m = makeTestModel(0);
+    m.state.aiControlled[1] = true;
+    BattleScreen s(std::move(m));
+    enterPastOpeningModal(s, h);
+    const Rect endTurn = BattleHud::buttonRect(BattleHud::kEndTurnButtonIndex, 0);
+    s.handleEvent(h.ctx, UiEvent::mouseMove(endTurn.x + 2, endTurn.y + 2));
+    REQUIRE(s.hud().messageText() == BattleHud::buttonHint(BattleHud::kEndTurnButtonIndex));
+    s.devFinishEndTurn(h.ctx);
+    drainAllModals(h, s);
+    REQUIRE(s.model().state.currentSide == 1);
+    s.update(h.ctx, .001);
+    CHECK(s.hud().messageText().rfind("Opponent", 0) == 0);
+}
+
 // --- Stage 7 Task 15 fix round wave 2: review-caught census gap -------------
 // The menu bar's own "Game Controls > End Turn" command reaches endTurn()
 // through dispatchMenuCommand(), a code path entirely separate from the HUD
@@ -6187,15 +6774,12 @@ TEST_CASE("Task 15 fix round wave 2: the menu bar's End Turn command is greyed "
     REQUIRE(entry >= 0);
     s.handleEvent(h.ctx, clickEntryOf(s.menuBar(), 1, entry));  // the exploit click
 
-    // Inert: MenuBar itself refuses to dispatch a greyed entry ("Greyed item
-    // ... consume, stay open" -- menu_bar.cpp's own handleEvent citation),
-    // and dispatchMenuCommand's own kEndTurn case is ALSO gated as a second
-    // line of defense. Either way: no resupply modal, no half advance.
-    CHECK(s.menuBar().menuOpen());            // the dropdown stayed open (inert click)
+    // Inert: the frame, menu bar included, takes no mouse input on a computer half (#405), so the
+    // header does not even open. The greyed entry and dispatchMenuCommand's own kEndTurn gate stand
+    // behind that for the accelerator. Either way: no resupply modal, no half advance.
+    CHECK_FALSE(s.menuBar().menuOpen());
     CHECK_FALSE(s.resupplyModalOpen());
     CHECK(s.model().state.currentSide == 0);  // still the AI's half
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // close the dropdown (menu_bar.cpp's own Escape branch)
-    REQUIRE_FALSE(s.menuBar().menuOpen());
 
     // --- Positive control: end the AI's half through its own real tail
     // (devFinishEndTurn -- the driver's own half-end path; no order needs to
@@ -7620,8 +8204,7 @@ TEST_CASE("Stage 34 #137: hotseat and the human's own half of a vs-AI battle are
     }
 }
 
-TEST_CASE("Stage 34 #137 [RE 004869b0: g_LocalPlayerSide, never written in computer-vs-computer]: with "
-          "both sides AI, side 0's half passes and side 1's is refused",
+TEST_CASE("#405: with both sides AI neither half takes a panel click: the frame is disabled on both",
           "[battle_screen]") {
     using Row = BattleHud::PanelRow;
     for (const int side : {0, 1}) {
@@ -7636,11 +8219,11 @@ TEST_CASE("Stage 34 #137 [RE 004869b0: g_LocalPlayerSide, never written in compu
         REQUIRE_FALSE(s.turnModalOpen());
         REQUIRE(s.model().state.currentSide == side);
         s.handleEvent(h.ctx, UiEvent::mouseDown(kLeftStatX, kStatY));
-        CHECK(s.hud().rowExpanded(0, Row::kStat) == (side == 0));
+        CHECK_FALSE(s.hud().rowExpanded(0, Row::kStat));
     }
 }
 
-TEST_CASE("Stage 34 #137: during an AI half the minimap still recenters and hover still reaches the HUD",
+TEST_CASE("#405: during an AI half the minimap still recenters and drags, but the strip gets no hover",
           "[battle_screen]") {
     Harness h;
     BattleModel m = makeTestModel(/*side=*/1);
@@ -7657,14 +8240,14 @@ TEST_CASE("Stage 34 #137: during an AI half the minimap still recenters and hove
     s.handleEvent(h.ctx, UiEvent::mouseDown(content.x + content.w - 2, content.y + content.h - 2));
     CHECK((s.camera()->scrollCol() != col0 || s.camera()->scrollRow() != row0));
 
-    // Button hover is a MouseMove through the same forwarding site.
+    // The strip's windows are children of the disabled frame: no hover hint from a button or a panel.
+    const std::string bar = s.hud().messageText();
     const Rect undo = BattleHud::buttonRect(BattleHud::kUndoButtonIndex, 0);
     s.handleEvent(h.ctx, UiEvent::mouseMove(undo.x + 2, undo.y + 2));
-    CHECK(s.hud().messageText() == "Undo");
-
-    // Panel hover is not gated either (#144): the portrait's hint shows.
+    CHECK(s.hud().messageText() == bar);
     s.handleEvent(h.ctx, UiEvent::mouseMove(40, 398));
-    CHECK(s.hud().messageText() == "Toggle Leader Data");
+    CHECK(s.hud().messageText() == bar);
+    CHECK(bar != "Undo");
 
     // The minimap floats above the panels: dragged down over the left panel, a
     // click on its content there still reaches it.

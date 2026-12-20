@@ -148,11 +148,12 @@ public:
     Rect dropdownRect(int col) const;            // the open-menu panel for `col`
     Rect entryRect(int col, int entry) const;    // one dropdown row's clickable rect
     int hoveredEntry() const { return hoveredEntry_; }
+    // Closes the open dropdown, if any (WM_CANCELMODE ends a Win32 menu loop).
+    void closeMenu();
 
 private:
     // Index of the entry in columns_[openColumn_] the point is over, or -1.
     int entryAt(int col, int px, int py) const;
-    void closeMenu();
 
     std::vector<MenuColumn> columns_;
     // Wired/checked sets keyed by command id (menu 102 ids are unique).

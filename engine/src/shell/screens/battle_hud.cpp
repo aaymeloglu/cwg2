@@ -734,6 +734,7 @@ Rect BattleHud::clampedMinimapRect(int x, int y) const {
 }
 
 int BattleHud::hoverButtonIndex() const {
+    if (minimapRect().contains(hoverX_, hoverY_)) return -1;  // the Overview floats above the bars
     for (int i = 0; i < kButtonCount; ++i)
         if (buttonRect(i, currentSide_).contains(hoverX_, hoverY_)) return i;
     return -1;

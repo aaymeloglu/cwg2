@@ -136,6 +136,7 @@ struct BattleScreenTestApi {
         return isOpen(s, BattleScreen::ModalKind::kNameChange) ? &s.nameChange_->dialog : nullptr;
     }
     static bool confirmModalOpen(const BattleScreen& s) { return isOpen(s, BattleScreen::ModalKind::kConfirm); }
+    static bool anyModalOpen(const BattleScreen& s) { return s.anyModalOpen(); }
     static const ConfirmModal* confirmModal(const BattleScreen& s) {
         return confirmSlot(s, BattleScreen::ModalKind::kConfirm);
     }

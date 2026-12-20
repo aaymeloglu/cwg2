@@ -332,9 +332,46 @@ Org 81, Loyl 83, Hlth 99; health 99 -> rescale identity -> no deltas, as shown.
 `0044b7a0` has the same attached-commander gate but tests `+0x8c` of
 `g_LeaderTable[unit index]`, not the commander's (`0044b805-0044b810`, `edx` =
 the unit argument). Leader `+0x8c` = .LDR field 13 (case 0xd -> `piVar6[-1]`),
-0 in all shipped data (`docs/formats/ldr.md`); its only runtime writer is
-`FUN_00427f50` (attached-org system, unported). With the port's data the gate
-reduces to `side == current side` in both.
+0 in all shipped data (`docs/formats/ldr.md`). Nothing writes it in a battle
+(see "The leader `+0x8c` flag (#368)" below), so the gate is `side == current
+side` in both.
+
+#### The leader `+0x8c` flag (#368)
+
+The only writer outside the `.LDR` reader is `00427f50(unit, v)` (a scan of
+every `+0x8c` access near a leader-table load finds no other store:
+`stage40-evidence/scan_leader_fields.py 8c`). It is unreachable in a
+single-machine battle. None of its ten call sites runs once
+`g_ScenarioLoaded` is set, outside modem play:
+
+| call site | caller | why it never runs in a battle |
+|---|---|---|
+| `425c02`, `425f4b`, `426d75`, `426e37` | Combat.c `00425a30`, `00425c30`, `00426c90`, `00426d90` | reached only through `combat_DoCombatRule` `00422210` (combat.md "THE VERDICT") |
+| `460d46` (v 0) | legacy move `00460550` | its callers are `0045f350` and the Combat.c `0042bd10` (combat.md "THE VERDICT") |
+| `4b1525` (v 0) | corp.c `004b1320` | its only caller is the same `0045f350` (`45fc5b`) |
+
+`0045f350` has three callers. The map click calls it behind
+`g_ScenarioLoaded == 0` (`0045eae0.c:111-114`). `ai_CommitOrder` calls it at
+`4c21bc` and `4c21d3`; that path is dead in the DRL engine. The modem thunk
+`40c670` (← `456e18`, net case 0x18) also calls it. That last path is live
+only in modem play, and it writes v = 0.
+| `492c67`, `492e64`, `4937c5`, `49461b` (v 1) | `00492bc0`, `00492c90`, `004936e0`, `00494350` | these are `combat_DrlDoCombatRule` (`00492130`) cases 0x20, 0x1f, 0xb and 6. No call passes those rules: the 67 direct calls and the 13 calls through `00496e00` pass 1, 2, 3, 0xd–0xf, 0x12–0x1d (`pinsB-evidence/rule_census_368.log`). The 0xd–0x16 calls sit inside these dead handlers and their dead siblings. |
+
+So the flag keeps its loaded value. `save_WriteLdrLeaders` (`00407920`,
+case 0xd → `+0x8c`) writes it back unchanged. The shipped `SAVEGAME`
+`TUTOR1.LDR` and `TUTOR2.LDR` hold 0 on every row, including TUTOR2, which
+was saved at turn 23 after combat. The campaign leader merge carries the flag
+(pins-reload §3), but it stays 0 there too.
+
+The dead writer would have written the wrong record. Its scenario branch
+(`427f8b..427fca`) reads `k = roster[unit].+0xc4`, the attached org index
+(`408c15`; 0 for an unattached unit, because `004df330` zero-fills the
+roster). It bounds `k` by `g_NumUnits`, not `g_NumOrgs`, then writes
+`leader[roster[k].+0x70].+0x8c`, which is the leader of unit `k`. The intended
+record is `leader[org[k].+0x68]`, the commander that `004d9180` and `0044b220`
+test. The HARDEE1 oracle roster `re/dumps/dyntrace-oracle-w3` shows +0xc4 = 0
+on every unattached unit. The legacy branch writes `g_CombatLeaderTable
++0x40`. The slip is harmless because the code never runs.
 
 Pips (`FUN_0049bf60`): `v = roster +0xd4`; `n = v/2`; `big = n/5`, `small =
 n%5`, but `big = 4, small = 0` when `v > 20`. Big pips: SCRNPART (`0x19f`,
@@ -575,7 +612,7 @@ parameter, or a strip descriptor, and pass the signed text.
 own leader, then replace it with the attached org's commander iff roster
 `+0xc0 != 99999` **and** (`unit.side == g_CurrentPlayer` **or** the
 `+0x8c` flag is set). The flag is .LDR field 13: 0 in all shipped data, and
-written only by the unported `00427f50`. `0044b220` tests the commander's
+no battle code writes it ("The leader `+0x8c` flag (#368)"). `0044b220` tests the commander's
 flag; `0044b7a0` tests `g_LeaderTable[unitIdx]`'s, a harmless index slip. In
 the port both reduce to:
 
@@ -800,6 +837,12 @@ window is refused during an AI half, wherever it lands. WM_MOUSEMOVE / 0x84
 (`input_HandleMouseMessage`) is not gated, and neither are the minimap or the
 button bars, which are separate windows. The minimap floats above the panels, so a
 click on the minimap where it overlaps a panel reaches the minimap.
+
+In play none of this is reached on a computer half: `004bf710` disables the
+frame, the panels' parent, for every computer half, the opening one included,
+so the panels get no click and no WM_MOUSEMOVE at all (#405, turn-display.md
+"Computer turns and the HUD"). `004869b0(1)` still decides the menu commands'
+accelerators; deviation 30 is narrowed to those.
 
 ### Toggle hints (#144)
 

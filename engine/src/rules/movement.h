@@ -385,35 +385,27 @@ bool stackPairAllowed(int moverStack, int occStack);
 // reachability"; the exhaustive "Stage 7 Task 1 full re-read" found no
 // occupant-CLASS/Stack-pair read anywhere in that function, only this
 // class-agnostic cap-2). A hex holding exactly ONE friendly occupant that
-// `stackPairAllowed` refuses (Stage 7 Wave 5 Task S's own gate, [RE
-// FUN_004dca30] + owner ruling) is a REAL, ENTERABLE hex -- the real
-// terrain cost from `moveCost` still applies, a path may freely TRANSIT it
-// -- but it is EXCLUDED from this function's own returned map: it may never
-// be a move's own DESTINATION. Task S's original framing wired
-// `stackPairAllowed` as a uniform ADMISSION gate (blocking transit too);
-// Andy's 2026-09-09 ruling ("movement should operate like the original")
-// corrects that -- the original's own `FUN_004dca30` pair predicate is
-// wired only into AI movement, combat displacement, reinforcement arrival,
-// and the editor, never into the human click-move reachability flood at
-// all, so a uniform TRANSIT block was never faithful; a uniform ENDPOINT
-// block is the owner's own deliberate generalization of the SHIPPED game's
-// observed "two infantry cannot stack" refusal (play-verified, the actual
-// class-pair gate's own code site remains unfound -- GH #15) onto every
-// destination this port's admission gate can reach, without inventing a
-// transit rule the original never had. A step (of either kind) is only
-// taken if the running total still fits the unit's `mp` budget.
+// `stackPairAllowed` refuses is a real, enterable hex: the terrain cost from
+// `moveCost` still applies and a path may transit it. It is excluded from
+// this function's returned map, so it is never a move's DESTINATION. The
+// original tests the pair only on the clicked hex (#15, orders.md "RESOLVED
+// (#15)"). `004161e0` sends a click on a hex whose first occupant is
+// friendly to `0045cd40` (416a20) -> `00475a20` -> `004dca30(.., 0)`
+// (475aeb). A refusal returns silently (416b7a -> 416bfb) before any path
+// is computed; an admitted hex goes to 0045bd70, a move or its refusal
+// feedback (BattleScreenInput applies admitsAt flag 0, then issueMoveOrder;
+// #455). For a hex the flood reaches, that test is exactly the
+// transit-only mark: the flood already applies `00475620` and the cap of
+// 2, and `moveCost` already applies `00415680` flag 0 to the same seed.
+// Andy's 2026-09-09 ruling extends the same endpoint block to every
+// destination, the AI's included. A step of either kind is taken only
+// while the running total fits the unit's `mp`.
 //
-// PORT DIVERGENCE (disclosed, not chased -- GH #15): the original's own
-// flood marks a transit-only hex REACHED (state_FloodFillMoveRange's own
-// "reached" flag has no endpoint/transit distinction at all), so it would
-// render SHADED reachable in the original, with only the actual CLICK
-// refused by whatever unfound site enforces the class-pair rule. This
-// port's `legalMoves` instead omits a transit-only hex from its own result
-// set outright, so the shading overlay (map_renderer.cpp, keyed off this
-// same map) greys it out along with every other non-destination -- a
-// deliberate simplification (this port has no separate "shaded but
-// unclickable" render state to reproduce the original's finer distinction
-// with), not a fidelity claim about the original's own shading.
+// PORT DIVERGENCE (disclosed): the original's flood marks a transit-only
+// hex reached, so it is shaded reachable and only the click is refused.
+// `legalMoves` omits it, so the shading overlay (map_renderer.cpp, keyed
+// off this map) greys it out with every other non-destination. The port has
+// no separate "shaded but unclickable" render state.
 //
 // Enemy-occupied hexes are blocked for ordinary movement. Stage 13 T1
 // pins FUN_00415420 as the terminal attack/form cost, not an ordinary-move

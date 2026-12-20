@@ -103,7 +103,7 @@ multi-purpose/partially characterized), and **corrects a wrong prior pin**:
 | `+0x04` | `action` | order action code (unchanged pin) |
 | `+0x08` | *opaque* | written by `ai_DrlAppendOrder` param_2; no read site traced this pass |
 | `+0x0c` | *opaque* | written by `ai_DrlAppendOrder` param_3; no read site traced this pass |
-| `+0x10` | `auxTarget` (multi-purpose) | action 4 (Dig-In): the move-to hex before entrenching (`local_30 = param_1[4]`, fed to `ai_TraceOrder`/`ai_DrlProcessOrderMessage`). Also written by `ai_DrlAppendOrder` param_4 — objdump-recovered at the follow-up-attack insert call site (`0x477473`-`0x477486`) as the attacker's weapon range-class column (`g_WeaponTable[+0x8c]`) |
+| `+0x10` | `auxTarget` (multi-purpose) | action 4 (Dig-In): the move-to hex before entrenching (`local_30 = param_1[4]`, fed to `ai_TraceOrder`/`ai_DrlProcessOrderMessage`). Also written by `ai_DrlAppendOrder` param_4: the unit's own hex (`[unit+0x8c]`) at the post-attack order-8 insert (`0x477476`) and the Dig In fallback (`0x477581`); an earlier pass misread the first as a weapon column (#454 pins) |
 | `+0x14` | `targetHex` | **CORRECTED**, was mislabeled `unitNum`. Decoded via `util_HexIdToColRow` in `ai_DrlProcessOrderMessage`'s attack case; compared against `unit.currentHex` throughout both executors; written by `ai_DrlAppendOrder` param_6 |
 | `+0x18` | `skipFlag` | nonzero → `ai_DrlGetNextOrder` (004757d0) skips this order without dispatch (bumps the index and refetches); zeroed by `ai_DrlAppendOrder` at insertion. What *sets* it nonzero is not traced this pass — tentative |
 | `+0x1c` | *opaque* | NOT touched by `ai_DrlAppendOrder`'s insert (only +0x18 is zeroed); no read site traced |
@@ -133,7 +133,7 @@ provisional (Task 13/14 own the actual port mapping):
 | `5`, `0x47`, `0x48` | Rest / move-continuation sync | a lightweight shared arm: select-and-sync the unit (`ai_DrlSelectAndSyncUnit`) and return — does **not** reach the move/attack tail. `0x47`/`0x48` are also self-assigned here: the executor rewrites an order's own action to 0x47 when the unit's outcome code `+0xac` reads 2, routed (`475c36`; Ghidra's `unk_0x9c+0x10`, earlier misread as a dug-in status; see "Order 0x47: a routed unit's Rally" below), and 0x48 is queued by the redirect handlers (`00438780`, `00438aa0`, `00439780`: `param_1[1] = 0x48`); the funnel's case 0x48 is a formation change (`4772ca..`: `0045d9c0` → `0044c200`), dropped by the executor for types with Form Change 0 (`475d62`) (corrected by the Stage 54 audit) — the ai_TraceOrder *phase* code and this *action* code genuinely collide at runtime for these two values, not just as a naming coincidence |
 | `6`, `7` | **planner-intent codes — redirected before the switch, DEAD in-switch** | `ai_DrlExecuteOrder`'s own body opens with an *unconditional* gate, BEFORE the switch (00475b00, action∈{6,7,9,10} → `ai_DrlRedirectOrder()`, return): every order queued with action 6 or 7 is intercepted there and never reaches the switch's own case 6/7 arm. See "6/7/9/10: the real handler" below |
 | `9`, `10` | **planner-intent codes, gate-only** | same unconditional top-of-function gate as 6/7 — caught before the switch, which doesn't even declare cases for these two. `9` is confirmed queued by the planner (newai.c sub-handlers, several sites — see below); `10` was not found queued at any directly-readable call site this pass (bounded check, see below) |
-| `8` | **executor: deliberate no-op; LIVE handler is the funnel, not the executor** | `ai_DrlExecuteOrder`'s switch has no case for 8 (falls to `default: return;`) — but `ai_DrlProcessOrderMessage`'s own switch has a real `case 0x8` (00476e60.c:359-389): calls `ai_DrlSelfRepositionUnit` (0x435700) — a SELF-DIRECTED heuristic that takes only the unit number and computes its own destination (it never reads this order's own `targetHex` field at all) — and if the result isn't the "no candidate" sentinel (99999 / `0x1869f`), builds and submits a real move command to that self-chosen hex (`input_BuildMoveCommand`→`input_SubmitCommand`). Queued exclusively by the funnel's own case-6/7 follow-up insert (`0x477473`, fix-round pin — the record this creates is a self-contained "reposition" order, never round-tripped through `ai_DrlExecuteOrder`'s switch at all since nothing there handles it) |
+| `8` | **executor: deliberate no-op; LIVE handler is the funnel, not the executor** | `ai_DrlExecuteOrder`'s switch has no case for 8 (falls to `default: return;`) — but `ai_DrlProcessOrderMessage`'s own switch has a real `case 0x8` (00476e60.c:359-389): calls `ai_DrlSelfRepositionUnit` (0x435700) — a SELF-DIRECTED heuristic that takes only the unit number and computes its own destination (it never reads this order's own `targetHex` field at all) — and if the result isn't the "no candidate" sentinel (99999 / `0x1869f`), builds and submits a real move command to that self-chosen hex (`input_BuildMoveCommand`→`input_SubmitCommand`). Queued only by the funnel's post-attack block in the shared case-3 landing (`0x477473`, MP >= 2; #454, pins under "The remaining stop-hex sites"). The appended record runs after every planned order: the terminator re-appends itself while orders follow it (`0x477333`) |
 | `0x49` | Queue terminator | appended by the planner; also the terminator `ai_DrlProcessOrderMessage` checks to end the AI half (see Pacing below) |
 | `0x4b` | Attack (variant) | grouped identically with `3` in every conditional throughout the executor; the semantic distinction from plain Attack is unresolved this pass |
 | `0x4c` | Move-Adjacent (regroup/rally) | if already at the target, no-op; else `ai_DrlFindAdjacentFreeHex` (0043c120) tries 5 candidate hexes around the (blocked) target and moves there |
@@ -157,11 +157,12 @@ call — not `state_BuildTerrainEffects` again, corrected from an earlier
 imprecise pass of this note) and returns the best-scoring one only if it
 beats the current-hex baseline, each candidate gated reachable via
 `state_RecomputeMoveRange`/`state_ExtractMovePath` first; type `5` picks a
-hex via `FUN_00434230`/`FUN_00434d70` in the direction from
-`g_ComboDefenderHex` toward `g_ComboAttackerHex` (combat.tsv's
-current-combat hex-snapshot globals — a "reposition relative to the hex
-just fought over" heuristic); types `0xb`/`0xc` fall back to
-`FUN_0043ba70`/`FUN_0043b910` (unread, Task 12). Every path that fails to
+hex via `FUN_00434230`/`FUN_00434d70` up to three hexes on in the
+direction from `g_ComboAttackerHex` toward `g_ComboDefenderHex` (corrected
+#454: the arguments are (attacker, defender) and `00434230(a, b)` is the
+direction from a toward b, the port's `hexFacingDirection`); types
+`0xb`/`0xc` use `FUN_0043ba70`/`FUN_0043b910` (pinned under "The
+remaining stop-hex sites" below). Every path that fails to
 find a reachable improvement, or whose type matches no case, returns the
 sentinel `99999` (`0x1869f`) — independently confirmed by reading this
 function's own tail (`return 99999;`) against
@@ -239,18 +240,18 @@ becomes a submitted game command:
   live attack entry both humans and the AI use — av.tsv) is called with the
   **single argument `targetHex`** (objdump-verified at `0x47743e`-`0x477444`:
   one `push esi` / `call 0x416c10` / `add esp,0x4`, with `esi` holding the
-  decoded target hex through this block). If the unit still has >1 action
-  point left after the attack, a follow-up order gets queued via
-  `ai_DrlAppendOrder` (objdump-recovered args at `0x477473`-`0x477486`:
-  `unit, 0, 0, weaponRangeClass, action=8, targetHex, groupIndex` — the 7th
-  arg is `[ebp+0x20]`, and `ebp` is this function's OWN `param_1`, set once
-  at the prologue (`0x476e72`) and never reassigned, so it's the SOURCE
-  order's own `groupIndex` propagated forward into the follow-up, not
-  `currentHex` as an earlier pass of this note mis-stated — the
-  decompiled pseudocode's nearby `currentHex` assignment at this call site
-  is dead/stale (the call renders with an empty arg list; only 7 values are
-  actually pushed, confirmed by direct disassembly, not the decompiler's
-  slot-name guesses) instead of looping in place. **When the unit is NOT yet
+  decoded target hex through this block). The post-attack block
+  (bytes 477447..477486, #454): after `0044ba00` drains the command
+  queue (so the attack has resolved), the funnel returns if the unit index
+  is now `>= g_NumUnits` (47744c) or the unit is not on `g_CurrentPlayer`'s
+  side (477462). Otherwise, with MP (`+0xa0`) `>= 2` (47746a) it appends
+  order 8 via `ai_DrlAppendOrder` (477473..477486: `unit, 0, 0,
+  [unit+0x8c], 8, targetHex, [ebp+0x20]`, so `auxTarget` is the unit's own
+  hex, not a weapon column, and the 7th argument is the source order's
+  `groupIndex`) and returns. With MP `< 2` it jumps (`477471 jl 4774a8`)
+  into the walk below, toward the same target. The port's
+  `dispatchMoveOrAttack` returns after a successful attack and has neither
+  edge (#454, pins below). **When the unit is NOT yet
   close enough for a direct attack** (`FUN_004752d0()` returns something
   other than `2`), this is where the mis-attributed move machinery from an
   earlier pass of this note actually lives (#230). At 4774a8..4774cb
@@ -267,11 +268,9 @@ becomes a submitted game command:
   queues Dig In (4774fd, 47751c, 477574..47758e). The port resolves
   that fallback inline using the same action-4 handler.
 
-  This covers the active move and attack fallback in the port. The
-  remaining calls to 00498000 belong to the separate self-reposition
-  (00435700, three), naval redirect (00438640, one) and shared redirect
-  (0043a810, two) trees. Their target selection and flood budgets are
-  separate work. **Dead-pseudocode hazard:**
+  This covers the active move and attack fallback in the port. The other
+  `00498000(..., 0)` sites are pinned under "The remaining stop-hex
+  sites" below. **Dead-pseudocode hazard:**
   whenever `ai_DrlAppendOrder`'s call sites render as `FUN_004a8580()`
   (sic, decompiler rendering — the raw Ghidra output literally shows the
   bare, still-unnamed address at the time this passage was written, not a
@@ -339,6 +338,77 @@ double-click "auto-move to this hex" convenience feature) and can be left
 opaque for the port — no separate AI pathfinding formula needs porting; AI
 moves reuse the human movement-range/path system exactly.
 
+### The remaining stop-hex sites (#17, #454; pinned 2026-12-19 under #230)
+
+`--xref 0x498000`: nine calls. `004976f2` (withdrawal) and `0047750f` (the
+funnel walk) are ported through `ordinaryMovePath` (`rout_flight.cpp`);
+`00497cf6` is the rout flight (flee 1). The other six have no port
+counterpart, so no port code calls the walk for them. The port has no
+remaining stand-in at these sites: `closestReachableHexToward`,
+`tryRelocate` and `nearestHexInRange` are gone (PR #413).
+
+- **`00435700` ×3 (`435874`, `4359eb`, `435a68`): `ai_DrlSelfRepositionUnit`,
+  order 8 (#454).** Its only caller is the funnel's case 8 (`477207`; the abs32
+  "reference" at `.data 4f0edb` is the string bytes `"LC\0\0WC"`). Case 8
+  submits a move to the result unless it is 99999 (`47720f`), the same 'M'
+  command as the walk (`44c130`, `44bbd0`), so a stop on the unit's own hex
+  still clears entrenchment. Order 8 is appended only by the post-attack
+  block (`477473`, MP >= 2, see the funnel's Attack bullet) and runs after
+  every planned order (the only `push 8` among the 25 `004a8580` calls; no
+  `mov [reg+4], 8` store in the image). The port emits no order 8 and its
+  attack always zeroes MP (`combat.cpp`, the 0044d2b0 note: the original zeroes it only when
+  `0044a670` finds nothing affordable), so the edge is dead in the port by
+  construction, not in the original. A full sweep has 74,483 successful AI
+  attacks (`re/export/ai230-evidence/s230trace_summary.log`). Jump table `435a84`,
+  index bytes `435a94` (class − 1): class 1 → `43575f`, class 5 → `43596f`,
+  classes 0xb/0xc → `435a02`, all others → 99999. Every arm floods
+  `0045d5d0(unit, 0, -1, 0, 0)` (budget −1: UNITTYPE full MP), extracts with
+  `0045d650` and walks with `00498000(unit, path, n, 0)`; a missing path or a
+  99999 stop gives 99999.
+  - Class 1 (Infantry). Baseline at its own hex from `00414c40(unit, hex)`
+    (43579f): `+0x2c` + (`+0xd0` dug in ? `+0x28` : 0) + 4 × `+0x38` + the
+    hex's live VP for its side (`grid+0x40+side*4`, 4357ef). For each
+    direction 0..5 (`00474650`; −1 skips) it walks toward that neighbour; a
+    stop other than its own hex scores `00414e30(unit, D = own hex, S =
+    stop, 0)`'s `+0x2c` + 4 × `+0x38` (4358b5..43593a) + the stop's live VP.
+    D is the unit's current hex, so the terrain terms are the current hex's
+    as entered from the stop; only the VP term reads the stop (possible
+    argument-order quirk, needs a ruling if ported). Best by strict `>`
+    (43593d `jle`), seeded −99999; returned only when the baseline is
+    strictly lower (435959 `jge` → 99999).
+  - Class 5 (Cavalry). `00434230([0x519e74] attacker hex, [0x519e70]
+    defender hex)` (43596f..43597c), the direction from the attacker toward
+    the defender (`hexFacingDirection`), then `00434d70(own hex, dir, 3)`: up
+    to three `004747e0` steps on in that direction, stopping at an off-board
+    step (99999 or −1). It walks toward that hex and returns the stop even
+    when it is its own hex.
+    The combat hexes are whatever the last attack left; order 8 runs at the
+    end of the queue, so after the other planned attacks. The port does not
+    keep them past an attack.
+  - Classes 0xb/0xc (naval). `0043ba70` (ported: `findOwnedObjectiveHex`),
+    else `0043b910` (unported; it scores every hex in a 200-point flood with
+    `00438030`, also unported). Naval units dispatch 0.6% of computer
+    orders in the sweep (3,373 of 537,899).
+- **`00438640` ×1 (`438752`): `ai_DrlRedirectNaval` (#17).** Callers `43642e` and
+  `43648e`, both in `ai_DrlRedirectOrder` `00436230`. It walks toward
+  `0043a810(order, 0)`'s hex and stores the stop as an Attack target.
+- **`0043a810` ×2 (`43a8c7`, `43a944`) (#17).** Every caller (`438701`, `43891a`,
+  `438c25`, `439910`, `439ca5`, `439e9b`, `43a0b1`, `43a1c9`, `43a41d`,
+  `43a554`, and itself at `43a9d7`/`43aa36`) is a redirect sub-handler.
+  Floods at 10 × distance, walks; within 9 hexes it repeats with
+  `[0x4f40f8]` set.
+
+The port sends redirect-bound orders (6, 7, 9, 0xa, and 3 for classes
+2..6/0xb/0xc; `475b6f..475bc1`, `redirectsBeforeSelectable`) straight to the funnel walk
+instead of `00436230`. That is #17's stand-in for the whole tree, so these
+three sites are part of #17's port. The order-8 edge, case 8 and
+`00435700` are not in that tree (#454): porting them needs the attack-MP question
+first (does an attacker keep MP the original's 0044a670 says it can use?).
+With the port's MP = 0, only the MP < 2 edge would fire, after every
+successful AI attack: a move to the unit's own hex that clears entrenchment
+(14,145 of the 74,483 attackers were dug in), or Dig In at the queue's end
+when no path reaches the target.
+
 ### Order 0x47: a routed unit's Rally (Stage 54, #116; Stage 57, #302)
 
 Pins: `re/export/stage54-evidence/pins-s54-ai.md`, `re/export/stage57-evidence/pins-s57-rally.md`. An AI order for a unit routed when the order is
@@ -385,6 +455,99 @@ constants). Pinned this pass:
 | `0x72` | NEXT | target hex rejected: `ai_DrlFindAdjacentFreeHex`/`FUN_004c37e0` finds an adjacent alternate; re-issue as Attack(3) there |
 | `0x75` | ABORT-and-relocate | unit judged "too weak" at its current hex (leaked string `'Ai unit (%d) in hexnum (%d) is too w...'`); `ai_DrlFindFallbackHex`/`FUN_004c3570` rings outward (1-2 hexes) for a free legal hex; re-issue as Attack(3) there. **Dead in the DRL engine (Stage 54):** no `00483e50` call passes 0x75, and `00477660` is reached only from `00483e50` (`4841e7`), so `g_AiOrderResult` never reads 0x75 (`re/export/stage54-evidence/pins-s54-ai.md` P1) |
 
+### The MP stash `[0x4fd4d4]` (#237)
+
+Bytes, with the decompile as a lead. `.data` starts it at −1 and `[0x4fd4d0]` at 0. `004c09f0` resets it to
+−1 (scenario/save/interlude reset).
+
+- **Fill.** `00476e20(unit)` stores the unit's MP `+0xa0` only when the stash is −1 (`476e22`).
+- **Consume.** `0045d060(unit)` writes the stash into that unit's `+0xa0` and resets it to −1 (`45d087..45d0a4`).
+  It runs only while `[0x5f4e58]` (autoplay) is set, `[0x5e069c]` (modem) is 0 and `[0x4fd4d0]` is 0
+  (`45d060..45d079`). In single-player play the gate is open whenever `ai_DrlExecuteOrder` (`00475b00`) runs.
+  `[0x4fd4d0]` is 1 only around the funnel's end-of-half call (0x49), which fills nothing.
+- **Fill sites.** All are in `00475b00`: `4760e0`, `47617f`, `476207`, `476290`, `4763f4`.
+- **Consume sites.** `00475b00` has `476116`, `476147`, `4761ae`, `476266`, `47642a` and `476437`. Two more
+  are elsewhere:
+  - `0045c1e0` at `45c2c2`, after its flood and before the step loop. A trivial stop (the unit's own hex,
+    −1 or 99999) returns at `45c250..45c267`, before it.
+  - `state_ValidateMoveOrder` at `45be0c`, on the human click path, where the gate is closed.
+- **Pairing.** Each fill is consumed on every path out of the same block, under the same condition:
+  `4760e0`/`476116`, `47617f`/`4761ae`, `476207`/`476266`, and `476290`/`476437`, with the `0x72` retry's
+  `4763f4`/`47642a` inside the last. So the stash is −1 at every order boundary.
+- **The non-DRL twin.** It has its own pair, `004c1fb0`/`004c2270`, over `g_UnitBattleData` `+0x70+0xc`,
+  and runs only when `g_ScenarioLoaded == 0`. It is dead in a battle (this file, "Handoff to combat").
+
+**What the stash does.** Only `476290..476437` can execute a command between fill and consume: the funnel
+calls at `4763b1` and, on a `0x72` result, `47641d`. The other two windows hold only `ai_DrlSelectAndSyncUnit`
+(`004758a0`). It sends the funnel order 0x4a, which selects the unit and pumps music (`477398` → `004175e0`, `4773a0` → `004afef0`)
+and submits no command. Funnel case 3 (`4773b1..`) attacks only when
+`004752d0` classes the target as enemy-held (`47741a`, 2 = the first occupant is the other side). Otherwise
+it submits `'M'`. The `'M'` reaches `0044d4e0` → `0045c1e0` → `45c2c2`, which writes the stash back onto
+the same unit. Nothing between the fill and that write changes the MP, so the restore leaves the MP as it
+was. So on a move the stash changes nothing.
+
+**Which target hex the window gets.** It cannot be enemy-held for actions 3, 0x4b and 0x4c, or on the
+`0x72` retry:
+
+- **3 and 0x4b.** On a playable target (`004782e0` = `00475620`), `00475a20(unit, target) != 1`
+  retargets to `ai_DrlFindAdjacentFreeHex` (`476213..47625f`). `00475a20` is 1 only when `004dca30` admits
+  the hex. `004dca30` refuses two occupants (`4dcaa5`) and a lone occupant of the other side (`4dcb05`).
+  So an enemy-held target is always swapped for a free one.
+  - An off-map target is kept untested. No unit can stand there. The 213 corpus scenarios place none of
+    their 13,332 on-board units on an `00475620`-rejected hex (pinsA scan). Movement, flight and retreat
+    test both endpoints with `00475620` (`0045e900` `45e90e`/`45e928`), and so do arrival and
+    relocation (`004dca30` `4dca49`).
+- **0x4c and the `0x72` retry.** Both take `0043c120`, which returns only `004dca30`-admitted hexes.
+- **6, 7, 9 and 0xa.** These never reach this body: they are redirected at `475b6f..475bce`. The redirect
+  tree calls the funnel directly, outside any fill.
+
+**Action 2 is never queued, so the window never holds an attack.** Action 2's target comes from
+`ai_DrlBuildCombatLine` (`00477b90`, one caller, `475e27`), which would not rule out an enemy-held hex:
+
+- **Ranged units** take `00477e50`. It returns a hex admitted by `00475a20`, or `0043c120`'s result
+  (`477f36`).
+- **Melee units** (weapon `+0x8c` < 2, `477cb8`) walk the line table at `0x5f4f50`. The test at
+  `477cfb..477d1b` passes `00475a20` a dword from `[esp+0x38+4i]`. Nothing in the function writes that
+  local array: every store, and every out-pointer it passes, is below `+0x38`. The hex it returns
+  (`477d00..477d32`, `00475510` on the table's col/row) is untested, so it could be enemy-held.
+- **The visible sign.** `477c7b` calls `util_ShowMessage` (`00483da0`) unconditionally. That is
+  `MessageBoxA(GetFocus(), "AI ERROR: Cannot build Combat Line based upon ...", .., MB_YESNO |
+  MB_ICONINFORMATION)` (IAT `0x7e1754`/`0x7e17d4`, `483e0e..483e15`;
+  `re/export/pinsA-evidence/iat.py`).
+
+But nothing queues action 2:
+
+- **The only call that pushes it** is `ai_DrlEmitGroupOrders` at `4a7ebe`, in the decision-value-2 arm, of
+  the 25 `004a8580` callers checked by their pushed action. That arm runs only when the phase's decision
+  value is 2.
+- **Where the decision value comes from** (`4a7c8b..4a7dbb`):
+  - group `+0x28` in phase 0;
+  - group `+0x2c` in phase 1;
+  - 6 in phase 2;
+  - the posture overrides 6, 0xc, 0xb and 0xd;
+  - the Rest override 5.
+- **Group `+0x28`** is written in the DRL engine only with:
+  - 1 (group 0 at reset, `4a7637`; `00486ebe`/`004a6dae`);
+  - 5, 99999, 0xe and 8 (`0043b420`);
+  - 6 or 8 by strategy 0 or 1 (`43b6cd..43b725`). For any other strategy value `43b6dd` stores the local
+    that holds `00438370`'s enemy count (stored at `43b4af`). That arm is dead only because `0043af20`
+    (`4a7678`, before this call at `4a7729`) leaves the strategy at 0 or 1 and asserts otherwise;
+  - 9, 0xa and 0xd (`0043bbb0`);
+  - 99999 (`0043be70`);
+  - a copy of another group's `+0x28` (`43b5b7`).
+- **Group `+0x2c`** is written only with 99999 (`43bfd3`). The `00487360`/`00488c00` writers belong to the
+  dead non-DRL engine.
+- **No immediate 2.** A whole-`.text` scan finds no immediate store of 2 to any `+0x28`/`+0x2c` field
+  outside two stack locals.
+
+So the decision value is never 2, and the "AI ERROR" box never appears in play.
+
+**Verdict (#237).** The stash is never live during an attack. On every path it restores the AI unit's own
+MP unchanged. The DRL fill only saves the MP (`476e29..476e40`); the non-DRL twin `004c1fb0` also writes
+30000 into the field (`4c1fd5`). No flight or retreat, in or out of an attack, ever takes it. The port keeps no stash,
+and needs none. The port's planner cannot reach its own `kMoveToCombatLine` arm either: no `AiGroupOrder`
+value is 2.
+
 ## Half-turn pacing (Stage 7 Task 11)
 
 The full loop, end to end, confirmed by reading `ai_DrlProcessTurn`,
@@ -407,9 +570,10 @@ single call site for `ai_SetupTurnOrders` → `ai_DrlSetupTurnOrders`
 (004a6e70) — confirmed via `callgraph.txt` (only caller besides a secondary
 resupply-triggered re-setup at `004c02d0`, itself called from
 `state_AdvanceTurnCampaign`'s tail). `state_StartSideHalf` runs from two
-places: `FUN_0042c4a0` (scenario load, the very first half) and
-`state_AdvanceTurnLocal`/`state_AdvanceTurnCampaign` (every subsequent
-turn/phase flip), always right after `g_CurrentPhase`/`g_CurrentPlayer` are
+places: `FUN_0042c4a0` (the unshipped `.scn` start) and
+`state_AdvanceTurnLocal`/`state_AdvanceTurnCampaign` (every turn/phase flip,
+and the first half of a shipped battle: the `.NSC` loader `00405080` calls
+`004bf710(0)` at `40567c`; turn-display.md "Computer turns and the HUD"), always right after `g_CurrentPhase`/`g_CurrentPlayer` are
 updated and `g_AiAutoPlay` is recomputed for the new half (see seat
 encoding below).
 
@@ -495,8 +659,9 @@ command `0x9cac` → `g_GameType=0; g_LocalPlayerSide=0` ("play side 0");
 `g_GameType=3` (hotseat, no `g_LocalPlayerSide` write). **Correction (Stage 47, #252):** no menu,
 accelerator or code posts `0x9cac`/`0x9cad`; the live side pick (`004d7fb0`, `004d72d0`, `004d8290`)
 writes `[0x506f04]` and `g_CampaignSideFlag` only, so in single-player `g_LocalPlayerSide` stays 0. **First write of
-`g_AiAutoPlay`** happens at scenario load, `FUN_0042c4a0` (calls
-`save_ReadScnFile` then `state_ChangePhase(0x3a0)`): if `g_GameType` is in
+`g_AiAutoPlay`** in a shipped battle is `004bf710(0)` from the `.NSC` loader
+(`40567c`, turn-display.md). The unshipped `.scn` start, `FUN_0042c4a0` (calls
+`save_ReadScnFile` then `state_ChangePhase(0x3a0)`), writes it too: if `g_GameType` is in
 `{1,2,0xb,0xc}` it sets `g_AiAutoPlay=1` before the first `state_StartSideHalf`
 — i.e. exactly the modes where the computer opens (human plays side 1, or
 CvC). **Every subsequent half** re-derives it fresh in
