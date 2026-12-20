@@ -19,9 +19,9 @@ namespace {
 // Port-only gates (no original code; they run ahead of the ladder): attacker index ->
 // side -> already fired -> target occupancy (empty refused unless `allowEmptyTarget`,
 // the Stage 14 indirect aimed hex; a friendly hex always refused). Supply and the
-// unlimber test are ladder rungs. An unseen enemy is a target like any other: neither
-// 00416c10, 00490430 (its +0xf4 reads are the indirect block's, 490689/4906f0) nor
-// 00491260 calls 004b79b0 (#455 audit).
+// unlimber test are ladder rungs. An unseen enemy is a target like any other (#462): none
+// of the 71 004b79b0 call sites lies in 00416c10, 00490430, 00491260, 0048e740 or 00463840,
+// and 00490430's target +0xf4 reads (490689, 4906f0) are its indirect block's 0x77 consent.
 OrderResult portOnlyGates(const BattleState& state, int attackerIdx, int targetHexId, bool allowEmptyTarget) {
     if (!attackerIndexValid(state, attackerIdx)) return {false, ""};
     const BattleUnit& attacker = state.units[size_t(attackerIdx)];

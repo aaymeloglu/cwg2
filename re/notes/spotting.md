@@ -51,3 +51,8 @@ The flood can reach an unknown opponent, but a malformed zero sight
 range must never place units from both sides in one stack. Execution
 backs up to the last legal resting hex, or refuses if none exists.
 Flight also keeps its existing physical occupancy check.
+An attack may target an unseen enemy, human or computer, as in the original
+(#462): none of the 71 004b79b0 call sites lies in 00416c10, 00490430,
+00491260, 0048e740 or 00463840, and 00490430 reads the target's +0xf4 only
+in its indirect block (490689, 4906f0). A human reaches such a target only
+through 004161e0's 416b7a fall-through (orders.md "Unspotted kind 2").

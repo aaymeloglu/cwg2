@@ -1049,6 +1049,30 @@ TEST_CASE("#455 audit [RE 004161e0 4168d3..416958, 416b7a..416be5; 004b79b0]: a 
     }
 }
 
+TEST_CASE("#462 [RE 00416c10, 00490430, 00491260: no 004b79b0 call]: with fog on, a computer seat's attack on "
+          "a unit the viewer cannot see is not refused",
+          "[issue455]") {
+    Harness h(kBatteryWeaponText);
+    writeTextFile(h.dir / "SPREAD" / "TERRFX.TXT", kArtilleryTerrFxText);
+    BattleScreen s(makeFriendlyClickModel({/*moverType=*/9003, /*moverMp=*/5, /*moverFormation=*/1,
+                                           /*moverWeapon=*/505}));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    s.handleEvent(h.ctx, rightClickHex(*s.camera(), 5, 5));
+    REQUIRE(*s.model().selectedUnit == 0);
+    BattleState& st = BattleScreenTestApi::modelForTest(s).state;
+    st.moveUnit(1, 508);
+    st.units[0].supply = 8;
+    // Both seats computer, the spectator view on side 0: side 0's battery is the computer attacking an
+    // unspotted side-1 unit, which 004b79b0 hides from that view.
+    st.aiControlled = {true, true};
+    st.spectatorSide = 0;
+    hideUnionUnit(st);
+    const AttackResult r = s.devIssueAttack(h.ctx, 5, 8);
+    CHECK(r.ok);
+    CHECK(s.model().state.units[0].fired);
+}
+
 TEST_CASE("#455 audit [RE 0045bd70 45bda9..45bdc4]: a routed unit's move gets NOTICE string 167 whatever the "
           "feedback flag, with no No sir; the click's attack path follows its dismissal",
           "[issue455]") {

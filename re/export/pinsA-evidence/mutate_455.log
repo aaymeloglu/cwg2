@@ -66,3 +66,6 @@ battery-notice-not-opened: killed at battle_screen_test.cpp:1047, battle_screen_
 == 2026-12-19 20:16 at 47a8146: unseen-target-refused
 baseline [issue455]: 5 test cases pass
 unseen-target-refused: killed at battle_screen_test.cpp:1020, battle_screen_test.cpp:1021
+== 2026-12-19 20:40 at 33d8634: unseen-target-refused
+baseline [issue455]: 6 test cases pass
+unseen-target-refused: killed at battle_screen_test.cpp:1020, battle_screen_test.cpp:1021, battle_screen_test.cpp:1072, battle_screen_test.cpp:1073
