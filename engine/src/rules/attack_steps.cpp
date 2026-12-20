@@ -91,10 +91,13 @@ ShotResult fireShot(AttackStepInputs& in, int shooterIdx, int victimIdx, int amo
 }
 
 void tallyLeaderCasualty(AttackResult& result, const CasualtyResult& casualties, bool victimIsAttacker) {
-    if (casualties.leaderRolled) result.leadersCasualty++;
+    if (casualties.leaderRolled) {
+        result.leadersCasualty++;
+        (victimIsAttacker ? result.attackerLeaderHit : result.defenderLeaderHit) = true;
+    }
+    if (casualties.leaderCasualty) result.leaderCasualties.push_back(*casualties.leaderCasualty);
     if (casualties.leaderReplaced) {
         result.leadersReplaced++;
-        // Pass-4 item 4: the side whose leader was replaced picks the modal's string.
         (victimIsAttacker ? result.attackerLeaderReplaced : result.defenderLeaderReplaced) = true;
     }
 }

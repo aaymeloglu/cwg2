@@ -351,6 +351,33 @@ TEST_CASE("The result lists each gun that fired, in slot order, for its own coun
     }
 }
 
+TEST_CASE("#48: a counterfiring gun's leaderkilled clip keys on the hit, not the replacement (48f078 -> 48f084)",
+          "[leader48]") {
+    DuelFixture fx;
+    // 00462b80's draws: the wound roll (0..99) hits at 0; the damage (0..129) is 0, a graze that leaves
+    // the leader above 60 (no band, no replacement).
+    struct GrazeRng final : Rng {
+        int roll(int lo, int hi) override { return hi == 99 ? 0 : lo; }
+    };
+    BattleModel model = duelModel(fx);
+    BattleState& st = model.state;
+    st.leaders.resize(1);
+    st.leaders[0].id = 701;
+    st.leaders[0].side = 0;
+    st.leaders[0].health = 90;
+    st.units[0].leaderIdx = 0;
+    AttackOptions opts;
+    opts.counterBattery = true;
+    GrazeRng rng;
+    const AttackResult r = attack(fx, st, opts, rng);
+    REQUIRE(r.ok);
+    REQUIRE(r.counterBatteryShots.size() == 1);
+    REQUIRE(st.leaders[0].health == 90);
+    CHECK_FALSE(r.attackerLeaderReplaced);
+    CHECK(r.attackerLeaderHit);
+    CHECK(r.counterBatteryShots[0].attackerLeaderKilled);
+}
+
 TEST_CASE("004654d0's x0.1 needs the gun in formation 0 (465699): a deployed class-11 gun counterfires harder "
           "than the same gun limbered", "[duel11]") {
     DuelFixture fx;

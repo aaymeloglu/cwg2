@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include "rules/combat.h"         // unitLeaderRecordIdx (0044aed0's record pick)
 #include "rules/combat_basics.h"  // unitClassOf, effectiveStrength
 #include "rules/org_chart.h"      // firstOrgWithId
 
@@ -318,6 +319,12 @@ bool fillOrgCommand(BattleState& state, int orgIdx, Rng& rng, bool writeF18) {
     return true;
 }
 
+bool moveLeaderQuestionDue(const BattleState& state, int unitIdx) {
+    const BattleUnit& unit = state.units[size_t(unitIdx)];
+    const int leader = unitLeaderRecordIdx(state, unit, LeaderPick::kAttachedAlways);
+    return validLeader(state, leader) && state.leaders[size_t(leader)].health < 61;  // 4754b1: cmp +0x78, 0x3d; jge
+}
+
 bool selectAndReplaceLeader(BattleState& state, int unitIdx, Rng& rng) {
     if (!validUnit(state, unitIdx)) return false;
     const int orgIdx = state.units[size_t(unitIdx)].orgIdx;  // roster +0x08 (462e80)
@@ -353,18 +360,35 @@ LeaderCasualtyOutcome rollLeaderCasualty(BattleState& state, int unitIdx, double
     else
         state.losses.leadersWounded[size_t(unit.side)]++;
 
-    // 00462cf0: 1..40 sets +0x90 and replaces; 0 replaces without +0x90 (462d07..462dd9);
-    // 41..60 asks Yes/No (modal 0x67, 462dda..462e56) and sets +0x90 on Yes. The port
-    // shows leader casualties after the attack (presentAttackResult), not here, so it
-    // keeps the AI's answer, Yes (00477660), for both seats. Each band also sets +0x94
-    // (462d65 for 1..40, 462dce for 0, 462e3f for 41..60), which the interlude reads
-    // (pins-writeback §6).
-    if (leaderHealthBand(leader.health) != LeaderHealthBand::kNoEffect) {
-        leader.woundedThisBattle = true;
+    // 00462cf0: 1..40 shows 0x78, sets +0x90 and replaces; 0 shows 0x78 and replaces
+    // without +0x90 (462d07..462dd9); 41..60 asks Yes/No 0x67 and sets +0x90 and replaces
+    // only on IDYES (462dda..462e56). Each band sets +0x94 first (462d65 for 1..40, 462dce
+    // for 0, 462e3f for 41..60, before the answer test at 462e46), which the interlude
+    // reads (pins-writeback §6). The shell presents the boxes from `casualty`.
+    const LeaderHealthBand band = leaderHealthBand(leader.health);
+    if (band == LeaderHealthBand::kNoEffect) return outcome;
+    LeaderCasualtyEvent casualty{unitIdx, unit.leaderIdx, unit.side, leader.health};
+    leader.woundedThisBattle = true;
+    bool replace = true;
+    // 0x67 goes to audience 3 when the unit's side is g_CurrentPlayer (462dfa..462e25), else 2:
+    // in 00483e50 that is the box on the leader's owner's half when that owner is human, and
+    // 00477660's Yes (4776c5, no draw) when the computer owns him. Two computer seats take
+    // the owner's answer as well (the original's case is unverified; the #11 precedent).
+    if (band == LeaderHealthBand::kMortallyWounded && validSide(unit.side) && !state.aiControlled[size_t(unit.side)]) {
+        casualty.asked = true;
+        auto& answers = state.leaderAnswersThisAttack;
+        if (answers.used < answers.answers.size())
+            replace = answers.answers[answers.used++];
+        else
+            casualty.unanswered = true;
+    }
+    if (replace) {
         if (leader.health > 0) leader.outOfAction = true;
         // `leader` may dangle after this call: a mint appends to state.leaders.
         outcome.replaced = selectAndReplaceLeader(state, unitIdx, rng);
     }
+    casualty.replaced = outcome.replaced;
+    outcome.casualty = casualty;
     return outcome;
 }
 

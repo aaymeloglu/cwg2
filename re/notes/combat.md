@@ -1404,25 +1404,14 @@ different chain: `00462a60` → `00462b80` (wound roll) → `00462cf0` (bands,
 `+0x90`/`+0x94`) → `00462e60` (six tiers, apply, mint), pinned from the bytes
 in "Stage 15 T1 pins" Q9/Q10 below. Stage 15 ports that chain in
 `rules/leader_replacement.cpp` and removes `leaderPoolIdx` and `assigned`;
-the bands are 1-40 / 0 forced, 41-60 asked (`0x67`; the port takes the AI's
-Yes), 61-99 no effect (leader health never exceeds 99, `.LDR` f10). See
+the bands are 1-40 / 0 forced, 41-60 asked (`0x67`, the leader's owner; #48
+below Q9), 61-99 no effect (leader health never exceeds 99, `.LDR` f10). See
 "Stage 15 close-out (T10)" at the end of this file.
 
-### Leader-modal band→string mapping — DEFERRED (Pass-4 backlog)
-The port fires string_1 **entry 14** (defender) / **entry 15** (attacker) — the
-"received mortal wound … replaced by his second-in-command / aide" wording — for
-EVERY replacement, regardless of the post-wound health band. The original has a
-SECOND pair keyed to the milder band: string_2 **entry 16** (attacker: "was
-carried back to the field hospital. His replacement was sent up, double quick.")
-/ **entry 17** (defender: "was gravely wounded. His second-in-command has taken
-over."), plus string_1 **entry 8** "Leader has Died" for the ≤0 case. combat.md
-firmly pins only the **41-60 "mortally wounded" band → entry 14** (gameplay.md's
-live capture); the **1-40 badly-wounded → 16/17** and **≤0 dead → 8** mappings
-are inferred from the string wording, not band-confirmed. Wiring this needs a
-per-side post-wound BAND plumbed onto `AttackResult` (today only two
-`*LeaderReplaced` bools cross the rules→shell boundary) + a two-pair select in
-`presentAttackResult` — NOT trivial, and the 1-40 cutoff is unconfirmed, so it
-is backlogged rather than guessed.
+### Leader-modal band→string mapping — superseded (#48)
+The bodies are pinned from `00462cf0`'s bytes in "Stage 15 T1 pins" Q9 (the #48 paragraph): 0 →
+14 / 15, 1-40 → 17 / 16, 41-60 → the `0x67` question 18 / 19, chosen by the struck unit's side
+against `g_CurrentPlayer`. The earlier reading here (41-60 → 14, inferred from wording) was wrong.
 
 ### "Leaders Killed N" footnote — single-count + label caveat (Pass-4 backlog)
 The result-modal footnote shows one COMBINED `AttackResult::leadersCasualty`
@@ -7157,6 +7146,55 @@ On `h = leader+0x78`:
 The AI auto-answer for `0x67` is 6 (`00477660:23-24`, D), so under AI control the 41..60 band
 always replaces.
 
+**#48 (2026-12-19, B).** The calls are `00483e50(msg, audience, buttons, title, body)`; each
+band compares the struck unit's side (`roster+0xb4`) with `g_CurrentPlayer` (`[0x5f3164]`,
+`462d27`, `462d99`, `462dfa`). Bodies are string-cache slots (`0x5e0ab0 + 4*slot`, loaded by
+`0041a570` as `41cb10(id, slot)`: slots `0xd..0x12` ← ids 14..19 at `41a60c..`, slot `0x181` ← 384
+at `41bd85`).
+
+| Band | Box | Not the acting side | Acting side | Title |
+|---|---|---|---|---|
+| 0 | `0x78`, audience 1, buttons 0 | `0x5e0ae4` 14 "The defending general received mortal wound…" | `0x5e0ae8` 15 "The attacking general fell to a lucky shot…" | `0x5e10ac` 382 NOTICE |
+| 1..40 | `0x78`, audience 1, buttons 0 | `0x5e0af0` 17 "…gravely wounded…" | `0x5e0aec` 16 "…carried back to the field hospital…" | 382 |
+| 41..60 | `0x67`, audience 2 / 3, buttons 4 (Yes/No) | `0x5e0af4` 18 "Sir, our leader is badly wounded…" (audience 2) | `0x5e0af8` 19 "Sir, your wounds are too severe…" (audience 3) | `0x5e10b4` 384 "Leader Replacement Question" |
+
+`00477660`'s jump table (`477828 + 4*(msg - 0x63)`) sends `0x67` to `4776c5` (6, IDYES) and `0x78`
+to `4776bc` (1), both without a draw, so the 41..60 answer above is now B. The answer is compared
+at `462e3c` (`cmp eax,6`), `+0x94` is written at `462e3f`, and only then does `462e46` branch
+(`jne`), so a No still sets it; only `+0x90` and the replacement follow IDYES. Audience 2 shows on computer halves and 3 on human halves (#228 table),
+so in a one-human game the box reaches exactly the leader's owner when that owner is human, and
+`00477660` answers for a computer owner; hotseat shows every box. The `+0x94` readers are the
+interlude's temporary-command and departure passes (`campaign_interlude.cpp`, pins-writeback §6).
+
+The wrappers roll leaders (`00462a60` at `48aee1`/`48b1f1`, `48ba7a`/`48bdd3`, `48c958`/`48cb64`,
+`48d574`/`48d78b`, `48e278`, `48ec66`/`48f044`) before their `00498be0` calls (`48b585`, `48c194`,
+`48cf1c`, `48db35`, `48e51f`, `48f3f0`) and the clip queue (`00404260` at `48b6e4`, `48c2dd`, `48d07c`,
+`48dc8f`, `48e554`, `48f544`), after `00490430`'s shot animation. The leaderkilled clip flag is set
+whenever `00462a60` returns a leader, not 99999 (`48af1c`; `48f078` -> `48f084`, read at
+`48f0c3..48f0d9`): on any hit, whatever the band or the `0x67` answer. The port's
+`AttackResult::{attacker,defender}LeaderHit` carry it (#48); it used to key on the replacement. The
+counterfiring gun's per-gun flag (`CounterBatteryShot::attackerLeaderKilled`, the same `48f084` write)
+keys on the hit too.
+
+Port (#48): `rollLeaderCasualty` reports each band reached as a `LeaderCasualtyEvent`
+(`AttackResult::leaderCasualties`, in volley order) and takes a human owner's answer from
+`AttackOptions::leaderReplacementAnswers` (Yes, marked unanswered, when none is left); a computer
+owner answers Yes, and so does each owner when both seats are computer. The bytes show audience 2
+drawn on a computer half when `00486e00` and `004c0a10` are true (`483edf..483efd`); whether
+`00486e00` is true with two computer seats is unverified, so the port follows the #11 precedent.
+With a human seat, `BattleScreenInput::commitAttack` resolves the order on a copy of the state,
+live map and stream; an unanswered human question holds the order (`PendingLeaderQuestion`, a
+`HeldAttack` as the 0x6a / 0x6b questions hold theirs), the
+screen plays the shot (or the approach walk, with input held), after a counter-battery Yes the
+gun's answer (`490e57..4911c7` run before the wrapper call), a melee or short-range order's Attack
+voice (`audio_PlayUnitSfx(A, 3)` precedes CR 2 in `0048aba0` / `0048c510` / `0048dee0`; played once,
+not again with the result), the volley's earlier `0x78` notices (each with `00483e50`'s 30 s
+auto-Enter, `4840c7..4840eb`) and then the Yes/No box (title not
+rendered, the Charge precedent), and each answer resolves again from the untouched state and
+stream. A computer order waits like the `0x6a` question (#11). The `0x78` notices now come before
+the retreat notices; 41..60 has no notice. Both seats computer: no copy is made. A headless
+sweep with the copy forced on for every attack matched main (`re/export/leader48-evidence/`).
+
 #### `00462e60(orgArg, unit)` select and replace (raw `raw_462e60.txt`, `462e60..462f87`)
 
 - Entry `462e67..462e86`: if `0 <= unit < g_NumUnits`, then `org = roster[unit]+0x08` and the
@@ -7282,9 +7320,8 @@ in the `00424370` shape with Tier A/B/C, the per-unit `leaderPoolIdx` copy, the 
 - `rollLeaderCasualty` (`rules/leader_replacement.cpp`) ports 462b80: the formula, draw 1
   `roll(0, 99)` with the strict `roll < chance`, draw 2 `roll(0, 129)`, the floor at 0 and the
   kill/wound split. Missing: the debug force flag and the player-relative counters.
-- `leaderHealthBand` ports 462cf0's three bands; the replacement sets `+0x90` for health 1..60
-  (41..60 takes the AI's Yes for both seats; the `0x67` question is not asked). `+0x94` is not
-  modelled.
+- `leaderHealthBand` ports 462cf0's three bands; the replacement sets `+0x90` for health 1..60.
+  (#48 since asks a human owner `0x67` at 41..60, and Stage 40 models `+0x94`; Q9's #48 paragraph.)
 - `selectAndReplaceLeader` → `replaceOrgLeader` ports 00462e60: tiers 1-5 and the mint in order,
   the tier-2 refill (with the port’s active vacancy check, deviation 43), `00463600`'s apply
   (installs the last row of the chosen id), `004637e0`'s pool clear and the mint
@@ -7557,7 +7594,7 @@ clear `004637e0`). Leader health starts at `.LDR` f10 and side at f3 (T8c).
 **Standing deviations and bounds (ledger rows in `docs/superpowers/QUALITY-LEDGER.md`).**
 - Range 0 and 1 melee keep the Stage 13 complete move + Form + Attack budget (Q2; orders.md
   "Stage 13 T4").
-- The `0x67` question (health 41..60) is not asked; both seats take the AI's Yes (S15-C2).
+- The `0x67` question (health 41..60) is asked of a human owner since #48 (S15-C2 paid).
   `+0x94` (`.LDR` f15) is modelled since Stage 40 (`LeaderState::woundedThisBattle`; S15-C3 paid).
 - Units dropped at load (off-board) do not count as referencing a leader (S15-C1).
 - BRANCH row and band rank indices resolve first-match where `004a11e0` takes the last match
@@ -8925,9 +8962,9 @@ for 2, `483f14..483f1e` for 1 and `483f35..483f7a` for 0 and 3.
 | Audience | Human half | Computer half | Queued notices |
 |---|---|---|---|
 | 0 | Yes | No | Arrivals (`4c062d`), handover (`4bfe98`), refusal via `004b55a0` |
-| 1 | Yes | Yes | Mortal wounds (`00462cf0`, strings 14 and 15) |
-| 2 | No | Yes | Desertion of the viewer's defender (#181), flight notices tagged 2 |
-| 3 | Yes | No | Defender retreat and surrender (`00498be0`), other desertion, attacker withdrawal (`00498990`), flight notices tagged 3 |
+| 1 | Yes | Yes | Leader casualties `0x78` (`00462cf0`, strings 14..17) |
+| 2 | No | Yes | Desertion of the viewer's defender (#181), flight notices tagged 2, `0x67` for the non-acting side's leader (#48) |
+| 3 | Yes | No | Defender retreat and surrender (`00498be0`), other desertion, attacker withdrawal (`00498990`), flight notices tagged 3, `0x67` for the acting side's leader (#48) |
 
 `00497760` tags 255 as 3, 167 as 2 and 257 by side (`4977f9`, `497ba6`,
 `497e58..497e8f`, Stage 44 flight pins §5). A retry arrival at the end

@@ -1,0 +1,218 @@
+== 2026-12-19 18:47 at 56782ab: every mutant
+baseline [leader48],[notice228]: 16 test cases pass
+owner-gate-asks-computer: killed by indirect_fire_screen_test.cpp, leader_replacement_test.cpp
+owner-gate-never-asks: killed by indirect_fire_screen_test.cpp, leader_replacement_test.cpp
+band-41-forced: killed by battle_screen_test.cpp, leader_replacement_test.cpp
+band-60-no-effect: killed by leader_replacement_test.cpp
+x90-before-answer: killed by indirect_fire_screen_test.cpp, leader_replacement_test.cpp
+x94-only-on-yes: killed by indirect_fire_screen_test.cpp, leader_replacement_test.cpp
+text-acting-inverted: killed by battle_screen_test.cpp, indirect_fire_screen_test.cpp
+notices-dropped: killed by battle_screen_test.cpp, indirect_fire_screen_test.cpp
+notice-for-asked-band: killed by battle_screen_test.cpp
+presented-events-repeated: killed by indirect_fire_screen_test.cpp
+probe-skipped: killed by indirect_fire_screen_test.cpp
+probe-on-live-stream: killed by indirect_fire_screen_test.cpp
+ai-does-not-wait: killed by indirect_fire_screen_test.cpp
+== 2026-12-19 18:55 at c1b50d1: walk-gate-open walk-end-drops-question
+baseline [leader48],[notice228]: 17 test cases pass
+walk-gate-open: killed by indirect_fire_screen_test.cpp
+walk-end-drops-question: killed by indirect_fire_screen_test.cpp
+== 2026-12-19 19:01 at c1b50d1: every mutant
+baseline [leader48],[notice228]: 18 test cases pass
+owner-gate-asks-computer: killed by indirect_fire_screen_test.cpp, leader_replacement_test.cpp
+owner-gate-never-asks: killed by indirect_fire_screen_test.cpp, leader_replacement_test.cpp
+band-41-forced: killed by battle_screen_test.cpp, leader_replacement_test.cpp
+band-60-no-effect: killed by leader_replacement_test.cpp
+x90-before-answer: killed by indirect_fire_screen_test.cpp, leader_replacement_test.cpp
+x94-only-on-yes: killed by indirect_fire_screen_test.cpp, leader_replacement_test.cpp
+text-acting-inverted: killed by battle_screen_test.cpp, indirect_fire_screen_test.cpp
+notices-dropped: killed by battle_screen_test.cpp, indirect_fire_screen_test.cpp
+notice-for-asked-band: killed by battle_screen_test.cpp
+presented-events-repeated: killed by indirect_fire_screen_test.cpp
+probe-skipped: killed by indirect_fire_screen_test.cpp
+probe-on-live-stream: killed by indirect_fire_screen_test.cpp
+walk-gate-open: killed by indirect_fire_screen_test.cpp
+walk-end-drops-question: killed by indirect_fire_screen_test.cpp
+ai-does-not-wait: killed by indirect_fire_screen_test.cpp
+== 2026-12-19 19:23 at da6dde9: every mutant
+baseline [leader48],[notice228]: 20 test cases pass
+owner-gate-asks-computer: killed by leader_question_screen_test.cpp, leader_replacement_test.cpp
+owner-gate-never-asks: killed by leader_question_screen_test.cpp, leader_replacement_test.cpp
+band-41-forced: killed by battle_screen_test.cpp, leader_replacement_test.cpp
+band-60-no-effect: killed by leader_replacement_test.cpp
+x90-before-answer: killed by leader_question_screen_test.cpp, leader_replacement_test.cpp
+x94-only-on-yes: killed by leader_question_screen_test.cpp, leader_replacement_test.cpp
+text-acting-inverted: killed by battle_screen_test.cpp, leader_question_screen_test.cpp
+notices-dropped: killed by battle_screen_test.cpp, leader_question_screen_test.cpp
+notice-for-asked-band: killed by battle_screen_test.cpp
+presented-events-repeated: killed by leader_question_screen_test.cpp
+probe-skipped: killed by leader_question_screen_test.cpp
+probe-on-live-stream: killed by leader_question_screen_test.cpp
+walk-gate-open: killed by leader_question_screen_test.cpp
+walk-end-drops-question: killed by leader_question_screen_test.cpp
+clip-keys-on-replacement: killed by leader_question_screen_test.cpp
+hit-flag-dropped: killed by leader_question_screen_test.cpp
+notice-untitled: killed by battle_screen_test.cpp
+exit-dismiss-skips-question: killed by leader_question_screen_test.cpp
+exit-dismiss-no-keeps-offer: killed by leader_question_screen_test.cpp
+walk-end-question-before-exit: killed by leader_question_screen_test.cpp
+ai-does-not-wait: killed by leader_question_screen_test.cpp
+== 2026-12-19 19:37 at dd0b248: every mutant
+baseline [leader48],[notice228]: 20 test cases pass
+baseline [leader457]: 9 test cases pass
+owner-gate-asks-computer: killed by leader_question_screen_test.cpp, leader_replacement_test.cpp
+owner-gate-never-asks: killed by leader_question_screen_test.cpp, leader_replacement_test.cpp
+band-41-forced: killed by battle_screen_test.cpp, leader_replacement_test.cpp
+band-60-no-effect: killed by leader_replacement_test.cpp
+x90-before-answer: killed by leader_question_screen_test.cpp, leader_replacement_test.cpp
+x94-only-on-yes: killed by leader_question_screen_test.cpp, leader_replacement_test.cpp
+text-acting-inverted: killed by battle_screen_test.cpp, leader_question_screen_test.cpp
+notices-dropped: killed by battle_screen_test.cpp, leader_question_screen_test.cpp
+notice-for-asked-band: killed by battle_screen_test.cpp
+presented-events-repeated: killed by leader_question_screen_test.cpp
+probe-skipped: killed by leader_question_screen_test.cpp
+probe-on-live-stream: killed by leader_question_screen_test.cpp
+walk-gate-open: killed by leader_question_screen_test.cpp
+walk-end-drops-question: killed by leader_question_screen_test.cpp
+clip-keys-on-replacement: killed by leader_question_screen_test.cpp
+hit-flag-dropped: killed by leader_question_screen_test.cpp
+notice-untitled: killed by battle_screen_test.cpp
+exit-dismiss-skips-question: killed by leader_question_screen_test.cpp
+exit-dismiss-no-keeps-offer: killed by leader_question_screen_test.cpp
+walk-end-question-before-exit: killed by leader_question_screen_test.cpp
+move-due-at-61: killed by leader_question_screen_test.cpp
+move-due-below-60: killed by leader_question_screen_test.cpp
+move-due-own-leader-only: killed by leader_question_screen_test.cpp
+move-never-asks: killed by leader_question_screen_test.cpp
+move-kind1-unasked: killed by leader_question_screen_test.cpp
+move-yes-no-replace: killed by leader_question_screen_test.cpp
+move-no-moves-anyway: killed by leader_question_screen_test.cpp
+move-no-skips-fallthrough: killed by leader_question_screen_test.cpp
+move-kind1-falls-through: killed by leader_question_screen_test.cpp
+move-answer-misrouted: killed by leader_question_screen_test.cpp
+move-yes-no-withdrawal: killed by leader_question_screen_test.cpp
+ai-does-not-wait: killed by leader_question_screen_test.cpp
+== 2026-12-19 20:54 at 899cf9f: every mutant
+baseline [leader48],[notice228]: 21 test cases pass
+baseline [leader457]: 11 test cases pass
+owner-gate-asks-computer: killed by leader_question_screen_test.cpp, leader_replacement_test.cpp
+owner-gate-never-asks: killed by leader_question_screen_test.cpp, leader_replacement_test.cpp
+band-41-forced: killed by battle_screen_test.cpp, leader_replacement_test.cpp
+band-60-no-effect: killed by leader_replacement_test.cpp
+x90-before-answer: killed by leader_question_screen_test.cpp, leader_replacement_test.cpp
+x94-only-on-yes: killed by leader_question_screen_test.cpp, leader_replacement_test.cpp
+text-acting-inverted: killed by battle_screen_test.cpp, leader_question_screen_test.cpp
+notices-dropped: killed by battle_screen_test.cpp, leader_question_screen_test.cpp
+notice-for-asked-band: killed by battle_screen_test.cpp
+presented-events-repeated: killed by leader_question_screen_test.cpp
+probe-skipped: killed by leader_question_screen_test.cpp
+probe-on-live-stream: killed by leader_question_screen_test.cpp
+walk-gate-open: killed by leader_question_screen_test.cpp
+walk-end-drops-question: killed by leader_question_screen_test.cpp
+clip-keys-on-replacement: killed by leader_question_screen_test.cpp
+gun-clip-keys-on-replacement: killed by counter_battery_test.cpp
+hit-flag-dropped: killed by counter_battery_test.cpp, leader_question_screen_test.cpp
+notice-untitled: killed by battle_screen_test.cpp
+exit-dismiss-skips-question: killed by leader_question_screen_test.cpp
+exit-dismiss-no-keeps-offer: killed by leader_question_screen_test.cpp
+walk-end-question-before-exit: killed by leader_question_screen_test.cpp
+move-due-at-61: killed by leader_question_screen_test.cpp
+move-due-below-60: killed by leader_question_screen_test.cpp
+move-due-own-leader-only: killed by leader_question_screen_test.cpp
+move-never-asks: killed by leader_question_screen_test.cpp
+move-kind1-unasked: killed by leader_question_screen_test.cpp
+move-kind1-asked-before-admit: killed by leader_question_screen_test.cpp
+move-answer-skips-refusals: killed by leader_question_screen_test.cpp
+move-yes-no-replace: killed by leader_question_screen_test.cpp
+move-no-moves-anyway: killed by leader_question_screen_test.cpp
+move-no-skips-fallthrough: killed by leader_question_screen_test.cpp
+move-kind1-falls-through: killed by leader_question_screen_test.cpp
+move-answer-misrouted: killed by leader_question_screen_test.cpp
+ai-does-not-wait: BUILD FAIL
+== 2026-12-19 20:57 at 899cf9f: ai-does-not-wait
+baseline [leader48],[notice228]: 21 test cases pass
+ai-does-not-wait: killed by leader_question_screen_test.cpp
+== 2026-12-19 21:09 at 16c979e: every mutant
+baseline [leader48],[notice228]: 22 test cases pass
+baseline [leader457]: 11 test cases pass
+owner-gate-asks-computer: killed by leader_question_screen_test.cpp, leader_replacement_test.cpp
+owner-gate-never-asks: killed by leader_question_screen_test.cpp, leader_replacement_test.cpp
+band-41-forced: killed by battle_screen_test.cpp, leader_replacement_test.cpp
+band-60-no-effect: killed by leader_replacement_test.cpp
+x90-before-answer: killed by leader_question_screen_test.cpp, leader_replacement_test.cpp
+x94-only-on-yes: killed by leader_question_screen_test.cpp, leader_replacement_test.cpp
+text-acting-inverted: killed by battle_screen_test.cpp, leader_question_screen_test.cpp
+notices-dropped: killed by battle_screen_test.cpp, leader_question_screen_test.cpp
+notice-for-asked-band: killed by battle_screen_test.cpp
+presented-events-repeated: killed by leader_question_screen_test.cpp
+probe-skipped: killed by leader_question_screen_test.cpp
+probe-on-live-stream: killed by leader_question_screen_test.cpp
+walk-gate-open: killed by leader_question_screen_test.cpp
+walk-end-drops-question: killed by leader_question_screen_test.cpp
+clip-keys-on-replacement: killed by leader_question_screen_test.cpp
+gun-clip-keys-on-replacement: killed by counter_battery_test.cpp
+hit-flag-dropped: killed by counter_battery_test.cpp, leader_question_screen_test.cpp
+notice-untitled: killed by battle_screen_test.cpp
+exit-dismiss-skips-question: killed by leader_question_screen_test.cpp
+exit-dismiss-no-keeps-offer: killed by leader_question_screen_test.cpp
+walk-end-question-before-exit: killed by leader_question_screen_test.cpp
+move-due-at-61: killed by leader_question_screen_test.cpp
+move-due-below-60: killed by leader_question_screen_test.cpp
+move-due-own-leader-only: killed by leader_question_screen_test.cpp
+move-never-asks: killed by leader_question_screen_test.cpp
+move-kind1-unasked: killed by leader_question_screen_test.cpp
+move-kind1-asked-before-admit: killed by leader_question_screen_test.cpp
+move-answer-skips-refusals: killed by leader_question_screen_test.cpp
+move-yes-no-replace: killed by leader_question_screen_test.cpp
+move-no-moves-anyway: killed by leader_question_screen_test.cpp
+move-no-skips-fallthrough: killed by leader_question_screen_test.cpp
+move-kind1-falls-through: killed by leader_question_screen_test.cpp
+move-answer-misrouted: killed by leader_question_screen_test.cpp
+counter-fire-after-question: killed by leader_question_screen_test.cpp
+counter-fire-replayed: killed by leader_question_screen_test.cpp
+ai-does-not-wait: killed by leader_question_screen_test.cpp
+== 2026-12-19 21:37 at e5c0d51: every mutant
+baseline [leader48],[notice228]: 24 test cases pass
+baseline [leader457]: 13 test cases pass
+owner-gate-asks-computer: killed by leader_question_screen_test.cpp, leader_replacement_test.cpp
+owner-gate-never-asks: killed by leader_question_screen_test.cpp, leader_replacement_test.cpp
+band-41-forced: killed by battle_screen_test.cpp, leader_replacement_test.cpp
+band-60-no-effect: killed by leader_replacement_test.cpp
+x90-before-answer: killed by leader_question_screen_test.cpp, leader_replacement_test.cpp
+x94-only-on-yes: killed by leader_question_screen_test.cpp, leader_replacement_test.cpp
+text-acting-inverted: killed by battle_screen_test.cpp, leader_question_screen_test.cpp
+notices-dropped: killed by battle_screen_test.cpp, leader_question_screen_test.cpp
+notice-for-asked-band: killed by battle_screen_test.cpp
+presented-events-repeated: killed by leader_question_screen_test.cpp
+probe-skipped: killed by leader_question_screen_test.cpp
+probe-on-live-stream: killed by leader_question_screen_test.cpp
+walk-gate-open: killed by leader_question_screen_test.cpp
+walk-end-drops-question: killed by leader_question_screen_test.cpp
+clip-keys-on-replacement: killed by leader_question_screen_test.cpp
+gun-clip-keys-on-replacement: killed by counter_battery_test.cpp
+hit-flag-dropped: killed by counter_battery_test.cpp, leader_question_screen_test.cpp
+notice-untitled: killed by battle_screen_test.cpp
+exit-dismiss-skips-question: killed by leader_question_screen_test.cpp
+exit-dismiss-no-keeps-offer: killed by leader_question_screen_test.cpp
+walk-end-question-before-exit: killed by leader_question_screen_test.cpp
+move-due-at-61: killed by leader_question_screen_test.cpp
+move-due-below-60: killed by leader_question_screen_test.cpp
+move-due-own-leader-only: killed by leader_question_screen_test.cpp
+move-never-asks: killed by leader_question_screen_test.cpp
+move-kind1-unasked: killed by leader_question_screen_test.cpp
+move-kind1-asked-before-admit: killed by leader_question_screen_test.cpp
+move-answer-skips-refusals: killed by leader_question_screen_test.cpp
+move-yes-no-replace: killed by leader_question_screen_test.cpp
+move-no-moves-anyway: killed by leader_question_screen_test.cpp
+move-no-skips-fallthrough: killed by leader_question_screen_test.cpp
+move-kind1-falls-through: killed by leader_question_screen_test.cpp
+move-answer-misrouted: killed by leader_question_screen_test.cpp
+counter-fire-after-question: killed by leader_question_screen_test.cpp
+counter-fire-replayed: killed by leader_question_screen_test.cpp
+voice-after-question: killed by leader_question_screen_test.cpp
+voice-replayed: killed by leader_question_screen_test.cpp
+voice-flag-kept-on-drop: killed by leader_question_screen_test.cpp
+notice-no-timeout: killed by leader_question_screen_test.cpp
+undo-restores-leader: killed by leader_question_screen_test.cpp
+move-unseen-enemy-unasked: killed by leader_question_screen_test.cpp
+ai-does-not-wait: killed by leader_question_screen_test.cpp

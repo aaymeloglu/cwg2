@@ -76,14 +76,12 @@ struct CombatPresentationInput {
     VideoTerrain attackerHexTerrain = VideoTerrain::kGrass;
     VideoTerrain defenderHexTerrain = VideoTerrain::kGrass;
 
-    // Per-side leader-death fact. Collapsed to ONE bool per side: av.md's
+    // Per-side leader-hit fact (the wound roll hit, any band). Collapsed to ONE bool per side: av.md's
     // own per-wrapper table pins MULTIPLE "optional leaderkilled" checkpoints
     // for the SAME side within a single kMelee/kRearAttack resolution (e.g.
     // kMelee checks "attacker leaderkilled" once after Defender-fires and
-    // AGAIN after handtohand) -- a leader can only die once per attack, so
-    // at most one of those checkpoints can ever be genuinely true in the
-    // original, and this port's AttackResult-level data (a single
-    // attackerLeaderReplaced/defenderLeaderReplaced bool, combat.h) can't
+    // AGAIN after handtohand) -- and this port's AttackResult-level data (a single
+    // attackerLeaderHit/defenderLeaderHit bool, combat.h) can't
     // distinguish WHICH checkpoint would have fired. buildCombatPresentation
     // resolves this by queuing the leaderkilled clip at the LAST structural
     // checkpoint for that side in that wrapper's sequence (see its own
@@ -204,6 +202,40 @@ inline constexpr const char* kArtilleryWithdrawalText =
 
 // Artillery Duel Question (RT_STRING 50, audience 2).
 inline constexpr const char* kCounterBatteryText = "Defender: Should we counterfire the enemy's battery?";
+
+// 00462cf0's leader boxes (#48; slots from 0041a570: 0xd..0x12 hold ids 14..19, 0x181 id 384). The
+// body depends on the band and on whether the struck unit's side is g_CurrentPlayer (+0xb4 ==
+// [0x5f3164]): notice 0x78 (audience 1, title 382 "NOTICE") at health 0 (14 / acting 15, 462d83..462dc1)
+// and 1..40 (17 / acting 16, 462d11..462d58); Yes/No 0x67 (audience 2 / acting 3, title 384 "Leader
+// Replacement Question", not rendered: ConfirmModal has no title, the Charge precedent) at 41..60
+// (18 / acting 19, 462de4..462e29).
+inline constexpr const char* kLeaderKilledText =
+    "The defending general received mortal wound,\nand has been replaced by his second-in-command.";
+inline constexpr const char* kLeaderKilledActingText =
+    "The attacking general fell to a lucky shot,\nand was replaced by his aide.";
+inline constexpr const char* kLeaderWoundedActingText =
+    "The attacking general was carried back to the field hospital.\nHis replacement was sent up, double quick.";
+inline constexpr const char* kLeaderWoundedText =
+    "The defending general was gravely wounded.\nHis second-in-command has taken over.";
+inline constexpr const char* kLeaderReplacementQuestionText =
+    "Sir, our leader is badly wounded,\nand is unfit to command his men.\n"
+    "Should we send him to the hospital and replace him?";
+inline constexpr const char* kLeaderReplacementQuestionActingText =
+    "Sir, your wounds are too severe to move you or the unit.\nShould I send for your replacement?";
+// The body for a leader struck at `health` (0..60) on a unit of `side`.
+inline const char* leaderCasualtyText(int health, int side, int currentSide) {
+    const bool acting = side == currentSide;
+    if (health <= 0) return acting ? kLeaderKilledActingText : kLeaderKilledText;
+    if (health <= 40) return acting ? kLeaderWoundedActingText : kLeaderWoundedText;
+    return acting ? kLeaderReplacementQuestionActingText : kLeaderReplacementQuestionText;
+}
+
+// 00475450's move-time 0x67 (#457): body slot 0x2d (0x5e0b64) <- id 46 (41a78c), audience 3, buttons 4
+// (Yes/No), title slot 0x17f (0x5e10ac) 382 "NOTICE", not rendered (ConfirmModal has no title).
+// Keep the leading space on the third line.
+inline constexpr const char* kWoundedLeaderMoveQuestionText =
+    "Sir, you are too wounded to move anywhere\nbut the hospital. Can I call up your replacement,\n"
+    " to git the boys movin' again?";
 
 // Charge (RT_STRING 36, 37, 39, 44). Keep the trailing space on the first line of 39.
 inline constexpr const char* kChargeInsufficientMoraleText =

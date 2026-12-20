@@ -45,7 +45,7 @@ bool hexHasLiveEnemy(const BattleState& state, int hexId, int mySide) {
 bool AiTurnDriver::tick(AppContext& ctx) {
     // Visible notices block both planning and dispatch. BattleScreen filters
     // them by audience before they enter the queue (00483e50).
-    if (screen_.turnModalOpen() || screen_.awaitingArtilleryQuestion()) return true;
+    if (screen_.turnModalOpen() || screen_.awaitingAttackQuestion()) return true;
 
     if (!currentPlan_ || halfEnded_) {
         halfEnded_ = false;
@@ -329,7 +329,7 @@ void AiTurnDriver::dispatchMoveOrAttack(AppContext& ctx, const AiOrder& order, i
             // A human defender can answer after impact. The order already owns this tick.
             // Port bound (#454): the original's post-attack block (477447..477486: order 8 with
             // MP >= 2, else the walk at 4774a8) is not ported; re/notes/ai.md has the pins.
-            if (r.ok || screen_.awaitingArtilleryQuestion()) return;
+            if (r.ok || screen_.awaitingAttackQuestion()) return;
         }
         if (tryAdjacentAttack(ctx, unitIdx, targetHex)) return;
     }
@@ -362,7 +362,7 @@ bool AiTurnDriver::tryAdjacentAttack(AppContext& ctx, int unitIdx, int targetHex
         // citation just above; this attempt's own modal (or its overwrite of
         // a prior failed attempt's modal) is left for the human.
         const AttackResult r = screen_.devIssueAttack(ctx, nc, nr);
-        if (r.ok || screen_.awaitingArtilleryQuestion()) return true;
+        if (r.ok || screen_.awaitingAttackQuestion()) return true;
     }
     return false;
 }

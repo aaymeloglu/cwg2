@@ -172,6 +172,11 @@ struct BattleScreenTestApi {
     static const ConfirmModal* artilleryQuestionModal(const BattleScreen& s) {
         return confirmSlot(s, BattleScreen::ModalKind::kArtilleryQuestion);
     }
+    // #48: 0x67, the Leader Replacement Question.
+    static const ConfirmModal* leaderQuestionModal(const BattleScreen& s) {
+        return confirmSlot(s, BattleScreen::ModalKind::kLeaderQuestion);
+    }
+    static StdRng& rngForTest(BattleScreen& s) { return s.rng_; }
     static bool indirectFireModalOpen(const BattleScreen& s) {
         return isOpen(s, BattleScreen::ModalKind::kIndirectFire);
     }
