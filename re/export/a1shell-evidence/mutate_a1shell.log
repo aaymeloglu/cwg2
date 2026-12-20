@@ -1,0 +1,20 @@
+== 2026-12-20 16:33 at 02da292: every mutant
+baseline [a1shell]: 5 test cases pass
+notices-flushed-before-29: killed by battle_screen_test.cpp
+29-for-A0-only: killed by battle_screen_test.cpp
+29-from-A0-kind-after-all: killed by battle_screen_test.cpp
+A1-slot-skipped: killed by battle_screen_test.cpp
+A1-before-A0: killed by battle_screen_test.cpp
+A0-clip-from-presentation-kind: killed by battle_screen_test.cpp
+A1-clip-dropped: killed by battle_screen_test.cpp
+A1-clip-any-entry: killed by battle_screen_test.cpp
+A1-clip-A0-type: killed by battle_screen_test.cpp
+retreat-clip-start-hex: killed by battle_screen_test.cpp
+rout-clip-own-hex: killed by battle_screen_test.cpp
+rout-clip-ignores-flight-exit: killed by battle_screen_test.cpp
+destroy-loses-to-break: killed by battle_screen_test.cpp
+builder-A1-not-appended: killed by presentation_test.cpp
+builder-A1-before-A0: killed by presentation_test.cpp
+builder-leaderkilled-A1-type: killed by presentation_test.cpp
+log-A1-dropped: killed by melee_log_test.cpp
+log-any-non-A0-entry: killed by melee_log_test.cpp
