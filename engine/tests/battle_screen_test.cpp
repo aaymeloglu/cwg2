@@ -3140,6 +3140,56 @@ TEST_CASE("The counter-fire clip follows the counter-battery block (48ee06, #11)
     CHECK(in.counterFire[1].attackerLeaderKilled);
 }
 
+TEST_CASE("A counter-battery Yes shows the gun's fire and impact after the attacker's (490e57..4911c7, #308)",
+          "[duel308]") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    pressEnter(s, h.ctx);
+    AttackResult r;
+    r.ok = true;
+    r.dispatch = CombatDispatch::kRangedMutual;
+    r.attackerIdx = 0;
+    r.attackerHexIdAtStart = 101;
+    r.defenderHexIdAtStart = 102;
+    for (const bool fired : {false, true}) {
+        CAPTURE(fired);
+        r.counterBatteryFired = fired;
+        const int attacks = BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kAttack);
+        const int impacts = BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kArtyShellImpact);
+        s.presentAttackResult(h.ctx, r);
+        auto shot = BattleScreenTestApi::rangedShot(s);
+        REQUIRE(shot);
+        CHECK(shot->from == 101);
+        CHECK(shot->target == 102);
+        CHECK_FALSE(shot->counterFire);
+        s.update(h.ctx, .300);
+        s.update(h.ctx, .300);
+        shot = BattleScreenTestApi::rangedShot(s);
+        if (fired) {
+            // The gun's muzzle on the final hex, the burst on the attacker's hex [0x4f9ed4], both voices the
+            // attacker's ([0x5e1730]) with their 300 ms waits (49100a, 4911c7).
+            REQUIRE(shot);
+            CHECK(shot->unitIdx == 0);
+            CHECK(shot->from == 102);
+            CHECK(shot->target == 101);
+            CHECK(shot->counterFire);
+            CHECK_FALSE(shot->impact);
+            CHECK(BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kAttack) == attacks + 2);
+            CHECK(BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kArtyShellImpact) == impacts + 1);
+            s.update(h.ctx, .300);
+            REQUIRE(BattleScreenTestApi::rangedShot(s));
+            CHECK(BattleScreenTestApi::rangedShot(s)->impact);
+            CHECK(BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kArtyShellImpact) == impacts + 2);
+            s.update(h.ctx, .300);
+        }
+        CHECK_FALSE(s.shellAnimating());
+        CHECK(BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kAttack) == attacks + (fired ? 2 : 1));
+        CHECK(BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kArtyShellImpact) == impacts + (fired ? 2 : 1));
+        pressEnter(s, h.ctx);
+    }
+}
+
 TEST_CASE("Stage 52 #279: a defender's Retreat clip takes the terrain of the hex it broke on, an attacker's the "
           "hex 00498990 placed it on [RE 498f58..498f61 00403650(unit, [0x519e70], 2); 498b38 00403650(A, edi, 2)]",
           "[stage52]") {

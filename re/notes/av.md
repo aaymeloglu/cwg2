@@ -568,9 +568,18 @@ action 3 (`4909b5`), draws the muzzle through `004b4530` (`4909e7`), presents
 hex (`490a39`), draws the burst through `00443730` (`490b72`), plays action 7
 (`490b84`) and waits 300 ms (`490bc1`). Only then does it test the target for
 question 0x69 (`490bc9`). The indirect-fire confirmation 0x77 precedes both
-phases. After a counter-battery Yes (0x6b, `[004f9ee4]` at `490e4d`) a
-second pair runs at `490f9b..4911c7`; the port asks 0x6b (#11) but does not
-draw that pair.
+phases. After a counter-battery Yes (0x6b, `[004f9ee4]` at `490e4d`; gate
+`490e57..490e66`) a second pair runs at `490e6c..4911c7`, before `0048e740`.
+It centers on the final hex (`490e79`) and draws the muzzle there, mirrored:
+current player 0 shifts left with `4f2cd4`, player 1 right with `4f2cd8`
+(`4910f4..49114a`). It plays action 3 with `[005e1730]`, the attacker's voice
+(`490f9b`), and waits 300 ms (`49100a`). Then it centers on the attack-from
+hex `[004f9ed4]` (`491023`), which `490509` set to the attacker's `+0x8c`. It
+draws the burst there (`491178`), plays action 7 (`49118a`) and waits 300 ms
+(`4911c7`). The port queues this pair when `AttackResult::counterBatteryFired`
+is set (#308). Like the first pair, it does not port the `0044a790` selects
+(`490f46`, `49109f`). The copy in `00496490` (`49694d`) runs only in network
+play (`g_NetPlayerCount >= 2`).
 
 - `0044f3f0` loads MOUSE01.LBM into `005f3dc4`. `00454bb0` cuts the keyed
   muzzle sprites through `00455ce0` (`454c18..454ca8`), and `004b4950` binds

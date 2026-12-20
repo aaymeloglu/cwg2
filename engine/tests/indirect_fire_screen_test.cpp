@@ -703,6 +703,9 @@ TEST_CASE("A human defender answers 0x6a, then 0x6b unless it withdrew, after th
         }
         CHECK_FALSE(s.awaitingArtilleryQuestion());
         CHECK_FALSE(BattleScreenTestApi::artilleryQuestionModal(s));
+        // A Yes draws the gun's own fire and impact (490e57..4911c7, #308) before the combat's presentation.
+        CHECK(s.shellAnimating() == answers.counterfire);
+        test::finishShell(s, h.ctx);
         CHECK_FALSE(s.shellAnimating());
         CHECK(units[0].fired);
         CHECK(units[0].supply == 7);
@@ -710,7 +713,8 @@ TEST_CASE("A human defender answers 0x6a, then 0x6b unless it withdrew, after th
         CHECK(units[1].supply == (answers.withdraw ? 6 : answers.counterfire ? 7 : 8));
         CHECK((units[1].hexId != 509) == answers.withdraw);
         CHECK((units[0].men < menBefore) == answers.counterfire);
-        CHECK(BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kArtyShellImpact) == 1);
+        CHECK(BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kArtyShellImpact) ==
+              (answers.counterfire ? 2 : 1));
     }
 }
 
