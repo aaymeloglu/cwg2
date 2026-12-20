@@ -16,3 +16,15 @@ gate-no-click: killed by battle_screen_test.cpp
 strip-covers-overview: killed by battle_screen_test.cpp
 strip-catches-overview-drag: killed by battle_screen_test.cpp
 strip-everywhere: killed by battle_screen_test.cpp
+== 2026-12-19 19:01 at 21f5c9e: every mutant
+baseline [hud405],[battle_screen],[menu249]: 32 test cases pass
+gate-dropped: killed by battle_screen_test.cpp
+gate-every-half: killed by battle_screen_test.cpp
+gate-no-hover: killed by battle_screen_test.cpp
+gate-no-click: killed by battle_screen_test.cpp
+gate-spares-strip: killed by battle_screen_test.cpp
+gate-spares-map-right-click: killed by battle_screen_test.cpp
+gate-spares-menu-bar: killed by battle_screen_test.cpp
+overview-rect-not-exempt: killed by battle_screen_test.cpp
+overview-drag-not-exempt: killed by battle_screen_test.cpp
+edge-scroll-stops-on-computer-half: killed by battle_screen_test.cpp
