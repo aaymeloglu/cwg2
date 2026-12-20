@@ -9975,6 +9975,13 @@ the original.
      `0x519e5c` (`48f02a`). Hot lead (`48f05b`, `48f070`) and the leader
      history (`48f080..48f0a4`) take A1. A hit on A1's leader still
      queues the leaderkilled clip on A0 (`48f0d9`).
+   - Marker: when `00462700`'s fraction exceeds 0.1 (`[0x4ea488]`),
+     `48f016..48f022` runs `004b7ec0([esi+8], [0x519e74], 0)`. `esi` is
+     the gun's defender-slot pointer (from `0x519e30`, `48edac`), so it
+     marks `[0x519e38 + 4·gunSlot]`, not slot j: A0 for a gun in slot 0,
+     and for a gun in slot 1 `0x519e3c`, which is A1 or, with one slot,
+     the stale cell. It writes only the attacker hex's display id. The
+     port models no `004b7ec0`.
    - Check (`48f25b..48f330`) runs only when a Range > 1 defender stood
      (`48f251`). It handles A0 completely, then A1, against the same
      D[L18]. Each slot gets CR 0x1c (`48f28c`), then `00463df0`. A rout

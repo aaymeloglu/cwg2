@@ -80,3 +80,27 @@ builder-leaderkilled-A1-type: killed by presentation_test.cpp
 log-A1-dropped: killed by melee_log_test.cpp
 log-A1-labelled-A0: killed by melee_log_test.cpp
 log-destroy-ignored: killed by melee_log_test.cpp
+== 2026-12-20 17:27 at 5f3293a: every mutant
+baseline [a1shell]: 7 test cases pass
+notices-flushed-before-29: killed by battle_screen_test.cpp
+flights-flushed-at-first-slot: killed by battle_screen_test.cpp
+29-for-A0-only: killed by battle_screen_test.cpp, indirect_fire_screen_test.cpp
+29-from-A0-kind-after-all: killed by battle_screen_test.cpp, indirect_fire_screen_test.cpp
+A1-slot-skipped: killed by battle_screen_test.cpp, indirect_fire_screen_test.cpp
+A1-before-A0: killed by battle_screen_test.cpp
+A0-clip-from-presentation-kind: killed by battle_screen_test.cpp
+A1-clip-dropped: killed by battle_screen_test.cpp, indirect_fire_screen_test.cpp
+A1-clip-any-entry: killed by battle_screen_test.cpp
+A1-clip-A0-type: killed by battle_screen_test.cpp
+retreat-clip-start-hex: killed by battle_screen_test.cpp
+rout-clip-own-hex: killed by battle_screen_test.cpp
+rout-clip-ignores-flight-exit: killed by battle_screen_test.cpp
+destroy-loses-to-break: killed by battle_screen_test.cpp
+builder-A1-not-appended: killed by indirect_fire_screen_test.cpp, presentation_test.cpp
+builder-A1-before-A0: killed by presentation_test.cpp
+builder-leaderkilled-A1-type: killed by presentation_test.cpp
+log-A1-dropped: killed by indirect_fire_screen_test.cpp, melee_log_test.cpp
+log-A1-labelled-A0: killed by indirect_fire_screen_test.cpp, melee_log_test.cpp
+log-destroy-ignored: killed by melee_log_test.cpp
+screen-human-6b-not-forwarded: killed by indirect_fire_screen_test.cpp
+screen-ai-6b-not-forwarded: killed by indirect_fire_screen_test.cpp

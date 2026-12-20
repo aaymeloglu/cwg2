@@ -11,6 +11,7 @@
 #include "rules/battle_state.h"
 #include "rules/indirect_fire.h"
 #include "rules/presentation.h"
+#include "shell/combat_log.h"
 #include "shell/prefs.h"
 #include "shell/headless_battle.h"
 #include "shell/screens/ai_turn_driver.h"
@@ -783,4 +784,97 @@ TEST_CASE("Hotseat shows both artillery questions to the defending player after 
     CHECK(units[0].men < menBefore);
     CHECK(units[1].supply == 7);
     CHECK(BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kArtyShellImpact) == 1);
+}
+
+TEST_CASE("#11: a counter-battery Yes from a two-unit attacker hex brings the stack mate in as A1 through the "
+          "screen, from the human defender's answer and from the computer's roll; the mate withdraws on screen "
+          "[RE 490e4d, 477711; 49601e..4960b8; 498b21..498b53]",
+          "[a1shell]") {
+    // The battery (0) and its stack mate (2) share 505, both already withdrawing (+0xac 1). The gun at 509 is
+    // predicted to break, so neither slot is checked (48f251) and each resolves from its seed: A0 is forced to
+    // rout (the mate still stands on its hex, 4dcaa5), then A1 is admitted on 505 and withdraws, which shows
+    // string 29 (498b40..498b53) and queues A1's Retreat clip (498b38). With no A1, neither appears.
+    struct Run {
+        std::vector<std::string> brk;
+        std::vector<std::string> clips;
+        bool withdrew = false;
+    };
+    const auto run = [](bool computerGun, bool yes) {
+        Harness h(kWeaponTextIndirect);
+        // A side-0 Retreat row on Grass: only an attacker slot's withdrawal can play it.
+        test::writeTextFile(h.dir / "SPREAD" / "VIDEO.TXT", test::kVideoText + "1\t0\t9\t2\t0\tRetreat.smk\r\n");
+        test::TempDir dir("a1_screen");
+        CombatLog log;
+        REQUIRE(log.open(dir / "combat.log", "# header"));
+        h.ctx.combatLog = &log;
+        Run out;
+        h.ctx.playClip = [&](const std::string& name) { out.clips.push_back(name); };
+        auto m = makeArtilleryModel(505, false, {509}, {505});
+        for (UnitRecord& rec : m.set.roster.units) rec.name = "u" + std::to_string(rec.id);
+        m.state.aiControlled = {false, computerGun};
+        m.state.units[1].weaponIdx = m.state.units[0].weaponIdx;
+        // The battery takes the mate's class-4 type: a deployed class-7 gun is re-placed on its own hex.
+        m.state.units[0].unitTypeIdx = m.state.units[2].unitTypeIdx;
+        for (auto& u : m.state.units) {
+            u.formation = 1;
+            u.stat7 = u.stat8 = u.stat9 = u.stat10 = u.stat11 = 95;
+        }
+        m.state.units[1].stat8 = 1;  // the gun's prediction breaks
+        m.state.units[0].outcomeCode = m.state.units[2].outcomeCode = 1;
+        // The computer stays at 0x6a and answers 0x6b with `yes` (477711..477733: Yes while rand()*100 >> 15 <= 90).
+        uint32_t seed = 1;
+        if (computerGun) {
+            const auto fits = [&](uint32_t sd) {
+                StdRng rng(sd);
+                if (rng.roll(0, 32767) >= 31458) return false;
+                return (rng.roll(0, 32767) * 100 >> 15 <= 90) == yes;
+            };
+            seed = 0;
+            while (seed < 1000 && !fits(seed)) ++seed;
+            REQUIRE(seed < 1000);
+        }
+        BattleScreen s(std::move(m), seed);
+        enterWithGunSelected(s, h);
+        REQUIRE(s.model().selectedUnit == 0);
+        REQUIRE(s.model().state.unitsAt(505).size() == 2);
+        s.devIssueAttack(h.ctx, 5, 9);
+        test::finishShell(s, h.ctx);
+        if (!computerGun) {
+            REQUIRE(BattleScreenTestApi::artilleryQuestionModal(s));
+            REQUIRE(BattleScreenTestApi::artilleryQuestionModal(s)->message() == kArtilleryWithdrawalText);
+            s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // the guns stay
+            REQUIRE(BattleScreenTestApi::artilleryQuestionModal(s));
+            REQUIRE(BattleScreenTestApi::artilleryQuestionModal(s)->message() == kCounterBatteryText);
+            s.handleEvent(h.ctx, UiEvent::key(yes ? UiKey::Enter : UiKey::Escape));
+        }
+        CHECK_FALSE(s.awaitingArtilleryQuestion());
+        REQUIRE(s.model().state.units[0].fired);
+        for (int i = 0; i < 64; ++i) {  // drain the walks, notices and clips
+            test::finishWalks(s, h.ctx);
+            if (s.turnModalOpen()) {
+                out.withdrew |= BattleScreenTestApi::turnModalText(s).find(kAttackersWithdrewText) != std::string::npos;
+                test::pressEnter(s, h.ctx);
+            } else {
+                s.update(h.ctx, 0.05);
+            }
+        }
+        // BRK labels each attacker slot by secondAttackerIdx (combatLogUnitLabel; "?" for -1).
+        for (const std::string& line : test::readLines(dir / "combat.log"))
+            if (line.starts_with("BRK|")) out.brk.push_back(line.substr(line.find("|side=")));
+        return out;
+    };
+    using V = std::vector<std::string>;
+    for (const bool computerGun : {false, true}) {
+        CAPTURE(computerGun);
+        const Run yes = run(computerGun, true);
+        CHECK(yes.brk == V{"|side=att|unit=0(u1)|outcome=rout|toHex=504",
+                           "|side=att|unit=2(u3)|outcome=retreat|toHex=505",
+                           "|side=def|unit=1(u2)|outcome=rout|toHex=510"});
+        CHECK(yes.withdrew);
+        CHECK(std::ranges::count(yes.clips, "Retreat.smk") == 1);
+        const Run no = run(computerGun, false);
+        CHECK(no.brk == V{"|side=att|unit=0(u1)|outcome=rout|toHex=504", "|side=def|unit=1(u2)|outcome=rout|toHex=510"});
+        CHECK_FALSE(no.withdrew);
+        CHECK(std::ranges::count(no.clips, "Retreat.smk") == 0);
+    }
 }

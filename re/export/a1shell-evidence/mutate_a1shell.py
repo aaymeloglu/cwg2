@@ -1,6 +1,6 @@
 """Mutation check for #11 ruling B, Lane B (shell presentation of the second attacker slot A1): the per-slot
-00498990 notices and string 29, the per-slot outcome clips, and A1's combat-log BRK line. Each mutant must fail
-a test under its filter.
+00498990 notices and string 29, the per-slot outcome clips, A1's combat-log BRK line, and the screen's 0x6b
+answers reaching resolveAttack. Each mutant must fail a test under its filter.
 Usage: mutate_a1shell.py <tree> [mutant-name ...]   (no names: every mutant)
 <tree> is a worktree with its own build/. Results append to mutate_a1shell.log."""
 import datetime, pathlib, re, subprocess, sys
@@ -33,6 +33,9 @@ LOGLABEL = "        const std::string& label = slot.unitIdx == result.attackerId
 SLOTA1 = "    add(result.secondAttackerIdx, result.secondAttackerOutcomeKind);\n"
 SLOTSD = "        if (kind == CombatOutcomeKind::kSurrenderDestroy) {\n"
 SLOTS = "engine/src/rules/combat.cpp"
+BSA = "engine/src/shell/screens/battle_screen_attack.cpp"
+HUMAN6B = "        order.options.counterBattery = yes;\n"
+AI6B = "        opts.counterBattery = aiCounterBattery(rng_);\n"
 
 MUTANTS = {
     # queueAttackRetreats: 00498990 per slot (48f42f..48f4cf), its notices then string 29 (498b21..498b53)
@@ -64,6 +67,9 @@ MUTANTS = {
     "log-A1-dropped": (F, [(SLOTS, SLOTA1, "")]),
     "log-A1-labelled-A0": (F, [(LOG, LOGLABEL, LOGLABEL.replace("? attackerLabel : secondAttackerLabel", "? attackerLabel : attackerLabel"))]),
     "log-destroy-ignored": (F, [(SLOTS, SLOTSD, SLOTSD.replace("if (kind", "if (false && kind"))]),
+    # BattleScreenInput: the human's 0x6b Yes (490e4d) and the computer's roll (477711) reach resolveAttack
+    "screen-human-6b-not-forwarded": (F, [(BSA, HUMAN6B, "        order.options.counterBattery = false;\n")]),
+    "screen-ai-6b-not-forwarded": (F, [(BSA, AI6B, "        (void)aiCounterBattery(rng_);\n")]),
 }
 names = only or list(MUTANTS)
 unknown = [n for n in names if n not in MUTANTS]
