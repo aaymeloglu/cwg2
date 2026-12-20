@@ -9982,6 +9982,9 @@ the original.
      throughout (`4989b8`, `498a7b`, `498b21`, `498bb4`) from hex
      `[0x519e74]`. `004dca30` refuses an occupancy of 2 (`4dcaa5`), so
      the own-hex probe fails while both units are still on the hex.
+     An A0 the duel destroyed has not been taken off the hex by then, so
+     it counts too. Port bound: the port evicts a unit when its
+     men reach 0 (`applyCasualtySeverity`), so A1 sees occupancy 1 there.
    - Strip (`48f51b`): every attacker slot must be non-zero.
    - `00462190` copies each slot's record (`4621b0..4621f8`). It weighs
      each slot's casualty ratio (`0x519e58 + 4j`: `46224a..4622a7`,

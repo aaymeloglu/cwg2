@@ -565,6 +565,11 @@ TEST_CASE("The duel hits both slots: A0 x1.25 and A1 x0.25 of A0's rounded amoun
         BattleModel model = stackedDuelModel(fx);
         check(model, /*mateHalved=*/false);
     }
+    SECTION("a seeded mate's losses use its own slot outcome, not A0's (48efee)") {
+        BattleModel model = stackedDuelModel(fx);
+        model.state.units[kMateIdx].outcomeCode = 1;
+        check(model, /*mateHalved=*/false);
+    }
     SECTION("with two defenders DO[1] is the second defender's prediction") {
         BattleModel model = stackedDuelModel(fx, {{2001, 1, kGunHex, 9001, 501, 3000}});
         model.state.units[3].stat8 = 1;  // D1, Range 0: predicted to break, never fires
@@ -594,6 +599,45 @@ TEST_CASE("A1 is checked after A0 against the same gun, each after CR 0x1c (48f2
     CHECK(r.attackerBreaks[1].kind == CombatOutcomeKind::kRout);
     CHECK(model.state.units[kMateIdx].outcomeCode == 2);
     CHECK(model.state.units[kMateIdx].formation == 0);  // 48f450
+}
+
+TEST_CASE("A0's rout check lands before A1's, so its side history can tip A1 (48f25b)", "[a1]") {
+    DuelFixture fx;
+    // Both slots weak and far outnumbered, so routCheck's 4:1 ratio passes for each and its score decides (> 89
+    // stands). A0 has no leader and routs. A1's leader (u8 80) leaves A1's score at 57 + stat9 under the duel's
+    // org damage, and its history sets stat9 at the check: 32 (routs) or 33 (stands). A0's rout check charges the
+    // side -3 history (00467c80) before A1's CR 0x1c, which is the difference.
+    const auto run = [&](int mateHistory) {
+        BattleModel model = stackedDuelModel(fx);
+        auto& st = model.state;
+        LeaderState leader;
+        leader.u6 = leader.u7 = 60;
+        leader.u8 = 80;
+        st.leaders.push_back(leader);
+        auto& a0 = st.units[0];
+        auto& mate = st.units[kMateIdx];
+        mate.leaderIdx = int(st.leaders.size()) - 1;
+        a0.stat7 = a0.stat8 = 2;
+        a0.stat10 = a0.stat11 = 0;
+        mate.stat7 = mate.stat8 = 17;
+        mate.stat10 = mate.stat11 = 50;
+        mate.historyStat = mateHistory;
+        const AttackResult r = attack(fx, st, /*counterBattery=*/true);
+        REQUIRE(r.ok);
+        REQUIRE(r.secondAttackerIdx == kMateIdx);
+        REQUIRE(st.units[0].stat7 == 1);  // A0's rout store (48f2a7)
+        return st.units[kMateIdx];
+    };
+    SECTION("at 15, A0's -3 brings A1's stat9 to 32: its rout check routs it and stores stat7 1") {
+        const BattleUnit mate = run(15);
+        CHECK(mate.stat7 == 1);
+        CHECK(mate.outcomeCode == 2);
+    }
+    SECTION("at 16 A1 holds its rout check even after A0's -3; 00463f20 then routs it without the store") {
+        const BattleUnit mate = run(16);
+        CHECK(mate.stat7 == 4);
+        CHECK(mate.outcomeCode == 2);
+    }
 }
 
 TEST_CASE("A1's 00498990(1): occupancy 2 refuses the own hex while A0 is still there (4dcaa5, 498a5c..498a7b)",
@@ -741,4 +785,31 @@ TEST_CASE("The report's Firepower row sums both attacker slots (4961fd..496280, 
     in.attackerIdx = 0;
     in.secondAttackerIdx = kMateIdx;
     CHECK(reportFirepowerSums(in, {}).attacker == battery + mate);
+}
+
+TEST_CASE("A trapped A1 counts in 0048f7a0 (48f93e) and the tail deletes it (48f6ad / 48f6b7); only A0 steps +0xd4 "
+          "(48f65b)", "[a1]") {
+    DuelFixture fx;
+    BattleModel model = stackedDuelModel(fx);
+    auto& st = model.state;
+    gunWillNotStand(st);
+    // A routed mate whose flee target is its own hex: the rout flight deletes it early (4977c9..497855).
+    auto& mate = st.units[kMateIdx];
+    mate.outcomeCode = 2;
+    mate.fleeMode = 2;
+    mate.fleeTargetHexId = kAttackerHex;
+    const int batteryCounter = st.units[0].combatCounter;
+    const int mateCounter = mate.combatCounter;
+    const AttackResult r = attack(fx, st, /*counterBattery=*/true);
+    REQUIRE(r.ok);
+    REQUIRE(r.secondAttackerIdx == kMateIdx);
+    REQUIRE(st.units[0].outcomeCode == 0);
+    CHECK(mate.outcomeCode == kOutcomeRemoved);
+    CHECK(st.removedFromRoster(mate));
+    const int batteryLost = 1000 - st.units[0].men;
+    const int mateHeld = 1000 - (r.attackerCasualties - r.attackerTrappedStrength - batteryLost);
+    CHECK(r.attackerTrappedStrength == organizationStrength(mate.stat7, mate.stat8, mateHeld));
+    CHECK(r.attackerTrappedStrength > 0);
+    CHECK(st.units[0].combatCounter == batteryCounter + 1);
+    CHECK(mate.combatCounter == mateCounter);
 }

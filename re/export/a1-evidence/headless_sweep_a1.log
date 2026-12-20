@@ -1,4 +1,5 @@
-# fix/a1 Lane A (A1 rules) on adb6e8f
+# fix/a1 Lane A (A1 rules) on 1853e29
+# Every difference from re/export/pontoon-evidence/headless_sweep_pontoon.log is A1's (#470): Task 0 alone swept identical, and #471 is sweep-neutral.
 == 62_EAST_0
 battle 1 KernH: turn 23, column 4 (Minor Defeat), vp 847/1992 -> next McDl4H; army 231 orgs, 249 leaders; interlude: max counter 28, 39 leaders (246), 35 orgs (f10 26, f9 -102)
 battle 2 McDl4H: turn 17, column 1 (Major Victory), vp 2126/528 -> next FtRoy2H; army 266 orgs, 293 leaders; interlude: max counter 26, 32 leaders (204), 32 orgs (f10 28, f9 -62)

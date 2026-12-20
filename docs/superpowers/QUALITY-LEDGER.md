@@ -610,3 +610,14 @@ players' pumps; S7-4 stays WATCH (neither `play()` changed).
 - P333-R3: `placeStream` and `placeRail` are the same shape (TRANSFX test, no-sides drop with the bit
   cleared, row loop, `place`, code write-back, trees retile) and differ only in the bit, the code field
   and the row tests. Fold them together, or onto P333-R2's helper.
+
+## #470 (A1) deferred refactors (open; fold in at the next touch of the file)
+
+- A470-R1: `AttackResult::AttackerBreak` and `DefenderBreak` (`rules/combat.h`) carry the same unit, kind,
+  retreat hex, fled flag and rout-flight/notice watermarks. Give both one `SlotBreak` type.
+- A470-R2: `secondAttackerIdx` lives in both `AttackStepInputs` (`rules/attack_steps.h`) and `AttackResult`.
+  Keep one source: the result, with the steps reading it from there, or the inputs with the result copying it
+  once at the end.
+- A470-R3: `AttackStepInputs::secondAttackerCasualties` is an output accumulator inside the inputs struct
+  (written by `resolveCounterBattery`, read by the 00462190 ratio). Move it to the result or a local the
+  resolver returns.

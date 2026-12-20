@@ -28,6 +28,9 @@ STRIP = "                broken.attacker = false;\n"
 RATIO = "            attackerCasualtyRatios.push_back(\n"
 WEIGHT = "            attackerOutcomes.push_back({mateMen, broken->secondAttackerKind});\n"
 SUM = "    if (in.secondAttackerIdx >= 0) sums.attacker += term(in.secondAttackerIdx);\n"
+LOOP = "    for (size_t j = 0; j < slotUnits.size(); ++j) {\n        if (!slotStands[j] || !standingOpponent) continue;\n"
+SEV = "SeverityInputs{.victimSlotOutcome = attackerSlotOutcomes[j]}"
+TRAP = "    if (in.secondAttackerIdx >= 0) result.attackerTrappedStrength += trappedStrength(in.secondAttackerIdx);\n"
 
 MUTANTS = {
     # 49601e..4960b8: the stack mate on this attack's own Yes only (DEVIATION #470)
@@ -46,6 +49,10 @@ MUTANTS = {
     "a1-ratio-missing": (F, [(COMBAT, RATIO, "            if (false) attackerCasualtyRatios.push_back(\n")]),
     "a1-weight-missing": (F, [(COMBAT, WEIGHT, "")]),
     "a1-report-sum-missing": (F, [(STEPS, SUM, "")]),  # 48f914
+    "a1-check-before-a0": (F, [(COMBAT, LOOP, LOOP.replace("for (size_t j = 0; j < slotUnits.size(); ++j) {",
+                                                           "for (size_t jj = slotUnits.size(); jj-- > 0;) { const size_t j = jj;"))]),  # 48f25b
+    "a1-severity-uses-a0-slot": (F, [(COMBAT, SEV, SEV.replace("[j]", "[0]"))]),  # 48efee
+    "a1-trapped-strength-missing": (F, [(COMBAT, TRAP, "")]),  # 48f93e
 }
 
 names = only or list(MUTANTS)

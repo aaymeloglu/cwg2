@@ -1729,7 +1729,9 @@ BrokenSides resolveFireExchange(AttackStepInputs& in, const AttackOptions& opts,
     // 48f42f..48f4cf, A0 then A1: a non-zero attacker slot, from the check or the seed when the check did not run.
     // The flat -1 was charged before the morale loop, so a withdrawal takes min(2, what is left). 00498990(j)
     // relocates slot j from the attacker's hex; while both slots are still on it, 004dca30 refuses the own-hex
-    // probe (occupancy 2, 4dcaa5).
+    // probe (occupancy 2, 4dcaa5). Port bound: the original does not take an A0 the duel destroyed off the hex
+    // before this, so it still counts there and A1's own-hex probe is refused; the port evicts every unit at 0
+    // men when the casualties land (applyCasualtySeverity), so A1 sees occupancy 1.
     if (result.dispatch == CombatDispatch::kRangedMutual) {
         broken.attacker = true;  // 48f50d..48f534: every attacker slot non-zero
         for (size_t j = 0; j < slotUnits.size(); ++j) {

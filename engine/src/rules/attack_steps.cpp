@@ -69,7 +69,7 @@ CasualtyResult applyShotCasualties(AttackStepInputs& in, int shooterIdx, int vic
                                         in.tables.weapons, in.rng);
     if (result.leaderRolled)
         applyLeaderHistory(in.state, victim, in.state.units[size_t(shooterIdx)], in.state.leaders[size_t(leaderIdx)],
-                           victimIdx == in.attackerIdx);
+                           victimIdx == in.attackerIdx || victimIdx == in.secondAttackerIdx);
     return result;
 }
 
