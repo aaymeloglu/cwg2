@@ -1441,7 +1441,7 @@ TEST_CASE("[corpus] Radford's REAL 18 MP, on the UNTOUCHED BULL1 turn-1 placemen
     REQUIRE(radford >= 0);  // [INV]
     REQUIRE(st.units[size_t(radford)].mp == 18);  // [INV] Radford's real BULL1.UDT movePoints
 
-    // STAGE 10 TASK 2b (closes the GH #15 over-blocking gap Task 2's own
+    // STAGE 10 TASK 2b (the #15 over-blocking gap Task 2's own
     // sibling test used to isolate via eviction -- see this file's own git
     // history for the prior "ISOLATION" workaround): BULL1's real turn-1
     // placement stations THREE Confederate Infantry (Stack 1, same as

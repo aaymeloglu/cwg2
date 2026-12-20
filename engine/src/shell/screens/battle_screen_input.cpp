@@ -558,21 +558,15 @@ std::optional<AttackResult> BattleScreenInput::handleMapLeftClick(int x, int y) 
             hud_.toggleAllRows(model_.state.currentSide);
             return std::nullopt;
         }
-        // FRIENDLY-occupied hex. Pass 4 (owner's rule): route to a MOVE when
-        // it's a legal move destination -- a legal 2-unit STACK. orders.md §3's
-        // pinned stacking gate is an occupancy CAP OF 2, class-agnostic:
-        // state_MoveStepLegalCost (0045e900) returns 99999 (blocked) only once a
-        // hex already holds 2 units (unless enemy-occupied), with NO class-pair
-        // constraint -- so a hex holding ONE friendly unit is a legal stack
-        // destination, and the owner's stated arty+non-arty pairs are a subset
-        // of that cap. Delegate the legality to moveRange_ (the cached
-        // legalMoves result, which already applies that same gate via
-        // rules::stepCost) rather than re-deriving stacking in the input layer;
-        // a friendly hex NOT in range stays INERT (the pass-3 guarantee: no
-        // confusing "No path" rejection hint, and right-click remains the
-        // select gesture). The selected unit's OWN hex sits in moveRange_ at
-        // cost 0 but is never a move (a self-stack) -- excluded via hexId !=
-        // selHex.
+        // FRIENDLY-occupied hex: a move when the hex is in moveRange_ (the
+        // cached legalMoves), else inert. 004161e0 tests the Stack pair first
+        // (416a20: 0045cd40 -> 00475a20 -> 004dca30 flag 0) and refuses
+        // silently (416b7a -> 416bfb). legalMoves already leaves out the hexes
+        // that test refuses (movement.h, orders.md "RESOLVED (#15)"). Not
+        // ported: a hex that passes the pair test but is out of reach plays
+        // No_sir in the original (0045bd70 with the feedback flag set; kind 1
+        // skips the 416958 clear); here it is inert. The selected unit's own
+        // hex is in moveRange_ at cost 0 but is never a move (hexId != selHex).
         if (model_.selectedUnit) {
             const int selHex = model_.state.units[size_t(*model_.selectedUnit)].hexId;
             const std::unordered_map<int, int>* range = moveRangePtr();

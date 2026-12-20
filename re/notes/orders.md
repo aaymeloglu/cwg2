@@ -973,7 +973,9 @@ paraphrased via this file's own §3 summary — `state_ValidateMoveOrder`
   unit's class before choosing move-vs-attack-vs-inert. A friendly hex
   ALWAYS attempts a move (subject to `state_ValidateMoveOrder`'s legality,
   which bottoms out in the already-fully-read `state_MoveStepLegalCost`) —
-  there is no separate "class pair says redirect to data panel" branch. The
+  there is no separate "class pair says redirect to data panel" branch.
+  (Superseded: the kind-1 branch calls `0045cd40`, the Stack-pair test, first;
+  see "RESOLVED (#15)" below.) The
   one non-move outcome for a friendly hex is a same-hex-marker check
   (`g_MapHexGrid[hex].unk_0x0 == DAT_005e0644`) that posts a Windows UI
   message instead of building a command — this is a distinct special hex
@@ -1088,7 +1090,7 @@ paraphrased via this file's own §3 summary — `state_ValidateMoveOrder`
   project's own speculation about WHAT the gate might be, not something
   Andy stated the gate must be. That speculation is not supported by
   anything read in either lane so far.
-- **Verdict, Round 2**: the click-classification lane is now exhausted the
+- **Verdict, Round 2** (superseded by "RESOLVED (#15)" below): the click-classification lane is now exhausted the
   same way the movement lane was — every function in the click→dispatch
   chain was read in full and NONE of them compares the mover's class
   against the occupant's class. The only class reads anywhere in either
@@ -1162,6 +1164,67 @@ paraphrased via this file's own §3 summary — `state_ValidateMoveOrder`
   own speculation, not an owner assertion, and nothing read in either lane
   supports that specific shape.
 - **ORACLE-PENDING (Stage 7 Task 1): Andy retest — see stage7 batch.**
+
+**RESOLVED (#15): the human path's Stack-pair site is `0045cd40`.** The two verdicts above, and Stage 7
+Wave 5 Task S's sweep, missed one call in `input_HandleMapClick`. The decompile shows it as a bare
+`FUN_0045cd40()`. The chain, from bytes:
+
+- **Kind 1.** `004161e0` `416a0e..416a2c`: when `004752d0` classes the clicked hex as kind 1 (its first
+  occupant is the mover's side), the first call is `0045cd40(selected [0x5e1730], hex)` at `416a20`.
+  - On 0, `416a2c je 416b7a` → `416bac cmp kind,1; je 416bfb` → return. That is a silent refusal: no No_sir,
+    no modal, and neither `00475450` (leader levels) nor `state_ValidateMoveOrder` runs.
+  - On 1, the click goes on to `00475450` (`416a3f`) and `0045bd70` (`416a65`) as before.
+- **`0045cd40`** returns `00475a20(unit, hex) == 1` (`45cd4a..45cd5c`). Its modal arms for 2, 3 and 4
+  (`45cd5d..45cdc8`) are dead, because `00475a20` returns only 0 or 1 (`475af3 cmp eax,1; sbb; inc`).
+- **`00475a20`** checks three things, in order:
+  - the hex is not −1 (`475a29`);
+  - its 00414c40 seed record's Move `+0x10` is > 0 (`475ac1..475acd`);
+  - `004dca30(col, row, unit, 0)` admits it (`475aeb`).
+- **`004dca30` flag 0** adds:
+  - `00475620` playable (`4dca49`);
+  - fewer than 2 occupants (`4dcaa5`);
+  - a lone occupant that is the unit itself is admitted (`4dcaea`);
+  - a lone occupant of the other side is refused (`4dcb05`);
+  - the Stack pair: both UNITTYPE `+0x34` nonzero and different (`4dcb2c..`);
+  - `00415680(col, row, unit, 0, 0)`, the Move range [1,19] and the coast ladder.
+- **Empty hexes (kind 0)** never reach `0045cd40`.
+
+The Stage 7 sweep listed the direct `004dca30` callers by address range. `00475a20` sits in drlai.c's
+range, so `475aeb` was counted as AI movement. The full caller list (`--xref 004dca30`, 31 sites;
+`--xref 00475a20`, 6 sites):
+
+| site(s) | function | role |
+|---|---|---|
+| `475aeb` via `0045cd40` `45cd4a` | `00475a20` ← `004161e0` `416a20` | **human click on a kind-1 hex (the #15 site)** |
+| `45cf75` | `0045cdd0` (the step) | human and AI walks: under fog, the first sighting stops the walk only on an admitted hex (spotting.md V3; the port's `spotOnStep`) |
+| `475aeb` via `476228`, `477d1b`, `477f36`, `478284` | `00475a20` ← `00475b00`, `00477b90`, `00477e50`, `004780d0` | AI executor and combat-line builder |
+| `491c0d` (via `00475a20`) | `00491b00` ← combat (`491a77`, `4940bc`, `49491e`, `494c47`) | combat retreat hex |
+| `4365d6`, `439509`, `439617` | `00436540`, `00439400`, `00439580` | AI redirect tree |
+| `43c262`, `43c2c9`, `43c330`, `43c397`, `43c3fc` | `0043c120` | AI adjacent free hex |
+| `47658f` | `00475b00` | AI "dance" (actions 6/7) |
+| `48a5d4`..`48aabb` (8) | `0048a490` | retreat search / flank fallback |
+| `4981a5`, `4983b5`, `4985d8`, `4987c7`, `4988a5`, `4988dc` | `00498000`, `00498220`, `00498430`, `00498710`, `00498810` | AI move stop and AI walk (`0043xxxx` callers, funnel `47750f`), rout-flight decisions (`00497760`) |
+| `4989d9`, `498a45`, `498aec` | `00498990` | combo relocation |
+| `4c03e8`, `4c0423` | `004c0320` | reinforcement arrival |
+| `4176d8` | `00417610` (param 0) | editor stacked-unit relocate (caller `00415f63`) |
+
+`004dcba0` (`004165d9`) is an inlined copy of `004dca30` over the placement buffer at `0x5072e0`. Its
+caller is `004161e0`'s `g_EditorMode != 0` branch, so it is editor only.
+
+**Port.** `evaluateMoveStep` marks a hex with one friendly occupant that fails `stackPairAllowed` as
+transit-only, and `legalMoves`/`computeMovePath`/`previewMovePath` refuse it as a destination. The
+friendly-hex click in `BattleScreenInput` moves only to a hex in that range, and is inert otherwise. That
+equals `0045cd40` for every hex the flood reaches:
+
+- the flood's `00475620` test covers playability;
+- the cap of 2 covers the occupant count;
+- kind 1 covers the side;
+- `moveCost`'s `stepAdmits` has already applied `00415680` flag 0 to the same 00414c40 seed for the hex.
+  That covers the Move > 0 test and the Move range [1,19] with the coast ladder.
+
+**One feedback difference, not ported.** In the original, a kind-1 hex that passes `0045cd40` but is out
+of reach reaches `0045bd70` with the feedback flag set, because kind 1 skips the `416958` clear. So it
+plays No_sir. The port's friendly-hex click is inert there.
 
 ### 3a. Movement-range shading — MECHANISM RESOLVED (corrects the MASK*.LBM hypothesis)
 

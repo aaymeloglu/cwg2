@@ -476,7 +476,7 @@ void runBull1Script(cwg2::BattleState& st, const cwg2::SpreadTable& unitTypes, c
     // affordable on the real 18 MP, no override needed (orders.md "Corpus
     // check").
     //
-    // Stage 10 Task 2b closed GH #15: the anchor road's three infantry-
+    // Stage 10 Task 2b (pair refused as destination only, #15): the anchor road's three infantry-
     // occupied hexes (6837/6836/6834) now transit legally (the original's
     // own cap-2-only transit gate), so the move below resolves directly
     // against the real, untouched BULL1 turn-1 placement -- no isolation
@@ -658,7 +658,7 @@ TEST_CASE("corpus: BULL1 seeded grind -- repeated attacks against one defender e
     REQUIRE(radford >= 0);  // [INV] fixture precondition
     REQUIRE(boone >= 0);    // [INV]
 
-    // Stage 10 Task 2b closed GH #15 -- the real 16-MP road move resolves
+    // Stage 10 Task 2b (#15: pair refused as destination only) -- the real 16-MP road move resolves
     // directly against the untouched BULL1 placement, matching
     // runBull1Script's own citation above.
     const OrderResult moveResult =
@@ -845,7 +845,7 @@ BullGrindFixture buildBullGrindFixture(const fs::path& root) {
     }
     if (f.radford < 0 || f.boone < 0) return f;  // caller REQUIREs both >= 0
 
-    // Stage 10 Task 2b closed GH #15 -- same real 16-MP road route as
+    // Stage 10 Task 2b (#15: pair refused as destination only) -- same real 16-MP road route as
     // runBull1Script's own marquee move, resolved directly against the
     // untouched placement.
     executeMove(f.state, f.radford, 6931, {f.unitTypes, f.weapons, f.set.map, f.tileInfo, f.terrFx, f.transFx}, &f.undo);
