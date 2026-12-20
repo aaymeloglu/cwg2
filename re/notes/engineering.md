@@ -77,4 +77,71 @@ in place. The 34 runs then matched all 240 stage 57 battles exactly.
 The control isolates the changed orders and fort handling. It does
 not establish the Windows outcome for an entire campaign.
 
-River work is tracked separately in #333.
+## River work (#333 pins, 2026-12-19)
+
+Not ported yet. `canWorkAt` refuses every river hex (u2 0x40), so neither
+seat has the river cases. Bytes and decompiles in `re/export/decomp`.
+
+- **Case order.** `004bbbc0`, `004bbf30` and `004bc390` classify the
+  unit's own hex the same way: river without 0x2000 is case 0 (build,
+  `00410550`); river with 0x2000 is case 1 (dismantle, `00410760`). Fort
+  (case 4), no abatis (2) and abatis (3) are next. Rivers come first, so a
+  river hex never reaches the abatis or fort cases. The two probes run the
+  operation on the live map with a final argument of 0, then put back the
+  seven cells with `00499cb0`. `004bbf30` refuses with notice 0x71 when the
+  hex has Dig In? (`00414c40` +0x20) 0. On river rows Dig In? is 1 only for
+  class 2 in formation 1 (TERRFX River and Pontoon), so only an Engineer
+  in formation 1 can work a river.
+- **Build, `00410550(col, row, rebuild)`.** Returns 0 when TRANSFX has no
+  row for u2 | 0x2000 (`00414700`; the TRANSFX row's comment excludes
+  rivers with road, major road or rail). It copies the seven cells, sets
+  0x2000 in u2, and places a tile through `00410980`. It then retiles the
+  hex with `004995a0`. On either failure it restores the cells and returns
+  0. With `rebuild` it re-runs `00412950` on all seven cells.
+- **Tile choice, `00410980`.** The first TILEINFO row with 0x2000 whose
+  BasePat starts with 0 or holds the cell's +0x34 byte (`u5 & 255`, as
+  `baseMatches`), and whose Stream column passes `004990e0` against u13
+  (+0x7c) and u2. That row goes in through `00499b40` (the port's
+  `placeOverlay`). TILEINFO has nine Pontoon rows (1168..1232). Each has
+  BasePat 0 and a Stream pattern with lead digit 2 (river).
+- **`004990e0(pats[4], code, u2)`.** It takes the first pattern whose digits
+  1..6 match the code (9 is a wildcard on either side). It then tries all
+  seven digits against all four patterns, with lead digit 1 if u2 has
+  stream (0x20), 2 if river (0x40), 3 if either, and 4 if stream or no
+  river; any match returns 1. With stream or river set, it otherwise
+  returns 0. Without either it tries lead digit 0.
+- **Dismantle, `00410760`.** Needs 0x2000. It clears the bit (`00474140`),
+  drops every overlay with 0x2000 (`00499a90`, then `00499bf0` sort),
+  retiles with `004995a0`, and restores on failure.
+- **Retile, `004995a0(cell)`.** It empties all four overlay slots
+  (`00499550`) and places each former overlay again with its class's own
+  selector: 0x20 `004a4250`, 0x10 `0040d150`, 0x80 `0040eb80`, 0x40
+  `004a4c10`, 0x100/0x200/0x4000 `004a2920`/`004a25a0`, 0x400 `004a5600`,
+  0x800 `004a6010`, 0x1000 `004a3570`, 0x2000 `00410980`, 0x8000
+  `00411380`, 0x20000 `0040dad0`, 0x80000 `00410470`. Any selector failure
+  fails the operation. The port has three of these: the fort pair and the
+  abatis one, in `abatis_strip.cpp`. Each selector takes the first matching
+  TILEINFO row, so an authored overlay variant can come back as a
+  different variant. `00411380` (0x8000) can also rewrite the base tile
+  id when the hex has no road, river or similar overlay.
+- **The command, `004bc390`.** After the operation it zeroes MP. On a build
+  (case 0 only) it moves the selection to the next queued unit, deletes the
+  Engineer with `0046c670`, selects the next queued unit again, then calls
+  `0044a670` on the deleted index and, when it returns 0, `0044a630` (the
+  unit queue's done flag). After the delete shifts the roster, that index
+  names the following unit, so the next unit in the roster can be marked
+  done in the human's unit cycle when it has nothing affordable. This is a
+  harmless quirk; no MP changes. Dismantling keeps the Engineer.
+- **The computer never builds or dismantles.** Its action 4 asks the same
+  probe (`004bb9d0` → `004bbf30`) and then submits an ordinary Dig In
+  (#87). The probe still matters to it: on a buildable river hex the
+  original lets a deployed computer Engineer dig in, and the port refuses.
+  `00437750` (the AI's fortification scorer, #17) also probes cases 0 and
+  1. The scenario editor (`004159f0` 0x15) uses both functions too.
+- **Corpus** (`re/export/pontoon-evidence/survey_rivers.py`, CD data).
+  14,344 river hexes in 162 of 213 scenarios. 62 already carry a pontoon,
+  952 have no TRANSFX row, and 1,836 have no pontoon tile under `004990e0`.
+  11,494 are buildable. Other overlays on river hexes: 0x8000 (1,676),
+  0x100 (387), 0x200 (339), 0x80 (150), 0x400 (90), 0x1000 (80) and
+  0x800 (25). So a faithful retile needs the river selector and these seven
+  others.
