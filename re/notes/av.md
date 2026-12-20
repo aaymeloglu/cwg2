@@ -578,8 +578,8 @@ current player 0 shifts left with `4f2cd4`, player 1 right with `4f2cd8`
 (`490f9b`), and waits 300 ms (`49100a`). Then it centers on the attack-from
 hex `[004f9ed4]` (`491023`), which `490509` set to the attacker's `+0x8c`. It
 draws the burst there (`491178`), plays action 7 (`49118a`) and waits 300 ms
-(`4911c7`). The port queues this pair when `AttackResult::counterBatteryFired`
-is set (#308). Like the first pair, it does not port the `0044a790` selects
+(`4911c7`). The port queues this pair when `AttackResult::counterBatteryFired()`
+(#308). Like the first pair, it does not port the `0044a790` selects
 (`490f46`, `49109f`). The copy in `00496490` (`49694d`) runs only in network
 play (`g_NetPlayerCount >= 2`).
 

@@ -736,8 +736,7 @@ TEST_CASE("Stage 16 T2c: resolveAttack threads opts.eligibility.difficulty to bo
 
     const AttackResult intermediate = run(1);
     REQUIRE(intermediate.ok);
-    // The standing defender's volley (0048aba0 computes it after CR 1) at its setup stat9 43: term1 2.42. It
-    // was 18 with the x1/3 applied to a line defender (before #456).
+    // The standing defender's volley (0048aba0 computes it after CR 1) at its setup stat9 43: term1 2.42.
     CHECK(intermediate.attackerCasualties == 45);
     // The attacker routs in this run, so its answer is a routed attacker's shot at term1 0.77.
     CHECK(intermediate.attackerOutcomeKind == CombatOutcomeKind::kRout);

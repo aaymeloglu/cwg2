@@ -3154,7 +3154,8 @@ TEST_CASE("A counter-battery Yes shows the gun's fire and impact after the attac
     r.defenderHexIdAtStart = 102;
     for (const bool fired : {false, true}) {
         CAPTURE(fired);
-        r.counterBatteryFired = fired;
+        r.counterBatteryShots.clear();
+        if (fired) r.counterBatteryShots.push_back({.gunIdx = 1});
         const int attacks = BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kAttack);
         const int impacts = BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kArtyShellImpact);
         s.presentAttackResult(h.ctx, r);

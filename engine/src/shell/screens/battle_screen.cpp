@@ -1652,19 +1652,21 @@ void BattleScreen::showAttackResult(AppContext& ctx, const AttackResult& result)
         return;
     }
 
-    // The stack and withdrawal answers resume the shot already shown at impact.
-    if (result.dispatch == CombatDispatch::kRangedMutual && !firedBeforeChoice) {
-        const int target = result.indirect ? result.indirect->finalHexId : result.defenderHexIdAtStart;
-        modalQueue_.emplace_back([this, unit = result.attackerIdx, from = result.attackerHexIdAtStart, target]
-                                 (AppContext&) { startRangedShot(unit, from, target); });
-    }
-    // 490e57..4911c7: after a counter-battery Yes the gun answers before 0048e740 runs: its muzzle on the
-    // final hex, the attacker's Attack voice, 300 ms, the burst on the attack-from hex ([0x4f9ed4]) with
-    // ArtyShellImpact, 300 ms. The combat's walks and clips follow.
-    if (result.dispatch == CombatDispatch::kRangedMutual && result.counterBatteryFired) {
-        const int gunHex = result.indirect ? result.indirect->finalHexId : result.defenderHexIdAtStart;
-        modalQueue_.emplace_back([this, unit = result.attackerIdx, from = gunHex, target = result.attackerHexIdAtStart]
-                                 (AppContext&) { startRangedShot(unit, from, target, /*counterFire=*/true); });
+    if (result.dispatch == CombatDispatch::kRangedMutual) {
+        const int finalHex = result.indirect ? result.indirect->finalHexId : result.defenderHexIdAtStart;
+        const int attackerHex = result.attackerHexIdAtStart;
+        // The stack and withdrawal answers resume the shot already shown at impact.
+        if (!firedBeforeChoice)
+            modalQueue_.emplace_back([this, unit = result.attackerIdx, attackerHex, finalHex](AppContext&) {
+                startRangedShot(unit, attackerHex, finalHex);
+            });
+        // 490e57..4911c7: after a counter-battery Yes the gun answers before 0048e740 runs: its muzzle on the
+        // final hex, the attacker's Attack voice, 300 ms, the burst on the attack-from hex ([0x4f9ed4]) with
+        // ArtyShellImpact, 300 ms. The combat's walks and clips follow.
+        if (result.counterBatteryFired())
+            modalQueue_.emplace_back([this, unit = result.attackerIdx, attackerHex, finalHex](AppContext&) {
+                startRangedShot(unit, finalHex, attackerHex, /*counterFire=*/true);
+            });
     }
     queueAttackRetreats(result);
     if (ctx.playClip)

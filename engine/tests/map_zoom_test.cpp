@@ -37,7 +37,7 @@ TEST_CASE("#308: the counter-battery pair draws the gun's mirrored muzzle on the
         AttackResult r;
         r.ok = true;
         r.dispatch = CombatDispatch::kRangedMutual;
-        r.counterBatteryFired = true;
+        r.counterBatteryShots = {{.gunIdx = 1 - side}};
         r.attackerIdx = side;
         r.defenderIdx = 1 - side;
         r.attackerHexIdAtStart = s.model().state.units[side].hexId;

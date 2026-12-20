@@ -21,10 +21,9 @@ GATE = "    if (context.scaleDownFlag && attacker.formation == 0) {\n"
 RANGE = "        if (attackerWeaponRange > 1) firePowerD *= 0.1;\n"
 CLS = "        if (attackerClass == 1 || attackerClass == 2) firePowerD *= (1.0 / 3.0);\n"
 DUEL_FLAG = "        const FirePowerContext fire{.scaleDownFlag = true,\n"
-PAIR = "    if (result.dispatch == CombatDispatch::kRangedMutual && result.counterBatteryFired) {\n"
-GUN_HEX = "        const int gunHex = result.indirect ? result.indirect->finalHexId : result.defenderHexIdAtStart;\n"
-LAMBDA = "        modalQueue_.emplace_back([this, unit = result.attackerIdx, from = gunHex, target = result.attackerHexIdAtStart]\n"
-COUNTER = "                                 (AppContext&) { startRangedShot(unit, from, target, /*counterFire=*/true); });\n"
+PAIR = "        if (result.counterBatteryFired())\n"
+GUN_HEX = "        const int finalHex = result.indirect ? result.indirect->finalHexId : result.defenderHexIdAtStart;\n"
+COUNTER = "                startRangedShot(unit, finalHex, attackerHex, /*counterFire=*/true);\n"
 MIRROR = "        const bool unionSide = (model_.state.units[size_t(shot.unitIdx)].side == 1) != shot.counterFire;\n"
 EMPLACE = "    rangedShot_.emplace(RangedShot{unitIdx, from, target, counterFire});\n"
 
@@ -37,10 +36,10 @@ MUTANTS = {
     # 48ee24: the counter-battery call passes the literal 1
     "duel-flag-off": (F456, [(COMBAT, DUEL_FLAG, DUEL_FLAG.replace("true", "false"))]),
     # 490e57..4911c7: the second pair after a Yes
-    "no-counter-pair": (F308, [(SCREEN, PAIR, "    if (false) {\n")]),
-    "counter-pair-always": (F308, [(SCREEN, PAIR, PAIR.replace(" && result.counterBatteryFired", ""))]),
-    "counter-pair-aimed-hex": (F308, [(SCREEN, GUN_HEX, "        const int gunHex = result.defenderHexIdAtStart;\n")]),
-    "counter-pair-reversed": (F308, [(SCREEN, LAMBDA, LAMBDA.replace("from = gunHex, target = result.attackerHexIdAtStart", "from = result.attackerHexIdAtStart, target = gunHex"))]),
+    "no-counter-pair": (F308, [(SCREEN, PAIR, "        if (false)\n")]),
+    "counter-pair-always": (F308, [(SCREEN, PAIR, "        if (true)\n")]),
+    "counter-pair-aimed-hex": (F308, [(SCREEN, GUN_HEX, "        const int finalHex = result.defenderHexIdAtStart;\n")]),
+    "counter-pair-reversed": (F308, [(SCREEN, COUNTER, COUNTER.replace("finalHex, attackerHex", "attackerHex, finalHex"))]),
     "counter-pair-unflagged": (F308, [(SCREEN, COUNTER, COUNTER.replace("/*counterFire=*/true", "/*counterFire=*/false"))]),
     "counter-flag-not-kept": (F308, [(SCREEN, EMPLACE, "    rangedShot_.emplace(RangedShot{unitIdx, from, target});\n")]),
     # 4910f4..49114a: the counter-battery muzzle is mirrored

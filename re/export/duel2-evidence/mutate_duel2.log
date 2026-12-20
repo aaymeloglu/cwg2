@@ -1,5 +1,5 @@
-== 2026-12-19 20:24 at c930238: every mutant
-baseline [duel456],[duel11],[fire-terms],[extraction],[exchange2]: 38 test cases pass
+== 2026-12-19 20:33 at fffa19c: every mutant
+baseline [duel456],[duel11],[fire-terms],[extraction],[exchange2]: 40 test cases pass
 baseline [duel308],[human11]: 8 test cases pass
 formation-test-dropped: killed by combat_firepower_context_test.cpp, combat_firepower_test.cpp, counter_battery_test.cpp, melee_oracle_test.cpp, melee_volley_test.cpp
 formation-test-inverted: killed by combat_firepower_context_test.cpp, combat_firepower_test.cpp, counter_battery_test.cpp, melee_extraction_test.cpp, melee_oracle_test.cpp, melee_volley_test.cpp
