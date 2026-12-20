@@ -337,7 +337,7 @@ bool replaceMoveQuestionLeader(BattleState& state, int unitIdx, Rng& rng) {
     if (!validUnit(state, unitIdx)) return false;
     const BattleUnit& unit = state.units[size_t(unitIdx)];
     const int attached = unit.attachedOrgIdx;
-    // A carrier of its own org (MCDL2, MCDL4H) is asked about its own org's commander: today's call.
+    // A carrier of its own org (MCDL2, MCDL4H) is asked about its own org's commander: 00462e60(-1, unit).
     if (!validOrg(state, attached) || attached == unit.orgIdx) return selectAndReplaceLeader(state, unitIdx, rng);
     // DEVIATION (#460): replace the attached org's commander, not the unit's own org's leader.
     fillOrgCommand(state, attached, rng, /*writeF18=*/false);

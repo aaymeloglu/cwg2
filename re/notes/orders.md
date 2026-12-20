@@ -3116,7 +3116,7 @@ later move click asks again. Andy ruled this a bug (#460, option b).
 **Port.** `replaceMoveQuestionLeader` (`rules/leader_replacement.cpp`), called from
 `resolveMoveLeaderQuestion`:
 - No attached org, or one that is the unit's own (MCDL2 and MCDL4H's Campbell's Brigade carries its
-  own org): `selectAndReplaceLeader`, today's call.
+  own org): `selectAndReplaceLeader`, the original's `00462e60(-1, unit)`.
 - Otherwise the attached org goes through the same tiers as `00462e60(org, -1)`: `fillOrgCommand`
   with `writeF18` false, so `00463600` applies with no unit and never writes f18. No `+0x90` or
   `+0x94` write, as before.
@@ -3130,10 +3130,10 @@ later move click asks again. Andy ruled this a bug (#460, option b).
   The other 3,148 attached orgs in the corpus have no unit of their own, so no unit holds the
   outgoing commander (corpus survey: `re/export/fix460-evidence/hq_corpus.py`). A unit of another org never follows.
 - **The tier-2 refill keeps the original's unit -1.** 3,094 of 3,151 attached orgs have an empty
-  pool (2,269 divisions, 825 brigades), so tier 1 misses and tier 2 usually promotes a subordinate
-  commander at health 99 or more. The refill of his org passes unit -1 (`462ec8`), so that org's
-  unit keeps the promoted man as its leader (at regiment scale often the carrier's own colonel, who
-  is now also the commander it carries). This is the chain's behaviour for every caller and is not
+  pool (2,269 divisions, 825 brigades), so tier 1 misses and tier 2 runs next: it promotes a
+  subordinate commander when one is at health 99 or more. The refill of his org passes unit -1
+  (`462ec8`), so that org's unit keeps the promoted man as its leader (for an attached brigade,
+  possibly the carrier's own colonel, who is then also the commander it carries). This is the chain's behaviour for every caller and is not
   changed here.
 - Undo restores only the moved unit and carries its `leaderIdx` forward; orgs and other units are
   not in the snapshot, so the replacement survives an undo.
