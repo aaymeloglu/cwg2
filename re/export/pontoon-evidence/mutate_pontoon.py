@@ -1,5 +1,7 @@
-"""Mutation check for #333 PR A: the overlay retile (004995a0), its selectors, and the TILEINFO list
-subfields (00475560). Each mutant must fail a test under its filter.
+"""Mutation check for #333. PR A: the overlay retile (004995a0), its selectors, and the TILEINFO list
+subfields (00475560). PR B: the river orders (00410550, 00410760, 00412950, 004bc390 cases 0 and 1,
+0044cda0's tail) and their save record. Each mutant must fail a test under its filter. Run with
+CWG2_DATA set to the CD so the [corpus] cases run rather than skip.
 Usage: mutate_pontoon.py <tree> [mutant-name ...]   (no names: every mutant)
 <tree> is a worktree with its own build/. Results append to mutate_pontoon.log."""
 import datetime, pathlib, re, subprocess, sys
@@ -10,6 +12,14 @@ only = args
 
 RT = "engine/src/rules/overlay_retile.cpp"
 TI = "engine/src/gamedata/tileinfo.cpp"
+RW = "engine/src/rules/river_works.cpp"
+AS = "engine/src/rules/abatis_strip.cpp"
+OR = "engine/src/rules/orders.cpp"
+BS = "engine/src/rules/battle_state.cpp"
+SF = "engine/src/shell/save_file.cpp"
+BR = "engine/src/shell/battle_restore.cpp"
+SC = "engine/src/shell/screens/battle_screen.cpp"
+SI = "engine/src/shell/screens/battle_screen_input.cpp"
 F = "[stage333]"
 
 
@@ -83,6 +93,71 @@ MUTANTS = {
     "absent-cell-zeroed": [(TI, *cut("            if (text.empty()) return;\n"))],
     "stream-column-unread": [(TI, *cut("        readPatterns(stream, row.streamPatterns);\n"))],
     "coast-column-unread": [(TI, *cut("        row.coastPattern = cellIntAt(t, int(r), coast, 0);\n"))],
+    # ---- PR B ----
+    # 00410550, 00410760
+    "build-trans-unchecked": [(RW, *cut("    if (!trans.find(uint32_t(hex.u2) | kPontoonTerrFxBit)) return false;  // 410564..410597\n"))],
+    "build-bit-unset": [(RW, *cut("    hex.u2 |= int(kPontoonTerrFxBit);                                     // 410648..410679\n"))],
+    "build-no-retile": [(RW, "return overlay::placePontoon(hex, tiles) && retileOverlays(map, hex, tiles, trans);",
+                         "return overlay::placePontoon(hex, tiles);")],
+    "dismantle-bit-kept": [(RW, *cut("    hex.u2 &= ~int(kPontoonTerrFxBit);                          // 41086e\n"))],
+    "dismantle-overlay-kept": [(RW, *cut("    overlay::drop(hex, kPontoonTerrFxBit, tiles);               // 4108a2\n"))],
+    "dismantle-no-retile": [(RW, "    return retileOverlays(map, hex, tiles, trans);              // 4108cf\n",
+                             "    return true;\n")],
+    "work-commits-on-failure": [(RW, "    if (!done) return false;\n    *live = std::move(cell);\n",
+                                 "    *live = cell;\n    if (!done) return false;\n")],
+    "work-no-centre-rebuild": [(RW, *cut("    rebuild(hexId);\n"))],
+    "work-no-neighbour-rebuild": [(RW, "        if (inMapBounds(map, col, row)) rebuild(hexIdOf(col, row));",
+                                   "        if (false && inMapBounds(map, col, row)) rebuild(hexIdOf(col, row));")],
+    "work-no-unit-resort": [(RW, "        if (state && !state->unitsAt(id).empty())", "        if (false)")],
+    "work-edit-unlogged": [(RW, *cut("    if (state) state->pontoonEdits.push_back(hexId);\n"))],
+    # 00412950
+    "word-trees-base-sets": [(RT, "hex.u2 = tile.terrFx == kTrees ? hex.u2 | int(kTrees) : int(tile.terrFx);",
+                              "hex.u2 = int(tile.terrFx);")],
+    "word-base-ors": [(RT, "hex.u2 = tile.terrFx == kTrees ? hex.u2 | int(kTrees) : int(tile.terrFx);",
+                       "hex.u2 |= int(tile.terrFx);")],
+    "word-first-base-only": [(RT, "        if (tile.id == hex.tileId) {  // 4129cc", "        if (!baseSeen && tile.id == hex.tileId) {  // 4129cc")],
+    "word-no-break": [(RT, *cut("        if (baseSeen && (hex.list3.empty() || hex.list3[0] == kNoOverlayId)) break;  // 412a04..412a15\n"))],
+    "word-base-rows-as-overlays": [(RT, *cut("        if (tile.overlayClass == 0) continue;  // 412a17..412a5f\n"))],
+    # 004bc390 case order, probe and replay
+    "case-fort-first": [(AS, "    if (u2 & kRiver) return (u2 & kPontoonTerrFxBit) ? EngineerWork::kDismantlePontoon : EngineerWork::kBuildPontoon;\n    if (u2 & kFort) return EngineerWork::kRuinFort;\n",
+                         "    if (u2 & kFort) return EngineerWork::kRuinFort;\n    if (u2 & kRiver) return (u2 & kPontoonTerrFxBit) ? EngineerWork::kDismantlePontoon : EngineerWork::kBuildPontoon;\n")],
+    "probe-build-unchecked": [(AS, "    case EngineerWork::kBuildPontoon: return buildPontoon(map, candidate, tiles, trans);",
+                               "    case EngineerWork::kBuildPontoon: return true;")],
+    "probe-dismantle-unchecked": [(AS, "    case EngineerWork::kDismantlePontoon: return dismantlePontoon(map, candidate, tiles, trans);",
+                                   "    case EngineerWork::kDismantlePontoon: return false;")],
+    "replay-pontoons-skipped": [(AS, "    for (const int hexId : state.pontoonEdits)\n        if (!workRiver(nullptr, map, tileInfo, trans, hexId)) return false;\n", "")],
+    "replay-failure-ignored": [(AS, "        if (!workRiver(nullptr, map, tileInfo, trans, hexId)) return false;\n",
+                                "        (void)workRiver(nullptr, map, tileInfo, trans, hexId);\n")],
+    # 004bc390 4bc5d9..4bc5f5, 0046c670
+    "bridge-engineer-kept": [(OR, *cut("            state.deleteFromRoster(unitIdx);\n"))],
+    "dismantle-deletes": [(OR, "const bool bridge = hex && engineerWorkCase(*hex) == EngineerWork::kBuildPontoon;",
+                           "const bool bridge = hex != nullptr;")],
+    "bridge-never-eliminates": [(OR, "result.sideEliminated = !sideHasLivingUnits(state, unit.side);", "result.sideEliminated = false;")],
+    "delete-men-kept": [(BS, "    unit.menAtRemoval = unit.men;\n    unit.men = 0;\n", "    unit.menAtRemoval = unit.men;\n")],
+    "delete-men-unrecorded": [(BS, "    unit.menAtRemoval = unit.men;\n    unit.men = 0;\n", "    unit.men = 0;\n")],
+    "delete-not-exited": [(BS, "    unit.outcomeCode = kOutcomeExited;\n    unit.menAtRemoval", "    unit.menAtRemoval")],
+    # Not a mutant: deleteFromRoster's sortStacksByRoster (46c7d0) moved here unchanged from applyBoardExit.
+    # Taking one unit out of a sorted cell leaves it sorted, so "delete-cell-unsorted" survived [stage333].
+    # the save record
+    "save-version-ungated": [(SF, *cut('    require(save.version >= 10 || state.pontoonEdits.empty(), "pontoons require save version 10");\n'))],
+    "save-ids-unchecked": [(SF, "[](int id) { return id >= 0 && id < 10000; }),\n            \"invalid pontoon hexes\"",
+                            "[](int) { return true; }),\n            \"invalid pontoon hexes\"")],
+    "save-edits-unwritten": [(SF, *cut('        writeHexes("pontoonedits", save.state.pontoonEdits);\n'))],
+    "save-edits-unread": [(SF, *cut('            save.state.pontoonEdits = csvSplitInts(terrain.optValue("pontoonedits", ""));\n'))],
+    "restore-no-transfx": [(BR, " ||\n        !save.state.pontoonEdits.empty())", ")")],
+    # 0044a3e0 twice (4bc5e6, 4bc5fd) and 0044cda0's tail
+    "bridge-no-first-pick": [(SC, "            next = unitCycle_.pick(*unitIdx, UnitCycle::Step::kNext);\n", "")],
+    "bridge-single-pick": [(SC, "const std::optional<int> pick = unitCycle_.pick(next, UnitCycle::Step::kNext);",
+                            "const std::optional<int> pick = next;")],
+    "bridge-elimination-ignored": [(SC, "    if (sideEliminated) {\n        model_.selectedUnit.reset();", "    if (false) {\n        model_.selectedUnit.reset();")],
+    "bridge-tail-skipped": [(SC, "    if (successor && !closeUnitOrder(model_.state, *successor, input_.ruleTables())) return;\n",
+                             "    if (successor) return;\n")],
+    "bridge-tail-not-done": [(SC, *cut("    if (successor) unitCycle_.setDone(*successor, true);\n"))],
+    "bridge-tail-no-skip": [(SC, "    if (successor) unitCycle_.setDone(*successor, true);\n    input_.recomputeMoveRange();\n    if (input_.autoSelectNextUnit()) skipUnit(ctx);\n",
+                             "    if (successor) unitCycle_.setDone(*successor, true);\n    input_.recomputeMoveRange();\n")],
+    "bridge-tail-on-engineer": [(SC, "model_.state.nextRosterRecordAfter(model_.state.units[size_t(engineer)].rosterIndex)",
+                                 "model_.state.units[size_t(engineer)].rosterIndex")],
+    "bridge-order-tail-run": [(SI, "    if (result.engineerConsumed) {\n        if (visible) playUnitVoice(unitIdx, SoundFxAction::kDigin);\n        return result;\n    }\n", "")],
 }
 names = only or list(MUTANTS)
 unknown = [n for n in names if n not in MUTANTS]

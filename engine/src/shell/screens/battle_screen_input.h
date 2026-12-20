@@ -483,11 +483,14 @@ public:
     // presentation still to play (the walk, the result modals), so closeOrder records the unit and
     // BattleScreen issues the Skip once that is over (settleAutoSelect).
     std::optional<int> pendingAutoSkip() const { return pendingAutoSkip_; }
+    // Auto-Select Next Unit, [0x5f3e05] (Prefs::autoSelectNextUnit).
+    bool autoSelectNextUnit() const { return prefs_ ? prefs_->autoSelectNextUnit : Prefs{}.autoSelectNextUnit; }
     void clearPendingAutoSkip() { pendingAutoSkip_.reset(); }
     // Dig In at `tier` (the 'D' command, 0044cda0): rules::applyDigIn, which CLEARS undo_ on success,
     // then the voice and 300 ms pause for a visible unit on either seat, then the order's tail.
-    // The button picks the tier (BattleScreen::orderWithResupply). The AI passes kFull.
-    OrderResult issueDigIn(SupplyTier tier, const std::function<void(double)>& holdAudio);
+    // The button picks the tier (BattleScreen::orderWithResupply). The AI passes kFull. An Engineer
+    // consumed by its bridge gets the voice alone; BattleScreen::finishBridge does the rest.
+    DigInResult issueDigIn(SupplyTier tier, const std::function<void(double)>& holdAudio);
     // Rest at `tier` (the 'R' command `input_ApplyRestCommand`, 0044cbf0), for the button and the computer
     // alike: rules::applyRest (004bb760; CLEARS undo_ on success), then the order's tail (closeOrder, 44ccc4:
     // every seat). The voice (audio_PlayUnitSfx(unit, 6), 44cc41..44cc51) and the select-and-sync that
@@ -708,8 +711,6 @@ private:
     // 0 (Beginner) when prefs_ is unset -- the SAME degrade every
     // difficulty-blind caller already had.
     int difficultyForRules() const { return rulesDifficulty(prefs_); }
-    // Auto-Select Next Unit, [0x5f3e05] (Prefs::autoSelectNextUnit).
-    bool autoSelectNextUnit() const { return prefs_ ? prefs_->autoSelectNextUnit : Prefs{}.autoSelectNextUnit; }
     // 004d03b0:683-686 new-game default on; prefs.ini persists it (no save field).
     bool lineOfFireForRules() const { return prefs_ ? prefs_->lineOfFire : Prefs{}.lineOfFire; }
     // TurnController::isNight for the live turn (TURNTIME column 2 == 1) -- the

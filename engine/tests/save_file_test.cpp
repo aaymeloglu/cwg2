@@ -311,7 +311,7 @@ TEST_CASE("combat destruction stays off-board through save, restore and subseque
 TEST_CASE("save parsing rejects invalid versions, counts and runtime domains") {
     const auto source = writeSaveText(makeFixtureSave());
     const std::vector<std::pair<std::string, std::string>> corruptions = {
-        {"version=9", "version=999"},
+        {"version=10", "version=999"},
         {"currentplayer=1", "currentplayer=7"},
         {"first_player=1", "first_player=-4"},
         {"humanside=1", "humanside=8"},
@@ -679,7 +679,7 @@ TEST_CASE("a version-2 save that keeps its leader ids but has no org table is re
         if (inOrg || line.rfind("orgs=", 0) == 0 || line.rfind("orgidx=", 0) == 0 || isVersion3Key(line)) continue;
         noOrgs += line + "\n";
     }
-    noOrgs.replace(noOrgs.find("version=9\n"), 10, "version=2\n");
+    noOrgs.replace(noOrgs.find("version=10\n"), 11, "version=2\n");
     std::string err;
     const auto parsed = parseSaveText(noOrgs, &err);
     INFO(err);
@@ -713,12 +713,12 @@ TEST_CASE("the transient removalsPendingThisAttack is never saved, and a state h
 
 TEST_CASE("save versions outside the supported range are rejected at parse", "[stage15][save]") {
     const std::string text = writeSaveText(makeFixtureSave());
-    REQUIRE(text.find("version=9\n") != std::string::npos);
+    REQUIRE(text.find("version=10\n") != std::string::npos);
     std::string err;
-    for (const char* version : {"version=0\n", "version=10\n"}) {
+    for (const char* version : {"version=0\n", "version=11\n"}) {
         INFO(version);
         std::string bad = text;
-        bad.replace(bad.find("version=9\n"), 10, version);
+        bad.replace(bad.find("version=10\n"), 11, version);
         CHECK_FALSE(parseSaveText(bad, &err));
         CHECK(err.find("unsupported save version") != std::string::npos);
     }
@@ -799,7 +799,7 @@ TEST_CASE("version 3: the attached org and defenses this turn round-trip; a vers
           "[stage16][save]") {
     const SaveGame sg = makeFixtureSave();
     const std::string text = writeSaveText(sg);
-    CHECK(text.find("version=9\n") != std::string::npos);  // later versions keep the version-3 keys
+    CHECK(text.find("version=10\n") != std::string::npos);  // later versions keep the version-3 keys
     CHECK(text.find("attachedorgidx=1\n") != std::string::npos);
     CHECK(text.find("defensesthisturn=2\n") != std::string::npos);
     std::string err;
@@ -814,7 +814,7 @@ TEST_CASE("version 3: the attached org and defenses this turn round-trip; a vers
     std::istringstream in(text);
     std::string line, v2;
     while (std::getline(in, line)) {
-        if (line == "version=9") line = "version=2";
+        if (line == "version=10") line = "version=2";
         if (isVersion3Key(line)) continue;
         v2 += line + "\n";
     }
@@ -886,7 +886,7 @@ TEST_CASE("version 4: the stripped Abatis hexes round-trip and restoreBattle str
     std::istringstream in(text);
     std::string line, v3;
     while (std::getline(in, line)) {
-        if (line == "version=9") line = "version=3";
+        if (line == "version=10") line = "version=3";
         if (line == "[map]" || line.rfind("abatisstripped=", 0) == 0) continue;
         v3 += line + "\n";
     }
@@ -975,7 +975,7 @@ TEST_CASE("version 5: hex VP pairs, melee VP counters and pts_from_VPs round-tri
     std::istringstream in(text);
     std::string line, v4;
     while (std::getline(in, line)) {
-        if (line == "version=9") line = "version=4";
+        if (line == "version=10") line = "version=4";
         if (line.rfind("hexvp=", 0) == 0 || line.rfind("meleevpcount=", 0) == 0 || line.rfind("pts_from_VPs=", 0) == 0)
             continue;
         v4 += line + "\n";
@@ -1171,7 +1171,7 @@ TEST_CASE("the campaign block's atbattleend= round-trips and defaults to false w
 
 TEST_CASE("a save older than version 6 loads as standalone even with a [campaign] section", "[stage39][save]") {
     std::string text = writeSaveText(makeCampaignSave());
-    text.replace(text.find("version=9\n"), 10, "version=5\n");
+    text.replace(text.find("version=10\n"), 11, "version=5\n");
     std::string err;
     const auto parsed = parseSaveText(text, &err);
     INFO(err);
@@ -1229,13 +1229,13 @@ TEST_CASE("corpus: restoreCampaign re-reads the .CMP and .BTL and keeps the save
 
 TEST_CASE("a version-6 campaign save is refused: it holds no army", "[stage40-c][save]") {
     std::string text = writeSaveText(makeCampaignSave());
-    text.replace(text.find("version=9\n"), 10, "version=6\n");
+    text.replace(text.find("version=10\n"), 11, "version=6\n");
     std::string err;
     CHECK_FALSE(parseSaveText(text, &err));
     CHECK(err.find("predates the army") != std::string::npos);
     // A version-6 standalone save still loads.
     std::string standalone = writeSaveText(makeFixtureSave());
-    standalone.replace(standalone.find("version=9\n"), 10, "version=6\n");
+    standalone.replace(standalone.find("version=10\n"), 11, "version=6\n");
     const auto parsed = parseSaveText(standalone, &err);
     INFO(err);
     REQUIRE(parsed);
@@ -1289,7 +1289,7 @@ std::string withoutStage40Keys(const std::string& text) {
 }
 
 std::string asVersion6(std::string text) {
-    text.replace(text.find("version=9\n"), 10, "version=6\n");
+    text.replace(text.find("version=10\n"), 11, "version=6\n");
     return text;
 }
 
@@ -1414,7 +1414,7 @@ TEST_CASE("version 7: combatcounter=, menatremoval= and menatstart= round-trip, 
           "[stage41][save]") {
     const SaveGame sg = stage41Save();
     const std::string text = writeSaveText(sg);
-    CHECK(text.find("version=9\n") != std::string::npos);
+    CHECK(text.find("version=10\n") != std::string::npos);
     for (const char* line : {"combatcounter=7\n", "menatremoval=55\n", "menatstart=140\n", "combatcounter=3\n",
                              "menatstart=50\n"})
         CHECK(text.find(line) != std::string::npos);
@@ -1485,7 +1485,7 @@ TEST_CASE("Stage 44: fleemode= and fleetarget= round-trip, reinforcements too, a
     sg.state.pendingReinforcements[0].fleeMode = 1;
     sg.state.pendingReinforcements[0].fleeTargetHexId = 0;  // hex 0000 is in 0..9999
     const std::string text = writeSaveText(sg);
-    CHECK(text.find("version=9\n") != std::string::npos);
+    CHECK(text.find("version=10\n") != std::string::npos);
     for (const char* line : {"fleemode=2\nfleetarget=1923\n", "fleemode=1\nfleetarget=0\n",
                              "fleemode=0\nfleetarget=99999\n"})
         CHECK(text.find(line) != std::string::npos);
@@ -1584,6 +1584,26 @@ TEST_CASE("Engineering edits survive a native save and reject conflicting change
     CHECK_FALSE(parseSaveText(text, &error));
 }
 
+TEST_CASE("Version 10: the bridge edits round trip in order with repeats; an older version may not carry "
+          "them, and restoreBattle refuses edits its map cannot replay [#333]",
+          "[stage333][river]") {
+    auto save = makeFixtureSave();
+    save.state.pontoonEdits = {505, 303, 505};
+    auto text = writeSaveText(save);
+    REQUIRE(text.find("pontoonedits=505,303,505\n") != std::string::npos);
+    std::string error;
+    const auto parsed = parseSaveText(text, &error);
+    INFO(error);
+    REQUIRE(parsed);
+    CHECK(parsed->state.pontoonEdits == save.state.pontoonEdits);
+    // The fixture map has no river: the replay fails and the load is refused.
+    CHECK_THROWS_AS(restoreBattle(*parsed, makeFixtureScenarioSet(), kFixtureTileInfo), std::runtime_error);
+    text.replace(text.find("version=10\n"), 11, "version=9\n");
+    CHECK_FALSE(parseSaveText(text, &error));
+    save.state.pontoonEdits = {10000};
+    CHECK_THROWS_AS(validateSaveState(save), std::runtime_error);
+}
+
 TEST_CASE("Panel names round trip independently of roster order", "[namesave149]") {
     SaveGame sg = makeFixtureSave();
     BattleModel m(makeFixtureScenarioSet(), sg.state);
@@ -1627,7 +1647,7 @@ TEST_CASE("Save version 9 validates edits and reads version 8 defaults", "[names
     SaveGame sg = makeFixtureSave();
     std::string err;
     std::string legacy = writeSaveText(sg);
-    legacy.replace(legacy.find("version=9\n"), 10, "version=8\n");
+    legacy.replace(legacy.find("version=10\n"), 11, "version=8\n");
     for (auto pos = legacy.find("renamed=0\n"); pos != std::string::npos; pos = legacy.find("renamed=0\n"))
         legacy.erase(pos, 10);
     const auto parsed = parseSaveText(legacy, &err);

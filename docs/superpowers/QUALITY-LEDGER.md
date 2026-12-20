@@ -603,4 +603,6 @@ players' pumps; S7-4 stays WATCH (neither `play()` changed).
   (`0040d150`/`0040dad0`). It lacks the lead-0 any-class branch, the zero-code drop and the TRANSFX test.
   On shipped data `FortPatch` never reaches those, because every fort code leads 1 or 2. Fold
   `FortPatch` onto `placeFort` at the next touch. Keep its u2 update (`placeOverlay`'s OR, which stands in
-  for `00412950`).
+  for `00412950`); PR B added `overlay::rebuildTerrainWord`, the port of `00412950`, which can replace
+  that OR and `buildAbatis`'s when this is folded. PR B touched the file for the river cases only and left
+  this open.

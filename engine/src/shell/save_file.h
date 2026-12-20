@@ -46,7 +46,9 @@ namespace cwg2 {
 // use Full Visibility. Mid-half discoveries survive a save even beyond current spotting range.
 // Version 8 carries engineered abatis and ruined forts. Versions 1 to 7 have neither.
 // Version 9 distinguishes panel edits (including blank names) from scenario defaults.
-inline constexpr int kSaveFormatVersion = 9;
+// Version 10 adds [map] pontoonedits= (BattleState::pontoonEdits, #333): an older build would drop the
+// bridges while keeping the Engineers they consumed deleted.
+inline constexpr int kSaveFormatVersion = 10;
 inline constexpr int kFirstArmySaveVersion = 7;
 inline constexpr int kFirstSaveFormatVersion = 1;
 

@@ -40,7 +40,7 @@ int encode(const Digits& digits);  // 00499d50
 bool placeStream(MapHex&, const TileInfoTable&, const TransFxTable&, Digits d);         // 004a4250
 bool placeRiver(MapHex&, const TileInfoTable&, const TransFxTable&, Digits d);          // 004a4c10
 bool placeRoad(MapHex&, const TileInfoTable&, const TransFxTable&, Digits d);           // 004a25a0
-bool placeCityRoad(ScenarioMap&, MapHex&, const TileInfoTable&, Digits d);              // 004a2920
+bool placeCityRoad(const ScenarioMap&, MapHex&, const TileInfoTable&, Digits d);        // 004a2920
 bool placeCoast(MapHex&, const TileInfoTable&, const TransFxTable&, const Digits& d);   // 0040eb80(.., 1)
 bool placeRail(MapHex&, const TileInfoTable&, const TransFxTable&, Digits d);           // 004a5600
 bool placeUnbuiltRail(MapHex&, const TileInfoTable&, const TransFxTable&, Digits d);    // 004a6010
@@ -53,11 +53,20 @@ void treeBase(MapHex&, const TileInfoTable&);                                   
 bool placeFort(MapHex&, const TileInfoTable&, const TransFxTable&, const Digits& d, unsigned bit);
 bool placeAbatis(MapHex&, const TileInfoTable&);                                        // 00410470
 
+// 00412950's terrain-word loop (4129cc..412a5f): over the TILEINFO rows in file order, the row of the
+// base tile sets u2 to its mask (a Trees base ORs 0x8000 into u2 instead), and an overlay row
+// (Overlay class != 0) whose id fills a slot ORs its mask in. The walk stops after the base row once
+// slot 0 is empty. A base row after an overlay row overwrites that overlay's bit.
+void rebuildTerrainWord(MapHex&, const TileInfoTable&);
+
 }  // namespace overlay
 
 // 004995a0: empties the hex's four overlay slots and places each former overlay again with its
 // class's selector, in slot order. Returns false when a selector fails; the hex is then partly
 // rebuilt, and the caller puts the cells back (00499cb0). A hex without overlays returns true.
 bool retileOverlays(ScenarioMap& map, const TileInfoTable& tiles, const TransFxTable& trans, int hexId);
+// The same on `hex`, which may be a copy of its cell: the selectors write only `hex`, and the City road
+// selector reads the neighbours' City bit from `map`.
+bool retileOverlays(const ScenarioMap& map, MapHex& hex, const TileInfoTable& tiles, const TransFxTable& trans);
 
 }  // namespace cwg2

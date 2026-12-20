@@ -214,7 +214,7 @@ bool placeRoad(MapHex& hex, const TileInfoTable& tiles, const TransFxTable& tran
     return false;
 }
 
-bool placeCityRoad(ScenarioMap& map, MapHex& hex, const TileInfoTable& tiles, Digits d) {
+bool placeCityRoad(const ScenarioMap& map, MapHex& hex, const TileInfoTable& tiles, Digits d) {
     if (bits(hex) & (kMajorRoad | kSunkenRoad)) return false;
     const bool fortified = bits(hex) & (kFort | kRuin);
     if (d[0] != 0) d[0] = 5;
@@ -402,12 +402,29 @@ bool placeAbatis(MapHex& hex, const TileInfoTable& tiles) {
     return false;
 }
 
+void rebuildTerrainWord(MapHex& hex, const TileInfoTable& tiles) {
+    bool baseSeen = false;
+    for (const auto& tile : tiles.rows) {
+        if (tile.id == hex.tileId) {  // 4129cc..4129fe: every matching row, not only the first
+            hex.u2 = tile.terrFx == kTrees ? hex.u2 | int(kTrees) : int(tile.terrFx);
+            baseSeen = true;
+        }
+        if (baseSeen && (hex.list3.empty() || hex.list3[0] == kNoOverlayId)) break;  // 412a04..412a15
+        if (tile.overlayClass == 0) continue;  // 412a17..412a5f
+        if (std::find(hex.list3.begin(), hex.list3.end(), tile.id) != hex.list3.end()) hex.u2 |= int(tile.terrFx);
+    }
+}
+
 }  // namespace overlay
 
 bool retileOverlays(ScenarioMap& map, const TileInfoTable& tiles, const TransFxTable& trans, int hexId) {
-    using namespace overlay;
     MapHex* hex = hexAt(map, hexId);
-    if (!hex) return false;
+    return hex && retileOverlays(map, *hex, tiles, trans);
+}
+
+bool retileOverlays(const ScenarioMap& map, MapHex& cell, const TileInfoTable& tiles, const TransFxTable& trans) {
+    using namespace overlay;
+    MapHex* hex = &cell;
     const int overlays = count(*hex);
     if (overlays < 1) return true;
     const MapHex before = *hex;  // the selectors' codes come from this copy

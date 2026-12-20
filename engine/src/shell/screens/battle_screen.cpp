@@ -19,6 +19,7 @@
 #include "gamedata/turn_schedule.h"
 #include "platform/framebuffer.h"
 #include "render/blit.h"
+#include "rules/abatis_strip.h"  // engineerWorkCase
 #include "rules/ai_planner.h"
 #include "rules/battle_state.h"
 #include "rules/campaign_run.h"
@@ -2167,9 +2168,25 @@ void BattleScreen::orderWithResupply(AppContext& ctx, PendingResupply order) {
         applyResupplyOrder(ctx, order, SupplyTier::kNo);
 }
 
+DigInResult BattleScreen::issueDigInOrder(AppContext& ctx, SupplyTier tier) {
+    // 004bc390 takes the next queued unit (0044a3e0, 4bc5e6) before it deletes a bridging Engineer.
+    const std::optional<int> unitIdx = input_.ownSideSelection();
+    std::optional<int> next;
+    if (unitIdx && !aiControlsCurrentSide() && unitClassOf(model_.state.units[size_t(*unitIdx)], unitTypes_) == 2) {
+        const MapHex* hex = hexAt(model_.set.map, model_.state.units[size_t(*unitIdx)].hexId);
+        if (hex && engineerWorkCase(*hex) == EngineerWork::kBuildPontoon) {
+            unitCycle_.sync(model_, unitTypes_);
+            next = unitCycle_.pick(*unitIdx, UnitCycle::Step::kNext);
+        }
+    }
+    const DigInResult result = input_.issueDigIn(tier, ctx.holdAudio);
+    if (result.engineerConsumed) finishBridge(ctx, *unitIdx, next, result.sideEliminated);
+    return result;
+}
+
 void BattleScreen::applyResupplyOrder(AppContext& ctx, PendingResupply order, SupplyTier tier) {
     if (order == PendingResupply::kDigIn) {
-        input_.issueDigIn(tier, ctx.holdAudio);
+        issueDigInOrder(ctx, tier);
         return;
     }
     if (!model_.selectedUnit) return;
@@ -2427,6 +2444,43 @@ void BattleScreen::finishBoardExit(AppContext& ctx, bool yes) {
     if (exited->sideEliminated)
         openEndgameReport(ctx, BattleEndResult{true, BattleEndReason::kOwnEliminated, 1 - side},
                           battleTurnCount(ctx.paths, model_.set.info));
+}
+
+void BattleScreen::finishBridge(AppContext& ctx, int engineer, std::optional<int> next, bool sideEliminated) {
+    const int side = model_.state.units[size_t(engineer)].side;
+    if (hud_.lastSelected(side) == engineer) hud_.noteSelection(side, -1);
+    // 0046c670's tail (46c810), DEVIATION #83 as in finishBoardExit: the bridge emptied the side.
+    if (sideEliminated) {
+        model_.selectedUnit.reset();
+        openEndgameReport(ctx, BattleEndResult{true, BattleEndReason::kOwnEliminated, 1 - side},
+                          battleTurnCount(ctx.paths, model_.set.info));
+        return;
+    }
+    // 004a7890 clears a selection that was the Engineer (a pick that found no other unit), and 0046c670's
+    // 00449cb0 rebuilds the queue, forgetting the done flags. The second 0044a3e0 (4bc5fd) steps on from
+    // the first pick, so the selection lands one unit further on. From no selection, or from the Engineer
+    // (no longer queued), the port's pick starts at the head of the queue (deviations.md row 27).
+    unitCycle_.sync(model_, unitTypes_);
+    const std::optional<int> pick = unitCycle_.pick(next, UnitCycle::Step::kNext);
+    if (pick) {
+        selectUnit(*pick);  // 4175e0 (4bc660, 44ce48); no centring
+        refreshUnitMorale(model_.state, *pick, input_.ruleTables());
+        if (ctx.holdAudio && model_.state.unitVisible(*pick)) ctx.holdAudio(0.300);  // 44ce55
+    } else {
+        model_.selectedUnit.reset();
+        input_.recomputeMoveRange();
+    }
+    // 0044cda0's tail (44ce5d..44ceb4) reads the command's unit index again. After the delete that slot
+    // holds the next roster record, of either side: when it cannot act, its MP is zeroed, its queue
+    // entry is flagged done, and Auto-Select sends Skip, which flags the new selection done and moves
+    // on. With no record after the Engineer the slot is stale with MP 0, so only the Skip follows. A
+    // pending reinforcement in that slot is taken the same way (port bound: its record is not modelled).
+    const int successorRoster = model_.state.nextRosterRecordAfter(model_.state.units[size_t(engineer)].rosterIndex);
+    const std::optional<int> successor = model_.state.stateIndexForRoster(successorRoster);
+    if (successor && !closeUnitOrder(model_.state, *successor, input_.ruleTables())) return;
+    if (successor) unitCycle_.setDone(*successor, true);
+    input_.recomputeMoveRange();
+    if (input_.autoSelectNextUnit()) skipUnit(ctx);
 }
 
 void BattleScreen::onCampaignSaveModalDismissed(AppContext& ctx) {

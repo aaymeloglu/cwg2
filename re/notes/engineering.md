@@ -77,10 +77,11 @@ in place. The 34 runs then matched all 240 stage 57 battles exactly.
 The control isolates the changed orders and fort handling. It does
 not establish the Windows outcome for an entire campaign.
 
-## River work (#333 pins, 2026-12-19)
+## River work (#333, 2026-12-19)
 
-Not ported yet. `canWorkAt` refuses every river hex (u2 0x40), so neither
-seat has the river cases. Bytes and decompiles in `re/export/decomp`.
+Ported in `rules/river_works.cpp` (`buildPontoon`, `dismantlePontoon`,
+`workRiver`), `overlay::rebuildTerrainWord` and the river cases of
+`rules/abatis_strip.cpp`. Bytes and decompiles in `re/export/decomp`.
 
 - **Case order.** `004bbbc0`, `004bbf30` and `004bc390` classify the
   unit's own hex the same way: river without 0x2000 is case 0 (build,
@@ -114,24 +115,62 @@ seat has the river cases. Bytes and decompiles in `re/export/decomp`.
   drops every overlay with 0x2000 (`00499a90`, then `00499bf0` sort),
   retiles with `004995a0`, and restores on failure.
 - **Retile, `004995a0(cell)`.** Ported; see "Overlay retile" below.
-- **The command, `004bc390`.** After the operation it zeroes MP. On a build
-  (case 0 only) it moves the selection to the next queued unit, deletes the
-  Engineer with `0046c670`, selects the next queued unit again, then calls
-  `0044a670` on the deleted index and, when it returns 0, `0044a630` (the
-  unit queue's done flag). After the delete shifts the roster, that index
-  names the following unit, so the next unit in the roster can be marked
-  done in the human's unit cycle when it has nothing affordable. This is a
-  harmless quirk; no MP changes. Dismantling keeps the Engineer.
+- **Terrain word, `00412950`** (4129cc..412a5f). Walks TILEINFO in file
+  order. Every row whose id is the cell's base tile sets u2 to its mask (a
+  Trees mask ORs instead). Once the base is seen and slot 0 is empty the
+  walk stops (412a04..412a15). An overlay-class row whose id is in a slot
+  ORs its mask in. It reproduces the .MHX word on all 615,462 shipped hexes.
+  The build and dismantle run it on the cell and its on-map neighbours, then
+  re-sort each cell's stack by roster.
+- **The command, `004bc390`.** After the operation it zeroes MP (4bc5d9).
+  On a build (case 0 only) it takes the next queued unit (`0044a3e0`,
+  4bc5e6), deletes the Engineer with `0046c670` (4bc5f5), and takes the
+  next queued unit again from the first pick (4bc5fd), so the selection
+  lands two queue steps on. `0046c670` rebuilds the queue (`00449cb0`,
+  done flags cleared) and clears a selection equal to the Engineer
+  (`004a7890`); from no selection the port's pick starts at the head of the
+  queue (deviations.md row 27). The new selection is selected without
+  centring (4bc660), and `0044cda0` then holds 300 ms (44ce55). Dismantling
+  keeps the Engineer.
+- **`0044cda0`'s tail** (44ce5d..44ceb4) re-reads the command's unit index.
+  After the delete that index names the next roster record, of either side.
+  When `0044a670` says it cannot act, its MP is set to 0 and its queue entry
+  is flagged done (`0044a630`), and with Auto-Select on (and no autoplay)
+  Skip is sent, which flags the new selection done and moves on. With no
+  record after the Engineer the slot is stale with MP 0, so only the Skip
+  follows. Ported faithfully (`BattleScreen::finishBridge`); whether it is
+  a harmless quirk awaits a ruling, since the record can be an enemy unit.
+  The earlier pin's "no MP changes" was wrong.
+- **The deleted Engineer.** `0046c670` records its men in its org through
+  `004ae1d0` (f14 men, f23 the combat counter, f24 1) before the roster
+  shift, as for a board exit. The port keeps them in `menAtRemoval` with
+  outcome `kOutcomeExited` (`BattleState::deleteFromRoster`, shared with
+  the board exit), so the write-back counts them the same way. A bridge by a
+  side's last unit ends the battle (`0046c670`'s tail, DEVIATION #83 as for
+  the board exit). Undo is cleared, as for every successful Dig In.
+- **Saves.** Version 10 adds `[map] pontoonedits=`, every successful river
+  work in order (a hex may repeat: build, then dismantle). The restore
+  replays them after the Abatis and fort edits. No shipped river hex carries
+  a fort, ruin or Abatis bit, so the two kinds never touch the same cell.
 - **The computer never builds or dismantles.** Its action 4 asks the same
   probe (`004bb9d0` → `004bbf30`) and then submits an ordinary Dig In
-  (#87). The probe still matters to it: on a buildable river hex the
-  original lets a deployed computer Engineer dig in, and the port refuses.
+  (#87). The probe still matters to it: on a buildable river hex a deployed
+  computer Engineer may now dig in, as in the original. In the headless sweep
+  the probe fired 82 times, all for one Engineer on STONES3H hex 2414, a
+  river under a road (u2 0x141) with no TRANSFX row, so every probe refused
+  and the sweep did not move
+  (`re/export/pontoon-evidence/headless_sweep_pontoon_probes.log`).
   `00437750` (the AI's fortification scorer, #17) also probes cases 0 and
   1. The scenario editor (`004159f0` 0x15) uses both functions too.
 - **Corpus** (`re/export/pontoon-evidence/survey_rivers.py`, CD data).
   14,344 river hexes in 162 of 213 scenarios. 62 already carry a pontoon,
   952 have no TRANSFX row, and 1,836 have no pontoon tile under `004990e0`.
-  11,494 are buildable. Other overlays on river hexes: 0x8000 (1,676),
+  11,494 are buildable. Run through the port
+  (`river_works_corpus_test.cpp`): 11,474 builds whose dismantle restores
+  the cell, 20 whose dismantle picks another River row variant (McDowell
+  hexes 306, 1000, 1001 and 1006; all mask 0x40), 62 dismantles that the
+  rebuild restores. No retile fails, the probe always agrees with the
+  operation, and no neighbour's word changes. Other overlays on river hexes: 0x8000 (1,676),
   0x100 (387), 0x200 (339), 0x80 (150), 0x400 (90), 0x1000 (80) and
   0x800 (25).
 

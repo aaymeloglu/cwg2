@@ -659,6 +659,10 @@ void validateSaveState(const SaveGame& save) {
     require(validHexes(state.abatisBuiltHexes) && validHexes(state.ruinedFortHexes), "invalid works hexes");
     require(save.version >= 8 || (state.abatisBuiltHexes.empty() && state.ruinedFortHexes.empty()),
             "works require save version 8");
+    require(std::all_of(state.pontoonEdits.begin(), state.pontoonEdits.end(),
+                        [](int id) { return id >= 0 && id < 10000; }),
+            "invalid pontoon hexes");
+    require(save.version >= 10 || state.pontoonEdits.empty(), "pontoons require save version 10");
     for (int id : state.abatisBuiltHexes)
         require(!std::binary_search(state.abatisStrippedHexes.begin(), state.abatisStrippedHexes.end(), id),
                 "conflicting abatis edits");
@@ -724,7 +728,7 @@ std::string writeSaveText(const SaveGame& save) {
     }
 
     if (!save.state.abatisStrippedHexes.empty() || !save.state.abatisBuiltHexes.empty() ||
-        !save.state.ruinedFortHexes.empty()) {
+        !save.state.ruinedFortHexes.empty() || !save.state.pontoonEdits.empty()) {
         out << "\n[map]\n";
         const auto writeHexes = [&](const char* key, const std::vector<int>& ids) {
             if (!ids.empty()) out << key << "=" << csvJoinInts(ids) << "\n";
@@ -732,6 +736,7 @@ std::string writeSaveText(const SaveGame& save) {
         writeHexes("abatisstripped", save.state.abatisStrippedHexes);
         writeHexes("abatisbuilt", save.state.abatisBuiltHexes);
         writeHexes("ruinedforts", save.state.ruinedFortHexes);
+        writeHexes("pontoonedits", save.state.pontoonEdits);
     }
 
     {
@@ -866,6 +871,7 @@ std::optional<SaveGame> parseSaveText(const std::string& text, std::string* err)
             save.state.abatisStrippedHexes = csvSplitInts(terrain.optValue("abatisstripped", ""));
             save.state.abatisBuiltHexes = csvSplitInts(terrain.optValue("abatisbuilt", ""));
             save.state.ruinedFortHexes = csvSplitInts(terrain.optValue("ruinedforts", ""));
+            save.state.pontoonEdits = csvSplitInts(terrain.optValue("pontoonedits", ""));
         }
 
         save.origVpSaved = false;

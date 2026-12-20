@@ -1,9 +1,9 @@
-== 2026-12-19 19:17 at 7933aa4: every mutant
-baseline [stage333]: 14 test cases pass
+== 2026-12-19 20:20 at 6d63ee0: stream-centre4-with-river stream-centre0-always place-sets-u2 retile-slots-kept retile-river-live-code retile-stream-no-city-lead retile-rail-no-city-lead stream-trans-unchecked stream-coast-unread stream-alone-keeps-bit river-alone-as-overlay road-any-row-on-road-hex road-fort-unread road-trees-not-redone cityroad-no-lead5 cityroad-no-neighbour cityroad-major-road-admitted coast-no-decrement coast-code-wildcard rail-alone-keeps-overlay
+baseline [stage333]: 37 test cases pass
 stream-centre4-with-river: killed by overlay_retile_test.cpp
 stream-centre0-always: killed by overlay_retile_test.cpp
 place-sets-u2: killed by overlay_retile_test.cpp
-retile-slots-kept: killed by overlay_retile_test.cpp
+retile-slots-kept: killed by overlay_retile_test.cpp, river_works_test.cpp
 retile-river-live-code: killed by overlay_retile_test.cpp
 retile-stream-no-city-lead: killed by overlay_retile_test.cpp
 retile-rail-no-city-lead: killed by overlay_retile_test.cpp
@@ -20,19 +20,67 @@ cityroad-major-road-admitted: killed by overlay_retile_test.cpp
 coast-no-decrement: killed by overlay_retile_test.cpp
 coast-code-wildcard: killed by overlay_retile_test.cpp
 rail-alone-keeps-overlay: killed by overlay_retile_test.cpp
+== 2026-12-19 20:23 at 6d63ee0: unbuilt-alone-as-overlay wall-code-tile-only pontoon-stream-unread trees-base-as-overlay trees-class-gate-dropped trees-base-list-only trees-swamp-kept fort-class-always fort-code-wildcard fort-zero-kept fort-trans-unchecked subfield-defaults-kept subfield-quotes-kept absent-cell-zeroed stream-column-unread coast-column-unread build-trans-unchecked build-bit-unset build-no-retile dismantle-bit-kept dismantle-overlay-kept dismantle-no-retile
+baseline [stage333]: 37 test cases pass
 unbuilt-alone-as-overlay: killed by overlay_retile_test.cpp
 wall-code-tile-only: killed by overlay_retile_test.cpp
-pontoon-stream-unread: killed by overlay_retile_test.cpp
+pontoon-stream-unread: killed by overlay_retile_test.cpp, river_works_corpus_test.cpp
 trees-base-as-overlay: killed by overlay_retile_test.cpp
-trees-class-gate-dropped: killed by overlay_retile_test.cpp
-trees-base-list-only: killed by overlay_retile_test.cpp
+trees-class-gate-dropped: killed by overlay_retile_test.cpp, river_works_corpus_test.cpp
+trees-base-list-only: killed by overlay_retile_test.cpp, river_works_corpus_test.cpp
 trees-swamp-kept: killed by overlay_retile_test.cpp
 fort-class-always: killed by overlay_retile_test.cpp
 fort-code-wildcard: killed by overlay_retile_test.cpp
 fort-zero-kept: killed by overlay_retile_test.cpp
 fort-trans-unchecked: killed by overlay_retile_test.cpp
 subfield-defaults-kept: killed by tileinfo_test.cpp
-subfield-quotes-kept: killed by tileinfo_test.cpp
+subfield-quotes-kept: killed by river_works_corpus_test.cpp, river_works_test.cpp, tileinfo_test.cpp
 absent-cell-zeroed: killed by tileinfo_test.cpp
-stream-column-unread: killed by overlay_retile_test.cpp, tileinfo_test.cpp
+stream-column-unread: killed by overlay_retile_test.cpp, river_screen_test.cpp, river_works_corpus_test.cpp, river_works_test.cpp, tileinfo_test.cpp
 coast-column-unread: killed by overlay_retile_test.cpp, tileinfo_test.cpp
+build-trans-unchecked: killed by river_works_test.cpp
+build-bit-unset: killed by river_works_test.cpp
+build-no-retile: killed by river_works_test.cpp
+dismantle-bit-kept: killed by river_screen_test.cpp, river_works_test.cpp
+dismantle-overlay-kept: killed by river_works_corpus_test.cpp, river_works_test.cpp
+dismantle-no-retile: killed by river_works_test.cpp
+== 2026-12-19 20:26 at 6d63ee0: work-commits-on-failure work-no-centre-rebuild work-no-neighbour-rebuild work-no-unit-resort work-edit-unlogged word-trees-base-sets word-base-ors word-first-base-only word-no-break word-base-rows-as-overlays case-fort-first probe-build-unchecked probe-dismantle-unchecked replay-pontoons-skipped replay-failure-ignored bridge-engineer-kept dismantle-deletes bridge-never-eliminates
+baseline [stage333]: 37 test cases pass
+work-commits-on-failure: killed by river_works_test.cpp
+work-no-centre-rebuild: killed by river_works_test.cpp
+work-no-neighbour-rebuild: killed by river_works_test.cpp
+work-no-unit-resort: killed by river_works_test.cpp
+work-edit-unlogged: killed by river_screen_test.cpp, river_works_test.cpp
+word-trees-base-sets: killed by river_works_corpus_test.cpp, river_works_test.cpp
+word-base-ors: killed by river_works_test.cpp
+word-first-base-only: killed by river_works_test.cpp
+word-no-break: killed by river_works_test.cpp
+word-base-rows-as-overlays: killed by river_works_test.cpp
+case-fort-first: killed by river_works_test.cpp
+probe-build-unchecked: killed by river_works_test.cpp
+probe-dismantle-unchecked: killed by river_screen_test.cpp, river_works_corpus_test.cpp, river_works_test.cpp
+replay-pontoons-skipped: killed by river_screen_test.cpp, river_works_test.cpp, save_file_test.cpp
+replay-failure-ignored: killed by river_works_test.cpp, save_file_test.cpp
+bridge-engineer-kept: killed by river_screen_test.cpp, river_works_test.cpp
+dismantle-deletes: killed by river_screen_test.cpp, river_works_test.cpp
+bridge-never-eliminates: killed by river_screen_test.cpp, river_works_test.cpp
+== 2026-12-19 20:29 at 6d63ee0: delete-men-kept delete-men-unrecorded delete-not-exited save-version-ungated save-ids-unchecked save-edits-unwritten save-edits-unread restore-no-transfx bridge-no-first-pick bridge-single-pick bridge-elimination-ignored bridge-tail-skipped bridge-tail-not-done bridge-tail-no-skip bridge-tail-on-engineer bridge-order-tail-run
+baseline [stage333]: 37 test cases pass
+delete-men-kept: killed by river_screen_test.cpp, river_works_test.cpp
+delete-men-unrecorded: killed by river_works_test.cpp
+delete-not-exited: killed by river_screen_test.cpp, river_works_test.cpp
+save-version-ungated: killed by save_file_test.cpp
+save-ids-unchecked: killed by save_file_test.cpp
+save-edits-unwritten: killed by save_file_test.cpp
+save-edits-unread: killed by save_file_test.cpp
+restore-no-transfx: killed by river_screen_test.cpp
+== 2026-12-19 20:32 at 6d63ee0: bridge-no-first-pick bridge-single-pick bridge-elimination-ignored bridge-tail-skipped bridge-tail-not-done bridge-tail-no-skip bridge-tail-on-engineer bridge-order-tail-run
+baseline [stage333]: 37 test cases pass
+bridge-no-first-pick: killed by river_screen_test.cpp
+bridge-single-pick: killed by river_screen_test.cpp
+bridge-elimination-ignored: killed by river_screen_test.cpp
+bridge-tail-skipped: killed by river_screen_test.cpp
+bridge-tail-not-done: killed by river_screen_test.cpp
+bridge-tail-no-skip: killed by river_screen_test.cpp
+bridge-tail-on-engineer: killed by river_screen_test.cpp
+bridge-order-tail-run: killed by river_screen_test.cpp

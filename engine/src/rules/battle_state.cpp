@@ -176,6 +176,16 @@ std::optional<int> BattleState::stateIndexForRoster(int rosterIndex) const {
     return std::nullopt;
 }
 
+int BattleState::nextRosterRecordAfter(int rosterIndex) const {
+    if (rosterIndex < 0) return -1;
+    int next = rosterIndex + 1;
+    for (;;) {
+        const std::optional<int> idx = stateIndexForRoster(next);
+        if (!idx || !removedFromRoster(units[size_t(*idx)])) return next;
+        ++next;
+    }
+}
+
 bool BattleState::pendingRemovalThisAttack(const BattleUnit& u) const {
     for (const int idx : removalsPendingThisAttack)
         if (&units[size_t(idx)] == &u) return true;
@@ -234,6 +244,15 @@ void BattleState::evictUnit(int unitIdx) {
     std::vector<int>& list = it->second;
     list.erase(std::remove(list.begin(), list.end(), unitIdx), list.end());
     if (list.empty()) unitsByHex_.erase(it);
+}
+
+void BattleState::deleteFromRoster(int unitIdx) {
+    evictUnit(unitIdx);
+    BattleUnit& unit = units[size_t(unitIdx)];
+    unit.outcomeCode = kOutcomeExited;
+    unit.menAtRemoval = unit.men;
+    unit.men = 0;
+    sortStacksByRoster();
 }
 
 void BattleState::rebuildUnitIndex() {

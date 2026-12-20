@@ -4,6 +4,7 @@
 
 #include "rules/movement.h"  // hexAt
 #include "rules/overlay_retile.h"
+#include "rules/river_works.h"
 
 namespace cwg2 {
 
@@ -35,7 +36,7 @@ void stripAbatisAt(BattleState& state, ScenarioMap& liveMap, const TileInfoTable
 }
 
 namespace {
-constexpr unsigned kFort = 0x10, kRuin = 0x20000, kRiver = 0x40;
+constexpr unsigned kFort = 0x10, kRuin = 0x20000, kRiver = kRiverTerrFxBit;
 using overlay::matches;
 
 // 00499b40, with the placed tile's bit added to u2 as 00412950's rebuild would.
@@ -140,25 +141,39 @@ void captureWorks(BattleState& state, ScenarioMap& map, const TileInfoTable& til
     stripAbatisAt(state, map, tiles, id);
 }
 
+EngineerWork engineerWorkCase(const MapHex& hex) {
+    const unsigned u2 = unsigned(hex.u2);
+    if (u2 & kRiver) return (u2 & kPontoonTerrFxBit) ? EngineerWork::kDismantlePontoon : EngineerWork::kBuildPontoon;
+    if (u2 & kFort) return EngineerWork::kRuinFort;
+    return (u2 & kAbatisTerrFxBit) ? EngineerWork::kClearAbatis : EngineerWork::kBuildAbatis;
+}
+
 bool canWorkAt(const ScenarioMap& map, const TileInfoTable& tiles, const TransFxTable& trans, int id) {
     const auto* hex = hexAt(map, id);
-    if (!hex || (hex->u2 & kRiver)) return false;
-    if (hex->u2 & kFort)
-        return trans.find((unsigned(hex->u2) & ~kFort) | kRuin) && FortPatch{}.prepare(map, tiles, id);
-    if (hex->u2 & kAbatisTerrFxBit) return true;
-    if (!trans.find(unsigned(hex->u2) | kAbatisTerrFxBit)) return false;
+    if (!hex) return false;
     MapHex candidate = *hex;
-    return buildAbatis(candidate, tiles);
+    switch (engineerWorkCase(*hex)) {
+    case EngineerWork::kBuildPontoon: return buildPontoon(map, candidate, tiles, trans);
+    case EngineerWork::kDismantlePontoon: return dismantlePontoon(map, candidate, tiles, trans);
+    case EngineerWork::kRuinFort:
+        return trans.find((unsigned(hex->u2) & ~kFort) | kRuin) && FortPatch{}.prepare(map, tiles, id);
+    case EngineerWork::kClearAbatis: return true;
+    case EngineerWork::kBuildAbatis:
+        return trans.find(unsigned(hex->u2) | kAbatisTerrFxBit) && buildAbatis(candidate, tiles);
+    }
+    return false;
 }
 
 bool engineerWorkAt(BattleState& state, ScenarioMap& map, const TileInfoTable& tiles,
                     const TransFxTable& trans, int id) {
     auto* hex = hexAt(map, id);
     if (!hex || !canWorkAt(map, tiles, trans, id)) return false;
-    if (hex->u2 & kFort) return ruinFort(state, map, tiles, id);
-    if (hex->u2 & kAbatisTerrFxBit) {
-        stripAbatisAt(state, map, tiles, id);
-        return true;
+    switch (engineerWorkCase(*hex)) {
+    case EngineerWork::kBuildPontoon:
+    case EngineerWork::kDismantlePontoon: return workRiver(&state, map, tiles, trans, id);
+    case EngineerWork::kRuinFort: return ruinFort(state, map, tiles, id);
+    case EngineerWork::kClearAbatis: stripAbatisAt(state, map, tiles, id); return true;
+    case EngineerWork::kBuildAbatis: break;
     }
     if (!buildAbatis(*hex, tiles)) return false;
     if (!std::erase(state.abatisStrippedHexes, id)) recordHex(state.abatisBuiltHexes, id);
@@ -184,6 +199,13 @@ bool applyTerrainChanges(ScenarioMap& map, const TileInfoTable& tileInfo, const 
         MapHex* hex = hexAt(map, hexId);
         if (!hex || !clearAbatis(*hex, tileInfo)) return false;
     }
+    // Last, in their own order. No shipped river hex carries a fort, ruin or Abatis (survey_rivers.log),
+    // so these edits and the ones above never touch the same cell, and a fort's ruin changes no City bit
+    // the river retile reads. A bridge also rebuilds its neighbours' words (00412950); every cell the
+    // edits above change already holds its rebuild (river_works_corpus_test.cpp), so the order of the
+    // two kinds does not change the map.
+    for (const int hexId : state.pontoonEdits)
+        if (!workRiver(nullptr, map, tileInfo, trans, hexId)) return false;
     return true;
 }
 
