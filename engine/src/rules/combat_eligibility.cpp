@@ -19,7 +19,9 @@ namespace {
 // Port-only gates (no original code; they run ahead of the ladder): attacker index ->
 // side -> already fired -> target occupancy (empty refused unless `allowEmptyTarget`,
 // the Stage 14 indirect aimed hex; a friendly hex always refused). Supply and the
-// unlimber test are ladder rungs.
+// unlimber test are ladder rungs. An unseen enemy is a target like any other: neither
+// 00416c10, 00490430 (its +0xf4 reads are the indirect block's, 490689/4906f0) nor
+// 00491260 calls 004b79b0 (#455 audit).
 OrderResult portOnlyGates(const BattleState& state, int attackerIdx, int targetHexId, bool allowEmptyTarget) {
     if (!attackerIndexValid(state, attackerIdx)) return {false, ""};
     const BattleUnit& attacker = state.units[size_t(attackerIdx)];
@@ -28,8 +30,7 @@ OrderResult portOnlyGates(const BattleState& state, int attackerIdx, int targetH
     const std::vector<int>& occupants = state.unitsAt(targetHexId);
     if (occupants.empty()) {
         if (!allowEmptyTarget) return {false, ""};
-    } else if (state.units[size_t(occupants[0])].side == attacker.side ||
-               (!allowEmptyTarget && !state.unitVisible(occupants[0]))) {
+    } else if (state.units[size_t(occupants[0])].side == attacker.side) {
         return {false, ""};
     }
     return {true, ""};

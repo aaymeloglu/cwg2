@@ -1289,6 +1289,12 @@ void BattleScreen::beginHalfModalSequence(AppContext& ctx, const EndHalfResult& 
     openNextModal(ctx);
 }
 
+void BattleScreen::startModalQueue(ModalQueuePurpose purpose) {
+    modalQueue_.clear();
+    pendingAttackTable_.reset();
+    modalQueuePurpose_ = purpose;
+}
+
 void BattleScreen::openNextModal(AppContext& ctx) {
     // A walk yields until update stops its voice. A filtered notice or an absent walk never blocks.
     while (!modalQueue_.empty() && modalQueue_.front().action) {
@@ -1324,6 +1330,11 @@ void BattleScreen::openNextModal(AppContext& ctx) {
         if ((modalQueuePurpose_ == ModalQueuePurpose::kAttackResult ||
              modalQueuePurpose_ == ModalQueuePurpose::kAttackRefusal) && input_.pendingBoardExit() && !moveAnim_)
             finishBoardExit(ctx, true);
+        // 004161e0 416b7a runs the click's attack path once 0045bd70's NOTICE has returned.
+        if (modalQueuePurpose_ == ModalQueuePurpose::kMoveRefusal) {
+            if (const std::optional<AttackResult> atk = input_.takeDeferredAttack()) dispatchAttackOutcome(ctx, atk);
+            return;
+        }
         if (modalQueuePurpose_ == ModalQueuePurpose::kHalfTransition) {
             selectFirstPlayerUnit();
             // DEVIATION (#385): resume a spent half. With the load flag set, 0040bfa0's
@@ -1626,10 +1637,9 @@ void BattleScreen::queueAttackRetreats(const AttackResult& result) {
 }
 
 void BattleScreen::showAttackResult(AppContext& ctx, const AttackResult& result) {
-    modalQueue_.clear();
-    pendingAttackTable_.reset();  // stale-table hardening: the !ok path never sets it below
+    // Resetting the table is stale-table hardening: the !ok path never sets it below.
+    startModalQueue(result.ok ? ModalQueuePurpose::kAttackResult : ModalQueuePurpose::kAttackRefusal);
     const bool firedBeforeChoice = std::exchange(firedBeforeQuestion_, false);
-    modalQueuePurpose_ = result.ok ? ModalQueuePurpose::kAttackResult : ModalQueuePurpose::kAttackRefusal;
 
     if (!result.ok) {
         // 00490330 routes its message arms through 004b55a0 (audience 0).
@@ -2292,9 +2302,7 @@ void BattleScreen::dispatchAttackOutcome(AppContext& ctx, const std::optional<At
 void BattleScreen::openOrderNotice(AppContext& ctx) {
     const auto& pending = input_.pendingOrderNotice();
     if (!pending) return;
-    modalQueue_.clear();
-    pendingAttackTable_.reset();
-    modalQueuePurpose_ = ModalQueuePurpose::kOrderNotice;
+    startModalQueue(ModalQueuePurpose::kOrderNotice);
     for (const auto& notice : {pending->notice, pending->ammunitionNotice})
         if (notice) queueNotice(3, ladderNoticeBody(notice->bodyId), ladderNoticeTitle(notice->titleId));
     openNextModal(ctx);
@@ -2307,8 +2315,19 @@ void BattleScreen::openFlankWarningModal() {
 
 OrderResult BattleScreen::devIssueMove(int toCol, int toRow) {
     const OrderResult result = input_.issueMoveOrder(hexIdOf(toCol, toRow));
+    input_.clearMoveNotice();  // no AppContext here to show it; the result's reason carries its text
     openPendingWithdrawal();
     return result;
+}
+
+bool BattleScreen::openPendingMoveNotice(AppContext& ctx) {
+    const char* body = input_.pendingMoveNotice();
+    if (!body) return false;
+    input_.clearMoveNotice();
+    startModalQueue(ModalQueuePurpose::kMoveRefusal);
+    queueNotice(3, body, kNoticeTitleText);  // 00483e50(0x66, 3, 0, 382, body): 45bdc4 or 45be53
+    openNextModal(ctx);
+    return true;
 }
 
 bool BattleScreen::openPendingWithdrawal() {
@@ -2974,7 +2993,7 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
         // The map order gesture issues orders for the side playing, so a computer half refuses it.
         if (!aiControlsCurrentSide() && camera_ && !e.rightButton && !hudConsumed) {
             const std::optional<AttackResult> atk = input_.handleMapLeftClick(e.x, e.y);
-            if (openPendingWithdrawal()) return;
+            if (openPendingWithdrawal() || openPendingMoveNotice(ctx)) return;
             // Wave 5 Task M: a triggering click against a HUMAN attacker
             // stashes a pending combat-choice attack instead of resolving --
             // openStackChoiceModal() (below) owns opening the right modal;

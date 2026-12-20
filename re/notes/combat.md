@@ -6461,7 +6461,7 @@ See ai.md "Stage 14 T1: AI LOS sites". Summary: AI attacks call
 `ai_DrlProcessOrderMessage` (`00476e60:277`) and only for a kind-2 hex, so
 `00490430` (0xc under the shared `DAT_005f3df9`, the roll and scatter)
 applies to AI ranged/indirect shots; `00477660` case 0x77 answers 6 without
-a draw but is unreachable under Full Visibility.
+a draw, and is reached only with Full Visibility off.
 
 ### WEAPON column identity
 
@@ -6576,10 +6576,11 @@ via `combat.h` `weaponIsIndirect`).**
   (`stackChoiceRequired`/`opts.choice`) is decided on the final hex (P-14).
   When the final hex belongs to the attacker's own side there is no modal
   and the result is Just Artillery (`00490430:138-140`). The forward
-  multiplier `indirectFireMultiplier(hit, spotted=true, losUnitToHex(
-  attacker, finalHex))` is ×0.3 on a miss and ×1 / ×0.7 for a hit with or
-  without LOS. The unspotted ×0.55 / ×0.4 cases are ported but unreachable
-  (P-11). An empty final hex resolves with zero defenders: no return fire,
+  multiplier `indirectFireMultiplier(hit, spotted, losUnitToHex(
+  attacker, finalHex))` is ×0.3 on a miss, ×1 / ×0.7 for a hit on a spotted
+  defender with or without LOS, and ×0.55 / ×0.4 on an unspotted one (P-11).
+  `spotted` is each defender slot's own mark after any scatter
+  (`48eb98..48ebed`); it is always set under Full Visibility. An empty final hex resolves with zero defenders: no return fire,
   no report, no Morale/VPs modal, and the attacker-fires clip still plays
   (P-4, `zeroDefenderShot`). Friendly fire (P-12) sets `friendlyFire`,
   keeps the ordinary return-fire and rout steps, and gates
@@ -6590,11 +6591,12 @@ via `combat.h` `weaponIsIndirect`).**
   > fire; "keeps the ordinary return-fire" describes the port's round, which has no original
   > counterpart outside the counter-battery block.
 
-**Full Visibility boundary.** Every unit is treated as spotted (`00434300`
-marks all units, roster `+0xf4 = 1`). Turning Full Visibility off
-(spotting `00434300/4500/4610`) is unsupported, and the preference has no
-effect on rules. As a result, the unspotted-enemy modal branch and the
-×0.55/×0.4 multipliers are unreachable.
+**Full Visibility.** With the preference on, `00434300` marks every unit
+(roster `+0xf4 = 1`), so every defender is spotted. With it off
+(`BattleState::fogOfWar`, [005f3dfb]), the port runs the spotting of
+`00434300/4500/4610` (spotting.md), and the unspotted branches are live:
+the `0x77` consent on an unspotted aimed hex and the ×0.55/×0.4
+multipliers.
 
 **Unported, documented (follow-up issues drafted at T8):**
 - Counter-battery duel #11, including its indirect counter-fire multipliers

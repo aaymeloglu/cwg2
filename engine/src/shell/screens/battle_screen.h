@@ -728,6 +728,9 @@ private:
     // the accepted plan through dispatchAttackOutcome; No is code -1 (No_sir, already played).
     void openFlankWarningModal();
     bool openPendingWithdrawal();
+    // #455: issueMoveOrder's 0045bd70 NOTICE (string 167 or 668), through the modal queue as an
+    // attack refusal's notice is. Nothing follows its dismissal.
+    bool openPendingMoveNotice(AppContext& ctx);
     // #76: the board-exit offer, modal 0x76 -- 00483e50(0x76, 3, 4, "", string 406 with the hex's
     // live list8[side]). The last step ends the voice before the question (45c9ed).
     // An approach's attack waits for either answer. Only Yes leaves an exit queued behind it.
@@ -995,6 +998,10 @@ private:
     // behavior: auto-select + camera-center) or kAttackResult
     // (presentAttackResult's own sequences: do nothing further, the
     // player's selection/camera stay exactly where they were).
+    // kAttackRefusal: a refused attack's notice (showAttackResult); its dismissal runs only a queued board
+    // exit (0044bd20).
+    // kMoveRefusal: 0045bd70's routed or battery NOTICE (openPendingMoveNotice, #455); the click's held
+    // 416b7a attack (takeDeferredAttack) follows it.
     // kOrderNotice: the ladder's NOTICE / SURPRISE box shown before an attack resolves
     // (openOrderNotice); its dismissal runs the pending attack.
     // kSweepBattleEnd: the half start whose rally sweep emptied the new side (#83): the ending side's
@@ -1002,8 +1009,11 @@ private:
     // delete ends the battle, so their dismissal opens the endgame report (pendingSweepBattleEnd_).
     // kEmptyHalf: advance after notice 401, or on the next tick when the computer plays.
     enum class ModalQueuePurpose {
-        kHalfTransition, kAttackResult, kAttackRefusal, kOrderNotice, kSweepBattleEnd, kEmptyHalf, kTimeExpired
+        kHalfTransition, kAttackResult, kAttackRefusal, kMoveRefusal, kOrderNotice, kSweepBattleEnd, kEmptyHalf,
+        kTimeExpired
     };
+    // Clears the queue and any stashed result table, and sets the drain tail for the notices that follow.
+    void startModalQueue(ModalQueuePurpose purpose);
     ModalQueuePurpose modalQueuePurpose_ = ModalQueuePurpose::kHalfTransition;
     // The half-start rally sweep's 00497760 notices (RoutedRallyResult::routNotices), captured by
     // finishEndTurn's sweep hook for the half's modal sequence.

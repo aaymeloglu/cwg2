@@ -385,6 +385,99 @@ constants). Pinned this pass:
 | `0x72` | NEXT | target hex rejected: `ai_DrlFindAdjacentFreeHex`/`FUN_004c37e0` finds an adjacent alternate; re-issue as Attack(3) there |
 | `0x75` | ABORT-and-relocate | unit judged "too weak" at its current hex (leaked string `'Ai unit (%d) in hexnum (%d) is too w...'`); `ai_DrlFindFallbackHex`/`FUN_004c3570` rings outward (1-2 hexes) for a free legal hex; re-issue as Attack(3) there. **Dead in the DRL engine (Stage 54):** no `00483e50` call passes 0x75, and `00477660` is reached only from `00483e50` (`4841e7`), so `g_AiOrderResult` never reads 0x75 (`re/export/stage54-evidence/pins-s54-ai.md` P1) |
 
+### The MP stash `[0x4fd4d4]` (#237)
+
+Bytes, with the decompile as a lead. `.data` starts it at −1 and `[0x4fd4d0]` at 0. `004c09f0` resets it to
+−1 (scenario/save/interlude reset).
+
+- **Fill.** `00476e20(unit)` stores the unit's MP `+0xa0` only when the stash is −1 (`476e22`).
+- **Consume.** `0045d060(unit)` writes the stash into that unit's `+0xa0` and resets it to −1 (`45d087..45d0a4`).
+  It runs only while `[0x5f4e58]` (autoplay) is set, `[0x5e069c]` (modem) is 0 and `[0x4fd4d0]` is 0
+  (`45d060..45d079`). In single-player play the gate is open whenever `ai_DrlExecuteOrder` (`00475b00`) runs.
+  `[0x4fd4d0]` is 1 only around the funnel's end-of-half call (0x49), which fills nothing.
+- **Fill sites.** All are in `00475b00`: `4760e0`, `47617f`, `476207`, `476290`, `4763f4`.
+- **Consume sites.** `00475b00` has `476116`, `476147`, `4761ae`, `476266`, `47642a` and `476437`. Two more
+  are elsewhere:
+  - `0045c1e0` at `45c2c2`, after its flood and before the step loop. A trivial stop (the unit's own hex,
+    −1 or 99999) returns at `45c250..45c267`, before it.
+  - `state_ValidateMoveOrder` at `45be0c`, on the human click path, where the gate is closed.
+- **Pairing.** Each fill is consumed on every path out of the same block, under the same condition:
+  `4760e0`/`476116`, `47617f`/`4761ae`, `476207`/`476266`, and `476290`/`476437`, with the `0x72` retry's
+  `4763f4`/`47642a` inside the last. So the stash is −1 at every order boundary.
+- **The non-DRL twin.** It has its own pair, `004c1fb0`/`004c2270`, over `g_UnitBattleData` `+0x70+0xc`,
+  and runs only when `g_ScenarioLoaded == 0`. It is dead in a battle (this file, "Handoff to combat").
+
+**What the stash does.** Only `476290..476437` can execute a command between fill and consume: the funnel
+calls at `4763b1` and, on a `0x72` result, `47641d`. The other two windows hold only `ai_DrlSelectAndSyncUnit`
+(`004758a0`). It sends the funnel order 0x4a, which selects the unit and pumps music (`477398` → `004175e0`, `4773a0` → `004afef0`)
+and submits no command. Funnel case 3 (`4773b1..`) attacks only when
+`004752d0` classes the target as enemy-held (`47741a`, 2 = the first occupant is the other side). Otherwise
+it submits `'M'`. The `'M'` reaches `0044d4e0` → `0045c1e0` → `45c2c2`, which writes the stash back onto
+the same unit. Nothing between the fill and that write changes the MP, so the restore leaves the MP as it
+was. So on a move the stash changes nothing.
+
+**Which target hex the window gets.** It cannot be enemy-held for actions 3, 0x4b and 0x4c, or on the
+`0x72` retry:
+
+- **3 and 0x4b.** On a playable target (`004782e0` = `00475620`), `00475a20(unit, target) != 1`
+  retargets to `ai_DrlFindAdjacentFreeHex` (`476213..47625f`). `00475a20` is 1 only when `004dca30` admits
+  the hex. `004dca30` refuses two occupants (`4dcaa5`) and a lone occupant of the other side (`4dcb05`).
+  So an enemy-held target is always swapped for a free one.
+  - An off-map target is kept untested. No unit can stand there. The 213 corpus scenarios place none of
+    their 13,332 on-board units on an `00475620`-rejected hex (pinsA scan). Movement, flight and retreat
+    test both endpoints with `00475620` (`0045e900` `45e90e`/`45e928`), and so do arrival and
+    relocation (`004dca30` `4dca49`).
+- **0x4c and the `0x72` retry.** Both take `0043c120`, which returns only `004dca30`-admitted hexes.
+- **6, 7, 9 and 0xa.** These never reach this body: they are redirected at `475b6f..475bce`. The redirect
+  tree calls the funnel directly, outside any fill.
+
+**Action 2 is never queued, so the window never holds an attack.** Action 2's target comes from
+`ai_DrlBuildCombatLine` (`00477b90`, one caller, `475e27`), which would not rule out an enemy-held hex:
+
+- **Ranged units** take `00477e50`. It returns a hex admitted by `00475a20`, or `0043c120`'s result
+  (`477f36`).
+- **Melee units** (weapon `+0x8c` < 2, `477cb8`) walk the line table at `0x5f4f50`. The test at
+  `477cfb..477d1b` passes `00475a20` a dword from `[esp+0x38+4i]`. Nothing in the function writes that
+  local array: every store, and every out-pointer it passes, is below `+0x38`. The hex it returns
+  (`477d00..477d32`, `00475510` on the table's col/row) is untested, so it could be enemy-held.
+- **The visible sign.** `477c7b` calls `util_ShowMessage` (`00483da0`) unconditionally. That is
+  `MessageBoxA(GetFocus(), "AI ERROR: Cannot build Combat Line based upon ...", .., MB_YESNO |
+  MB_ICONINFORMATION)` (IAT `0x7e1754`/`0x7e17d4`, `483e0e..483e15`;
+  `re/export/pinsA-evidence/iat.py`).
+
+But nothing queues action 2:
+
+- **The only call that pushes it** is `ai_DrlEmitGroupOrders` at `4a7ebe`, in the decision-value-2 arm, of
+  the 25 `004a8580` callers checked by their pushed action. That arm runs only when the phase's decision
+  value is 2.
+- **Where the decision value comes from** (`4a7c8b..4a7dbb`):
+  - group `+0x28` in phase 0;
+  - group `+0x2c` in phase 1;
+  - 6 in phase 2;
+  - the posture overrides 6, 0xc, 0xb and 0xd;
+  - the Rest override 5.
+- **Group `+0x28`** is written in the DRL engine only with:
+  - 1 (group 0 at reset, `4a7637`; `00486ebe`/`004a6dae`);
+  - 5, 99999, 0xe and 8 (`0043b420`);
+  - 6 or 8 by strategy 0 or 1 (`43b6cd..43b725`). For any other strategy value `43b6dd` stores the local
+    that holds `00438370`'s enemy count (stored at `43b4af`). That arm is dead only because `0043af20`
+    (`4a7678`, before this call at `4a7729`) leaves the strategy at 0 or 1 and asserts otherwise;
+  - 9, 0xa and 0xd (`0043bbb0`);
+  - 99999 (`0043be70`);
+  - a copy of another group's `+0x28` (`43b5b7`).
+- **Group `+0x2c`** is written only with 99999 (`43bfd3`). The `00487360`/`00488c00` writers belong to the
+  dead non-DRL engine.
+- **No immediate 2.** A whole-`.text` scan finds no immediate store of 2 to any `+0x28`/`+0x2c` field
+  outside two stack locals.
+
+So the decision value is never 2, and the "AI ERROR" box never appears in play.
+
+**Verdict (#237).** The stash is never live during an attack. On every path it restores the AI unit's own
+MP unchanged. The DRL fill only saves the MP (`476e29..476e40`); the non-DRL twin `004c1fb0` also writes
+30000 into the field (`4c1fd5`). No flight or retreat, in or out of an attack, ever takes it. The port keeps no stash,
+and needs none. The port's planner cannot reach its own `kMoveToCombatLine` arm either: no `AiGroupOrder`
+value is 2.
+
 ## Half-turn pacing (Stage 7 Task 11)
 
 The full loop, end to end, confirmed by reading `ai_DrlProcessTurn`,
