@@ -21,15 +21,32 @@ notes are history: where they disagree with this file, this file wins.
   `implementation.md`. Stage pins live here too.
 - `re/notes/deviations.md`: every original bug the port fixes instead of
   reproducing.
-- `re/export/`: stage evidence (pins drafts, sweep and mutation logs). It is
+- `re/export/`: stage evidence (pins drafts, sweep logs). It is
   gitignored, so commit from it with `git add -f`.
 - `docs/formats/`: the game's file formats.
 - `docs/superpowers/QUALITY-LEDGER.md`: refactors deferred by reviewers.
 
+## Fix shape
+
+This is the default. Working through open issues is a series of fixes, not a
+stage.
+
+- One agent per fix and one issue per PR. Combine issues only when they need
+  the same code change.
+- Pin only what the fix rests on, in the note that already covers it. No
+  written plan.
+- One review, by someone who did not write the fix. No separate audit.
+- Verify once, before the PR: ctest and the annotation checks, plus the sweep
+  and mutation checks where "Verifying fidelity" calls for them.
+- After a rebase without conflicts, rerun only ctest. After conflicts, also
+  rerun the checks that cover the conflicting code.
+- If the fix grows past this, stop and offer Andy the smaller options or a
+  stage.
+
 ## Stage shape
 
-A stage has a fixed scope, agreed with Andy before work starts. Scale the
-steps to the work; a few-file fix does not need lanes.
+Use this only for work Andy has agreed is a stage. A stage has a fixed scope,
+agreed with Andy before work starts.
 
 1. **Pins.** One pass over the disassembly per function, written to
    `re/notes/`. Each pin cites the addresses it rests on.
@@ -77,8 +94,13 @@ steps to the work; a few-file fix does not need lanes.
   is the fidelity review for it. The reviewer checks the test, not the bytes.
 - Andy's oracle sessions are for what code inspection cannot settle. Exhaust
   the decompilation, raw bytes and corpus first, and say what was tried.
-- Mutation checks are for the gate a change introduces: a handful per task,
-  run by a script, in parallel (pattern: `re/export/stage45-evidence/mutate_s45.py`).
+- Mutation checks are for the gate a change introduces: at most five per fix or
+  stage task, run by a script, in parallel (pattern:
+  `re/export/stage45-evidence/mutate_s45.py`). Give the result in the PR body;
+  do not commit the script or its log.
+- Sweep the campaigns once per PR, just before opening it, and only when rules
+  or computer-player code changed. Commit the log only when outcomes changed:
+  it is the next baseline.
 
 ## Checking behaviour without the GUI
 
@@ -88,8 +110,9 @@ mouse and keyboard input unless he agrees. These cover the same ground:
 - `./build/cwg2 --campaign <CMP stem> --side <0|1> --max-battles 64`
   plays a campaign headless, both seats AI, one line per battle. Run it for
   every `.CMP` and both sides and diff against the latest
-  `re/export/stage*-evidence/headless_sweep_s*.log`: an unintended outcome
-  change shows up there.
+  `re/export/*-evidence/headless_sweep_*.log`: an unintended outcome
+  change shows up there. `re/export/s58-baseline/sweep.sh <out.log>` runs them
+  all; the newest committed `headless_sweep_*.log` is the baseline.
 - `--play-to-end --scenario <stem>` plays one battle; `--screenshot` renders a
   frame. The other dev flags are documented beside their resolvers in
   `engine/src/main.cpp`.
