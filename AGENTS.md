@@ -96,7 +96,7 @@ agreed with Andy before work starts.
   the decompilation, raw bytes and corpus first, and say what was tried.
 - Mutation checks are for the gate a change introduces: at most five per fix or
   stage task, run by a script, in parallel (pattern:
-  `re/export/stage45-evidence/mutate_s45.py`). Give the result in the PR body;
+  `re/export/a1-evidence/mutate_a1.py`). Give the result in the PR body;
   do not commit the script or its log.
 - Sweep the campaigns once per PR, just before opening it, and only when rules
   or computer-player code changed. Commit the log only when outcomes changed:
@@ -112,7 +112,8 @@ mouse and keyboard input unless he agrees. These cover the same ground:
   every `.CMP` and both sides and diff against the latest
   `re/export/*-evidence/headless_sweep_*.log`: an unintended outcome
   change shows up there. `re/export/s58-baseline/sweep.sh <out.log>` runs them
-  all; the newest committed `headless_sweep_*.log` is the baseline.
+  all; the newest committed `headless_sweep_*.log` is the baseline. When one
+  commit added several, use the one whose header says outcomes changed.
 - `--play-to-end --scenario <stem>` plays one battle; `--screenshot` renders a
   frame. The other dev flags are documented beside their resolvers in
   `engine/src/main.cpp`.
@@ -136,9 +137,11 @@ mouse and keyboard input unless he agrees. These cover the same ground:
   few lines) instead of sending them back for a fix round.
 - One fix round per review. If a second is needed, the coordinator reads the
   disagreement and rules.
-- Briefs point at files; they do not restate them.
+- Briefs point at files; they do not restate them. That includes open rows in
+  the quality ledger: name the row ids.
 - Builds and tests run in the foreground. Never background a run and wait for a
-  notification. Wait on a PID or a file with a timeout, never on `pgrep -f`.
+  notification: subagents that do so stall. If a run is too long for one
+  foreground call, wait on a PID or a file with a timeout, never on `pgrep -f`.
 - Keep progress notes short: current state, open rulings, next step. Git
   history holds the rest.
 
@@ -163,7 +166,8 @@ mouse and keyboard input unless he agrees. These cover the same ground:
 - Each worktree has its own build directory. Do not copy another worktree's
   `_deps`.
 - Run `ctest --test-dir build -j8` (about 10 s).
-- Before pushing, also run CI's annotation checks, which ctest does not cover:
+- Before opening the PR, also run CI's annotation checks, which ctest does not
+  cover:
   `python3 -m unittest discover -s re/scripts`,
   `python3 re/scripts/LintAnnotations.py re/annotations`, and
   `python3 re/scripts/CheckCoverage.py <re/functions.txt | re/functions-promoted.txt> re/annotations --strict`.
