@@ -59,6 +59,7 @@ void SpriteCursor::setShape(int index) {
 }
 
 void SpriteCursor::draw(IndexedFramebuffer& fb, int x, int y) const {
+    if (!visible_) return;
     blitImage(fb, frames_[shape_], x, y, /*colorKey0=*/true);
 }
 

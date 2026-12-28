@@ -94,6 +94,7 @@ public:
     GamePhase phase() const override { return GamePhase::Battle; }
     std::string windowTitle(AppContext& ctx) override;
     void enter(AppContext&) override;
+    void exit(AppContext&) override;
     void handleEvent(AppContext&, const UiEvent&) override;
     void update(AppContext&, double dtSeconds) override;
     void render(AppContext&, IndexedFramebuffer&) override;

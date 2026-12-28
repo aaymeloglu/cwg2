@@ -503,6 +503,7 @@ ReportInputs BattleScreen::buildReportInputs(ReportMode mode, int totalTurns) co
 
 void BattleScreen::openEndgameReport(AppContext& ctx, const BattleEndResult& end, int totalTurns) {
     turnSecondsLeft_.reset();
+    if (ctx.cursor) ctx.cursor->setVisible(true);  // 004c0800 re-enables the frame even on an AI finish
     gradeBattle(ctx.paths, end, totalTurns);
 
     // No endgame movie: video_PlayEndgameSmk (00458ec0) is called only from campaign_FinishBattle
@@ -1231,6 +1232,8 @@ void BattleScreen::beginHalfModalSequence(AppContext& ctx, const EndHalfResult& 
     // #405: 004bf710 disables the frame for a computer half before its handover box, and
     // EnableWindow(FALSE) sends WM_CANCELMODE, which ends the frame's menu loop: an open dropdown
     // (Ctrl+T or the timer ending the half) closes.
+    // 4bf9ec/4bfb5a hide the sprite for autoplay, 4bf8d0/4bfa3e restore it on handover.
+    if (ctx.cursor) ctx.cursor->setVisible(!aiControlsCurrentSide());
     if (aiControlsCurrentSide()) menuBar_.closeMenu();
     modalQueue_.clear();
     modalQueuePurpose_ = ModalQueuePurpose::kHalfTransition;
@@ -2798,6 +2801,10 @@ void BattleScreen::enter(AppContext& ctx) {
 
 
     updateCursor(ctx, false);
+}
+
+void BattleScreen::exit(AppContext& ctx) {
+    if (ctx.cursor) ctx.cursor->setVisible(true);
 }
 
 void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {

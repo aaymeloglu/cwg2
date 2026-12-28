@@ -1023,7 +1023,8 @@ int main(int argc, char** argv) {
                                  IndexedFramebuffer::kHeight);
         auto texture = cwg2::sdl::createStreamingTexture(
             renderer.get(), IndexedFramebuffer::kWidth, IndexedFramebuffer::kHeight);
-        SDL_ShowCursor(SDL_DISABLE);  // the game draws its own sprite cursor
+        SDL_ShowCursor(SDL_DISABLE);
+        bool systemCursorVisible = false;
 
         AppContext ctx;
         ctx.paths = gamePaths;  // execDir from resolveGamePaths (#119)
@@ -1320,6 +1321,12 @@ int main(int argc, char** argv) {
                 }
             }
 
+            // Use SDL's default arrow over the disabled battle frame (#458).
+            const bool showArrow = !ctx.cursor || !ctx.cursor->visible();
+            if (showArrow != systemCursorVisible) {
+                SDL_ShowCursor(showArrow ? SDL_ENABLE : SDL_DISABLE);
+                systemCursorVisible = showArrow;
+            }
             // Cursor drawn LAST, at the last remapped mouse position.
             if (ctx.cursor) ctx.cursor->draw(fb, mouseX, mouseY);
 
