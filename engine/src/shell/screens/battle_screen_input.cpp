@@ -241,15 +241,15 @@ bool BattleScreenInput::issueAiMoveToward(int unitIdx, int targetHex) {
     return true;
 }
 
-void BattleScreenInput::resolveWithdrawal(bool yes) {
-    const auto pending = pendingWithdrawal_;
-    pendingWithdrawal_.reset();
-    if (!yes || !pending || pending != model_.selectedUnit) return;
-    if (size_t(*pending) >= model_.state.units.size() ||
-        model_.state.units[size_t(*pending)].side != model_.state.currentSide) return;
-    auto path = withdrawalMovePath(model_.state, *pending, ruleTables());
-    // 49771f..497747 submits a fresh ordinary move. No second 004651c0 check.
-    if (!path.empty()) applyMovePath(*pending, std::move(path));
+std::optional<AttackResult> BattleScreenInput::resolveWithdrawal(bool yes) {
+    const auto pending = std::exchange(pendingWithdrawal_, std::nullopt);
+    if (yes && pending && pending == model_.selectedUnit && size_t(*pending) < model_.state.units.size() &&
+        model_.state.units[size_t(*pending)].side == model_.state.currentSide) {
+        auto path = withdrawalMovePath(model_.state, *pending, ruleTables());
+        // 49771f..497747 submits a fresh ordinary move. The attack waits for its walk and any exit offer.
+        if (!path.empty() && applyMovePath(*pending, std::move(path)).ok) return std::nullopt;
+    }
+    return takeDeferredAttack();  // No, or no walk
 }
 
 OrderResult BattleScreenInput::applyMovePath(int unitIdx, std::vector<int> path) {
@@ -661,26 +661,30 @@ std::optional<AttackResult> BattleScreenInput::submitMoveClick(int hexId, bool f
     const bool moved = proceed && issueMoveOrder(hexId, silentRejection).ok;
     // 416b7a: a failed move falls through to 00416c10 on an unspotted kind 2 for any weapon (416baa je
     // 416be5), otherwise only for an Indirect? weapon (416bdb). Only the acting side's own unit attacks;
-    // a right-click-selected enemy's click stays the silent no-op the move path returns. After the 0x74
-    // withdrawal question the port does not continue to the attack (orders.md "Not ported: the attack after
-    // the 0x74 question").
-    if (moved || withdrawalPending() || (!indirect && !unseenEnemy) || sel->side != model_.state.currentSide)
+    // a right-click-selected enemy's click stays the silent no-op the move path returns.
+    if (moved || (!indirect && !unseenEnemy) || sel->side != model_.state.currentSide)
         return std::nullopt;
     // 00490430:50-53 code 10 (formation 0 && Form Change): 00490330 case 10 is silent.
     if (indirect && sel->formation == 0 && unitCanChangeFormation(*sel, unitTypes_)) return std::nullopt;
-    // 0045bd70's NOTICE returns before 416b7a: the attack waits for its dismissal (takeDeferredAttack).
-    if (pendingMoveNotice_) {
-        deferredAttackHex_ = hexId;
+    // 0045bd70 returns 0 after the NOTICE and after either answer to 0x74 (45c183..45c1cf).
+    if (pendingMoveNotice_ || withdrawalPending()) {
+        deferredAttack_ = DeferredAttack{*model_.selectedUnit, hexId};
         return std::nullopt;
     }
     return issueAttackOrder(hexId);
 }
 
 std::optional<AttackResult> BattleScreenInput::takeDeferredAttack() {
-    const std::optional<int> hexId = deferredAttackHex_;
-    deferredAttackHex_.reset();
-    if (!hexId) return std::nullopt;
-    return issueAttackOrder(*hexId);
+    const auto attack = std::exchange(deferredAttack_, std::nullopt);
+    // Taking the board exit can select another unit. Never give it the withdrawing unit's order.
+    if (!attack || model_.selectedUnit != attack->unitIdx) return std::nullopt;
+    // 416b98..416baa retests the first occupant after the walk. A newly spotted enemy no longer
+    // gives a direct weapon the fall-through, but 416bdb still admits an indirect weapon.
+    const auto& occupants = model_.state.unitsAt(attack->hexId);
+    if (!weaponIsIndirect(model_.state.units[size_t(attack->unitIdx)], weapons_) &&
+        (occupants.empty() || model_.state.unitVisible(occupants.front())))
+        return std::nullopt;
+    return issueAttackOrder(attack->hexId);
 }
 
 std::string BattleScreenInput::mapHint(int x, int y) const {

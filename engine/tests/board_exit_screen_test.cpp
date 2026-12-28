@@ -2,9 +2,11 @@
 
 #include <string>
 
+#include "artillery_screen_fixture.h"
 #include "battle_screen_test_util.h"
 #include "rules/battle_state.h"
 #include "rules/board_exit.h"
+#include "rules/presentation.h"
 #include "shell/screens/battle_screen.h"
 #include "shell/screens/battle_screen_test_api.h"
 #include "shell_test_util.h"
@@ -292,4 +294,114 @@ TEST_CASE("Move orders use the same difficulty gate as melee only after finding 
         REQUIRE(s.devIssueMove(5, 4).ok);
     }
     CHECK_FALSE(BattleScreenTestApi::withdrawalModal(s));
+}
+
+TEST_CASE("#463: withdrawal resumes the attack on an unseen enemy after the answer and walk", "[withdrawal463]") {
+    using T = BattleScreenTestApi;
+    Harness h;
+    BattleScreen s(makeExitModel(true));
+    enterAndSelect(s, h, 505);
+    BattleState& st = T::modelForTest(s).state;
+    st.fogOfWar = true;
+    st.moveUnit(1, 503);
+    st.units[1].spotted = false;
+    REQUIRE_FALSE(st.unitVisible(1));
+    st.units[0].stat7 = 24;
+    st.units[0].mp = 10;
+
+    const auto ask = [&] {
+        s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 3));
+        REQUIRE(T::withdrawalModal(s));
+    };
+    SECTION("No attacks from the original hex") {
+        ask();
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));
+        CHECK(st.units[0].hexId == 505);
+        CHECK_FALSE(s.moveAnimating());
+    }
+    SECTION("Yes with no HQ to withdraw to attacks without waiting for a walk") {
+        st.units[0].fleeMode = 1;
+        ask();
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        CHECK_FALSE(s.moveAnimating());
+    }
+    SECTION("Yes follows the board-exit answer") {
+        ask();
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        REQUIRE(s.moveAnimating());
+        CHECK(st.units[0].hexId == 506);
+        CHECK_FALSE(s.turnModalOpen());
+        test::finishWalks(s, h.ctx);
+        REQUIRE(T::boardExitModalOpen(s));
+        SECTION("stay and attack") { s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape)); }
+        SECTION("leave without giving the next unit the attack") {
+            s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+            REQUIRE(s.model().selectedUnit == 2);
+            CHECK_FALSE(T::anyModalOpen(s));
+            CHECK_FALSE(T::input(s).hasDeferredAttack());
+            return;
+        }
+    }
+    // The same 004651c0 that refused the move now refuses the melee attack (491409).
+    CHECK(T::turnModalText(s) == kNotWorthyText);
+    CHECK_FALSE(T::input(s).hasDeferredAttack());
+}
+
+TEST_CASE("#463: the walk reveals the clicked enemy before 416ba0 retests visibility", "[withdrawal463]") {
+    using T = BattleScreenTestApi;
+    const std::string types =
+        "ID\tGfx id#\tclass\tStack\t3Sizes?\tDescription\tForm Change\tSpot Range\r\n"
+        "9001\t1\t4\t1\t0\tInfantry\t1\t1\r\n";
+    Harness h(test::kWeaponText, types);
+    BattleScreen s(makeExitModel(false));
+    enterAndSelect(s, h, 505);
+    BattleState& st = T::modelForTest(s).state;
+    st.fogOfWar = true;
+    st.moveUnit(1, 507);
+    st.units[1].spotted = false;
+    st.units[0].stat7 = 24;
+    st.setVpPair(506, {0, 0});  // supply hex without an exit offer
+    s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 7));
+    REQUIRE(T::withdrawalModal(s));
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(s.moveAnimating());
+    test::finishWalks(s, h.ctx);
+    REQUIRE(st.unitVisible(1));
+    CHECK_FALSE(T::anyModalOpen(s));  // no melee refusal
+    CHECK_FALSE(T::input(s).hasDeferredAttack());
+}
+
+TEST_CASE("#463: a formation-0 boat aims at the clicked hex from its post-withdrawal position", "[withdrawal463]") {
+    using T = BattleScreenTestApi;
+    const std::string boatTypes =
+        "ID\tGfx id#\tclass\tStack\t3Sizes?\tDescription\tForm Change\r\n"
+        "9001\t1\t4\t1\t0\tInfantry\t1\r\n9002\t1\t1\t1\t0\tCavalry\t1\r\n9003\t1\t12\t2\t0\tBoat\t0\r\n";
+    Harness h(test::kWeaponTextIndirect, boatTypes);
+    test::writeTextFile(h.dir / "SPREAD" / "TERRFX.TXT", test::kTerrFxText +
+        "1\tGrass\t12\t0\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n");
+    auto model = test::makeArtilleryModel(506, false);
+    model.state.units[0].formation = 0;
+    model.state.units[0].leaderIdx = int(model.state.leaders.size());
+    auto& leader = model.state.leaders.emplace_back();
+    leader.health = leader.u6 = leader.u8 = 99;
+    for (int hex = 504; hex <= 507; ++hex) hexAt(model.set.map, hex)->u12 = 1111111;  // open water
+    hexAt(model.set.map, 504)->list18 = {1, 0};
+    BattleScreen s(std::move(model));
+    test::enterWithGunSelected(s, h);
+    auto& boat = T::modelForTest(s).state.units[0];
+    boat.stat7 = 24;  // refuses the move, but morale after walking still clears the ranged attack gate
+    boat.stat8 = boat.stat10 = boat.stat11 = 99;
+    s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 7));
+    REQUIRE(T::withdrawalModal(s));
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(s.moveAnimating());
+    CHECK_FALSE(T::input(s).pendingIndirectFire());
+    s.handleEvent(h.ctx, UiEvent::ctrl('T'));  // the walk owns input until 416b7a
+    CHECK_FALSE(s.resupplyModalOpen());
+    test::finishWalks(s, h.ctx);
+    REQUIRE(T::indirectFireModalOpen(s));
+    const auto& shot = T::input(s).pendingIndirectFire();
+    REQUIRE(shot);
+    CHECK(shot->aimedHexId == 507);
+    CHECK(shot->attackerAtRequest.hexId == 504);
 }
