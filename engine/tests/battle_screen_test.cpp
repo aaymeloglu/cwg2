@@ -3077,7 +3077,7 @@ TEST_CASE("#11: A1's clip uses its own unit type, its placement hex for a Retrea
 }
 
 TEST_CASE("#11: A0's clip follows its 00498990 entry: 0048dee0's seeded-2 attacker gets its Rout clip when it "
-          "flees, and casualties alone still destroy [RE 48e549, 497cdc]",
+          "flees, and deletion queues no clip [RE 48e549, 497cdc]",
           "[a1shell]") {
     Harness h;
     BattleScreen s(makeTestModel());
@@ -3095,11 +3095,17 @@ TEST_CASE("#11: A0's clip follows its 00498990 entry: 0048dee0's seeded-2 attack
     CHECK_FALSE(input().secondAttackerOutcome);
     r.attackerBreaks.front().fled = false;
     CHECK(input().attackerOutcome.kind == K::kNone);
-    // The 48cd74 quirk's tail delete after its kRout entry: the port's surrender clips, on A0's own hex (#474).
+    // A rear attack's 48cd74 tail delete leaves the earlier flight clip intact.
+    r.dispatch = CombatDispatch::kRearAttack;
     r.attackerOutcomeKind = K::kSurrenderDestroy;
-    r.attackerBreaks.front() = {0, K::kRout, 101, true};
-    CHECK(input().attackerOutcome.kind == K::kSurrenderDestroy);
-    CHECK(input().attackerOutcome.ownHexTerrain == input().attackerHexTerrain);
+    r.attackerBreaks.front().fled = true;
+    CHECK(input().attackerOutcome.kind == K::kRout);
+
+    // Return fire wipes out A0 before it can break.
+    r.dispatch = CombatDispatch::kRangedMutual;
+    r.attackerBreaks.clear();
+    r.routFlights.clear();
+    CHECK(input().attackerOutcome.kind == K::kNone);
 }
 
 TEST_CASE("Stage 44: the rally sweep's 00497760 notices show after the handover and before the new side's "
@@ -3259,8 +3265,8 @@ TEST_CASE("Stage 44/48: a sweep that empties the new side shows the handover on 
     CHECK(s3.overlayOpen());
 }
 
-TEST_CASE("Stage 44: a routed attacker's Rout clip takes the defender hex's terrain (e70); its retreat and "
-          "surrender keep their own [RE 497cdc 00403650(unit, [0x519e70], 3); av.md coda]",
+TEST_CASE("Stage 44: a routed attacker's Rout clip takes the defender hex's terrain (e70) "
+          "[RE 497cdc 00403650(unit, [0x519e70], 3); av.md coda]",
           "[stage44]") {
     Harness h;
     BattleScreen s(makeTestModel());
@@ -3282,10 +3288,6 @@ TEST_CASE("Stage 44: a routed attacker's Rout clip takes the defender hex's terr
     const CombatPresentationInput rout = BattleScreenTestApi::combatPresentationInputForTest(s, h.ctx, r);
     CHECK(rout.attackerOutcome.ownHexTerrain == VideoTerrain::kWoods);
     CHECK(rout.defenderOutcomes.at(0).outcome.ownHexTerrain == VideoTerrain::kWoods);
-
-    r.attackerOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
-    CHECK(BattleScreenTestApi::combatPresentationInputForTest(s, h.ctx, r).attackerOutcome.ownHexTerrain ==
-          VideoTerrain::kGrass);
 }
 
 TEST_CASE("The counter-fire clip follows the counter-battery block (48ee06, #11)", "[duel11]") {

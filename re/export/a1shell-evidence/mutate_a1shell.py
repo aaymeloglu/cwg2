@@ -23,7 +23,6 @@ A1 = "        } else if (b.unitIdx == result.secondAttackerIdx && b.unitIdx >= 0
 A1TYPE = "videoUnitTypeOf(a1, unitTypes_),"
 RHEX = "            outcome.retreatHexTerrain = terrainAt(model_.set.map, b.retreatHexId);\n"
 OWN = "        CombatOutcome outcome{clipKind(b.kind, b.fled), input.defenderHexTerrain};\n"
-DESTROY = "    if (result.attackerOutcomeKind == CombatOutcomeKind::kSurrenderDestroy)\n        input.attackerOutcome ="
 APPEND = ("    if (const auto& a1 = input.secondAttackerOutcome)\n"
           "        appendOutcome(steps, video, variantRng, a1->side, a1->unitType, a1->outcome);\n")
 A0APPEND = "    appendOutcome(steps, video, variantRng, input.attackerSide, input.attackerUnitType, input.attackerOutcome);\n"
@@ -56,7 +55,6 @@ MUTANTS = {
     "retreat-clip-start-hex": (F, [(BS, RHEX, RHEX.replace("b.retreatHexId", "result.attackerHexIdAtStart"))]),
     "rout-clip-own-hex": (F, [(BS, OWN, OWN.replace("input.defenderHexTerrain", "input.attackerHexTerrain"))]),
     "rout-clip-ignores-flight-exit": (F, [(BS, OWN, OWN.replace("b.fled", "true"))]),
-    "destroy-loses-to-break": (F, [(BS, DESTROY, DESTROY.replace("if (result.attackerOutcomeKind", "if (false && result.attackerOutcomeKind"))]),
     # buildCombatPresentation: A1's clip after A0's; leaderkilled keeps A0's type (48f0d9)
     "builder-A1-not-appended": (F, [(PR, APPEND, "")]),
     "builder-A1-before-A0": (F, [(PR, A0APPEND + APPEND, APPEND + A0APPEND)]),

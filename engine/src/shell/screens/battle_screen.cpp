@@ -1464,7 +1464,8 @@ CombatPresentationInput BattleScreen::buildCombatPresentationInput(AppContext& c
         return kind == CombatOutcomeKind::kRout && !tookFlight ? CombatOutcomeKind::kNone : kind;
     };
     // Each attacker slot 00498990 broke (attackerBreaks: A0, then A1 at 48f4bd) queues its clip inside that
-    // call. The Rout clip takes the combat's defender hex (e70) for either role (av.md:411's coda;
+    // call. Casualty and tail deletions queue nothing, so a 48cd74 tail delete preserves the flight clip.
+    // The Rout clip takes the combat's defender hex (e70) for either role (av.md:411's coda;
     // pins-rout-body.md §4 step 2), not the slot's own. The two roles' Retreat clips are queued by different
     // functions and read different hexes: an attacker slot's comes from 00498990 after the re-place,
     // 00403650(slot, edi, 2) at 498b38, where edi is the hex 00475510 returned (498abf..498ac7) and 00497550
@@ -1485,12 +1486,6 @@ CombatPresentationInput BattleScreen::buildCombatPresentationInput(AppContext& c
                                                            attackerSlotOutcome(b)};
         }
     }
-    // An A0 whose attackerOutcomeKind is kSurrenderDestroy plays surrender then destroy on its own hex, in place
-    // of any 00498990 entry: casualties zeroed it (no entry), or the 48cd74 quirk deleted it at the tail after
-    // its kRout entry. The original queues no attacker surrender or destroy clip at all (#474). A destroyed A1
-    // gets none here, as in the original.
-    if (result.attackerOutcomeKind == CombatOutcomeKind::kSurrenderDestroy)
-        input.attackerOutcome = {CombatOutcomeKind::kSurrenderDestroy, input.attackerHexTerrain};
 
     // The wrapper visits each broken defender in order. Both 00498be0's Retreat
     // (498f61) and 00497760's Rout (497cdc) read the original defender hex e70.
