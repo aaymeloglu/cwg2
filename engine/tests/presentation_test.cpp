@@ -57,8 +57,9 @@ VideoTable makeFullVideoTable() {
     addRow(t, kDef, VideoAction::kLeaderKilled, VideoTerrain::kGrass);
     addRow(t, kDef, VideoAction::kRout, VideoTerrain::kGrass);
     addRow(t, kDef, VideoAction::kRetreat, VideoTerrain::kWoods);
-    addRow(t, kAtk, VideoAction::kSurrender, VideoTerrain::kGrass);
-    addRow(t, kAtk, VideoAction::kDestroyEnemyUnit, VideoTerrain::kGrass);
+    addRow(t, kDef, VideoAction::kSurrender, VideoTerrain::kGrass);
+    addRow(t, kDef, VideoAction::kDestroyEnemyUnit, VideoTerrain::kGrass);
+    addRow(t, kAtk, VideoAction::kRetreat, VideoTerrain::kGrass);
     return t;
 }
 
@@ -304,17 +305,16 @@ TEST_CASE("buildCombatPresentation: outcome coda -- retreat uses destination ter
     const VideoTable video = makeFullVideoTable();
     CombatPresentationInput in = baseInput();
     in.dispatch = CombatDispatch::kShortNoReturn;  // simplest wrapper, isolates the coda
-    in.defenderOutcomes = {{kDef, 0, {CombatOutcomeKind::kRetreat, VideoTerrain::kWoods, VideoTerrain::kWoods}}};
-    in.attackerOutcome.kind = CombatOutcomeKind::kSurrenderDestroy;
-    in.attackerOutcome.ownHexTerrain = VideoTerrain::kGrass;
+    in.defenderOutcomes = {{kDef, 0, {CombatOutcomeKind::kSurrenderDestroy, VideoTerrain::kGrass}}};
+    in.attackerOutcome = {CombatOutcomeKind::kRetreat, VideoTerrain::kWoods, VideoTerrain::kGrass};
     FixedVariantRng rng(0);
 
     const std::vector<std::string> clips = clipsOnly(buildCombatPresentation(in, video, rng));
     const std::vector<std::string> want = {
         clipName(kAtk, VideoAction::kAttackerFires, VideoTerrain::kWoods),  // e74, the wrapper's own sequence
-        clipName(kDef, VideoAction::kRetreat, VideoTerrain::kWoods),        // defender coda, destination terrain
-        clipName(kAtk, VideoAction::kSurrender, VideoTerrain::kGrass),      // attacker coda
-        clipName(kAtk, VideoAction::kDestroyEnemyUnit, VideoTerrain::kGrass),
+        clipName(kDef, VideoAction::kSurrender, VideoTerrain::kGrass),
+        clipName(kDef, VideoAction::kDestroyEnemyUnit, VideoTerrain::kGrass),
+        clipName(kAtk, VideoAction::kRetreat, VideoTerrain::kGrass),
     };
     CHECK(clips == want);
 }
@@ -350,7 +350,7 @@ TEST_CASE("Each defender keeps its own clip pair before the attacker", "[stack32
     in.dispatch = CombatDispatch::kShortNoReturn;
     in.defenderOutcomes = {{kDef, 4, {CombatOutcomeKind::kSurrenderDestroy}},
                            {kDef, 0, {CombatOutcomeKind::kRout}, true}};
-    in.attackerOutcome.kind = CombatOutcomeKind::kSurrenderDestroy;
+    in.attackerOutcome = {CombatOutcomeKind::kRetreat, VideoTerrain::kWoods, VideoTerrain::kGrass};
     FixedVariantRng rng(0);
     const std::vector<std::string> want{
         clipName(kAtk, VideoAction::kAttackerFires, VideoTerrain::kWoods),
@@ -358,8 +358,7 @@ TEST_CASE("Each defender keeps its own clip pair before the attacker", "[stack32
         clipName(kDef, VideoAction::kDestroyEnemyUnit, VideoTerrain::kGrass),
         clipName(kDef, VideoAction::kRetreat, VideoTerrain::kGrass),
         clipName(kDef, VideoAction::kRout, VideoTerrain::kGrass),
-        clipName(kAtk, VideoAction::kSurrender, VideoTerrain::kGrass),
-        clipName(kAtk, VideoAction::kDestroyEnemyUnit, VideoTerrain::kGrass)};
+        clipName(kAtk, VideoAction::kRetreat, VideoTerrain::kGrass)};
     CHECK(clipsOnly(buildCombatPresentation(in, video, rng)) == want);
 }
 

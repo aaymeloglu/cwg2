@@ -463,7 +463,7 @@ defenders).
 | `0048c510` rear attack (reached only via `0048aba0`'s internal `combat_DrlCheckRearAttack` redirect, never dispatched directly — but LIVE-reachable for a charge: raw disasm at `48ac93`-`48ac97` shows the redirect forwards all four of `0048aba0`'s own parameters, including `param_4`/the charge selector, unmodified to `0048c510`) | — | **Attacker-fires FIRST** (`attacker, e74, 0`) → per-defender firepower loop (no clip) → optional **leaderkilled** (`defender, e70, 6`) → per-defender **Defender-fires** (`defender, e70, 1`) → optional **leaderkilled** (`attacker, e74, 6`) → **Charge**, unconditional (`attacker, e70, 5`) → optional **leaderkilled** (`defender, e70, 6`) → per-defender **handtohand** (`defender, e70, 9`) → optional **leaderkilled** (`attacker, e70, 6`) — **note the Charge/handtohand order is REVERSED from `0048aba0`** (Charge before handtohand here, handtohand before Charge there); a rear-attack charge plays its charge clip before the handtohand clip, not after |
 | `0048dee0` short/no-return-fire | weapon range-class `1` | **Attacker-fires** (`attacker, e74, 0`) → optional **leaderkilled** (`defender, e70, 6`) |
 | `0048e740` ranged/artillery, mutual return-fire | weapon range-class `>1` | **Attacker-fires** (`attacker, e74, 0`) → optional **leaderkilled** (`defender, e70, 6`) → per-defender **counter-fire "Attacker-fires"** (`defender[i], e70, 0` — the RETURNING defender takes the "Attacker fires" role for its own counter-shot) → optional **leaderkilled** (`attacker, e74, 6`) |
-| `00497760`/`00498990`/`00498be0` retreat/destroy resolution (called by ALL four wrappers, once per unit whose post-combat outcome came back nonzero — confirmed LIVE via callgraph.txt, not the dead Combat.c engine) | — | on no legal retreat hex: **surrender** (`unit, e70, 8`) then **destroyenemyunit** (`unit, e70 or e74, 7`, role-selected); a defender with a legal hex gets **Retreat** (498f61, action 2 on e70), followed on flight by **Rout** (497cdc, action 3 on e70, #291). Attacker Retreat uses the placement hex (498b38). `00498990` runs once per broken attacker slot after the defenders, A0 then A1 (`48f42f..48f4cf`), so a counterfired battery's stack mate (A1, #11 ruling B) queues its own Retreat (its own placement hex) or flight Rout clip, with its own unit type, after A0's; the attacker leaderkilled clip stays A0's type even for A1's leader (`48f0d9`). The port drives each attacker slot's clip from its `00498990` entry (`AttackResult::attackerBreaks`), which also gives `0048dee0`'s seeded-2 attacker (`00498990(0)` at `48e549`) the Rout clip its `00497760` queues at 497cdc when it flees. Presentation only |
+| `00497760`/`00498990`/`00498be0` retreat/destroy resolution (called by ALL four wrappers, once per unit whose post-combat outcome came back nonzero — confirmed LIVE via callgraph.txt, not the dead Combat.c engine) | — | a trapped defender queues **surrender** (`unit, e70, 8`) then **destroyenemyunit** (`unit, e70, 7`); a defender with a legal hex gets **Retreat** (498f61, action 2 on e70), followed on flight by **Rout** (497cdc, action 3 on e70, #291). Attacker Retreat uses the placement hex (498b38). `00498990` runs once per broken attacker slot after the defenders, A0 then A1 (`48f42f..48f4cf`), so a counterfired battery's stack mate (A1, #11 ruling B) queues its own Retreat (its own placement hex) or flight Rout clip, with its own unit type, after A0's; the attacker leaderkilled clip stays A0's type even for A1's leader (`48f0d9`). The port drives each attacker slot's clip from its `00498990` entry (`AttackResult::attackerBreaks`), which also gives `0048dee0`'s seeded-2 attacker (`00498990(0)` at `48e549`) the Rout clip its `00497760` queues at 497cdc when it flees. Presentation only |
 
 > **Superseded in part by Stage 16 T1 pins (2026-11-20), combat.md Q2/Q16:** `0048c510` runs for
 > the surprise attack (`00463840` result 2) as well as the rear attack. `0048e740` has no ordinary
@@ -482,7 +482,16 @@ defenders).
 > (`498abf..498ac7`), `00497550(attacker, edi)` places it there (`498b19`), and
 > `00403650(attacker, edi, 2)` (`498b38`) follows only when the attacker's slot is still 1 (`498b21`).
 > The port keys the defender's clip on `AttackResult::defenderHexIdAtStart` and the attacker's on
-> `attackerRetreatHexId`.
+> `attackerBreaks[].retreatHexId`.
+
+**Attacker deletion (#474).** The melee wrappers (`48ae7b..48be65`,
+`48c85c..48d821`), short shot (`48e19f`, `48e30a`) and duel
+(`48ea36..48f0d9`) have no action 8 or 7 call to `00403650`.
+Only defenders enter `00498be0`. The attacker path through `00498990`
+queues Retreat at `498b38` or calls `00497760`, where the in-attack check
+at `497b38..497b3f` skips both `497c3b` and `497c64`. Neither casualty death
+nor deletion by `0046c670` adds a clip. A unit that fled before the
+`48cd74` tail deletion keeps its Rout at `497cdc`.
 
 **Stacked defenders (#328).** Each of those six defender sites checks the same
 slot for a follow-up flight (respectively `48b598`, `48c1a6`, `48cf2f`, `48db47`,
