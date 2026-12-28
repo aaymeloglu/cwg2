@@ -1518,10 +1518,38 @@ CombatPresentationInput BattleScreen::buildCombatPresentationInput(AppContext& c
     return input;
 }
 
-void BattleScreen::startRangedShot(int unitIdx, int from, int target, bool counterFire) {
+void BattleScreen::queueRangedShots(const AttackResult& result, bool first, bool counter) {
+    const auto committed = input_.takeRangedPanels();
+    if (!first && !counter) return;
+    const int unit = result.attackerIdx;
+    const int from = result.attackerHexIdAtStart;
+    const int target = result.indirect ? result.indirect->finalHexId : result.defenderHexIdAtStart;
+    const auto panels = committed ? *committed : input_.rangedPanelsAt(target);
+    const int enemy = 1 - model_.state.currentSide;
+    const int after = hud_.lastSelected(enemy).value_or(-1);
+    // 490960 and 49109f skip the player's own hex. The enemy inspection therefore lasts until
+    // the first impact, and the answering gun stays selected through the return impact.
+    if (first) {
+        if (panels.impact >= 0 && panels.before != after) input_.showSelection(enemy, panels.before);
+        modalQueue_.emplace_back([this, unit, from, target, panels](AppContext&) {
+            startRangedShot(unit, from, target, panels.impact);
+        });
+    }
+    if (counter)
+        modalQueue_.emplace_back([this, unit, from, target, panels](AppContext&) {
+            startRangedShot(unit, target, from, panels.reply, /*counterFire=*/true);
+        });
+    // A committed order already ran noteCombatSelection. Restore its panel before any walks or clips.
+    if (committed && panels.impact >= 0)
+        modalQueue_.emplace_back([this, enemy, after](AppContext&) { input_.showSelection(enemy, after); });
+}
+
+void BattleScreen::startRangedShot(int unitIdx, int from, int target, int panelUnit, bool counterFire) {
     endMoveAnimation();
-    rangedShot_.emplace(RangedShot{unitIdx, from, target, counterFire});
+    rangedShot_.emplace(RangedShot{unitIdx, from, target, panelUnit, counterFire});
     centerCameraOnHex(from);  // 00460370 -> 004b7660 (490e79 for the counter-battery pair)
+    // 490f46. Only change the display: a stat9 store here would alter held-order snapshots (#466).
+    if (counterFire && panelUnit >= 0) input_.showSelection(1 - model_.state.currentSide, panelUnit);
     input_.playUnitVoice(unitIdx, SoundFxAction::kAttack);  // 4909b5, 490f9b
 }
 
@@ -1534,6 +1562,8 @@ void BattleScreen::advanceRangedShot(AppContext& ctx, double dtSeconds) {
         shot.impact = true;
         shot.elapsed -= delay;
         centerCameraOnHex(shot.target);  // 490a39, 491023
+        if (!shot.counterFire && shot.panelUnit >= 0)
+            input_.showSelection(1 - model_.state.currentSide, shot.panelUnit);  // 490a99
         input_.playUnitVoice(shot.unitIdx, SoundFxAction::kArtyShellImpact);  // 490b84, 49118a
         return;
     }
@@ -1672,22 +1702,8 @@ void BattleScreen::showAttackResult(AppContext& ctx, const AttackResult& result)
         return;
     }
 
-    if (result.dispatch == CombatDispatch::kRangedMutual) {
-        const int finalHex = result.indirect ? result.indirect->finalHexId : result.defenderHexIdAtStart;
-        const int attackerHex = result.attackerHexIdAtStart;
-        // The stack and withdrawal answers resume the shot already shown at impact.
-        if (!firedBeforeChoice)
-            modalQueue_.emplace_back([this, unit = result.attackerIdx, attackerHex, finalHex](AppContext&) {
-                startRangedShot(unit, attackerHex, finalHex);
-            });
-        // 490e57..4911c7: after a counter-battery Yes the gun answers before 0048e740 runs: its muzzle on the
-        // final hex, the attacker's Attack voice, 300 ms, the burst on the attack-from hex ([0x4f9ed4]) with
-        // ArtyShellImpact, 300 ms. The combat's walks and clips follow.
-        if (result.counterBatteryFired() && !counterFiredBeforeChoice)
-            modalQueue_.emplace_back([this, unit = result.attackerIdx, attackerHex, finalHex](AppContext&) {
-                startRangedShot(unit, finalHex, attackerHex, /*counterFire=*/true);
-            });
-    }
+    if (result.dispatch == CombatDispatch::kRangedMutual)
+        queueRangedShots(result, !firedBeforeChoice, result.counterBatteryFired() && !counterFiredBeforeChoice);
     // The wrappers roll leaders (00462a60 at 48aee1/48b1f1 and siblings) before their 00498be0
     // calls (48b585 and siblings) and the clip queue (00404260 at 48b6e4 and siblings).
     queueLeaderNotices(result.leaderCasualties, leaderEventsPresented, result.leaderCasualties.size());
@@ -2305,14 +2321,16 @@ void BattleScreen::dispatchAttackOutcome(AppContext& ctx, const std::optional<At
         openIndirectFireModal();
     } else if (const auto& pending = input_.pendingStackChoiceAttack()) {
         if (pending->which == StackChoiceModal::kFishInBarrel)
-            startRangedShot(pending->unitIdx, model_.state.units[size_t(pending->unitIdx)].hexId, pending->toHexId);
+            startRangedShot(pending->unitIdx, model_.state.units[size_t(pending->unitIdx)].hexId, pending->toHexId,
+                            input_.rangedPanelsAt(pending->toHexId).impact);
         else
             openStackChoiceModal();
     } else if (const auto& request = input_.pendingArtilleryQuestion()) {
         if (firedBeforeQuestion_)
             openArtilleryQuestionModal();  // a stack choice or 0x6a just closed
         else
-            startRangedShot(request->order.unitIdx, request->order.attacker.hexId, request->order.impact);
+            startRangedShot(request->order.unitIdx, request->order.attacker.hexId, request->order.impact,
+                            input_.rangedPanelsAt(request->order.impact).impact);
     } else if (input_.pendingLeaderQuestion()) {
         presentLeaderQuestion(ctx);
     } else if (input_.pendingChargeAttack()) {
@@ -2512,16 +2530,10 @@ void BattleScreen::presentLeaderQuestion(AppContext& ctx) {
     startModalQueue(ModalQueuePurpose::kLeaderQuestion);
     // 00490430 animates the shot before the wrapper resolves it (the 0x6a precedent).
     const AttackResult& probe = pending->probe;
-    if (probe.dispatch == CombatDispatch::kRangedMutual && !std::exchange(firedBeforeQuestion_, true)) {
-        const int target = probe.indirect ? probe.indirect->finalHexId : probe.defenderHexIdAtStart;
-        modalQueue_.emplace_back([this, unit = probe.attackerIdx, from = probe.attackerHexIdAtStart, target]
-                                 (AppContext&) { startRangedShot(unit, from, target); });
-    }
-    // The gun's answer (490e57..4911c7) also plays before the wrapper call that asks 0x67.
-    if (probe.counterBatteryFired() && !std::exchange(counterFiredBeforeQuestion_, true)) {
-        const int target = probe.indirect ? probe.indirect->finalHexId : probe.defenderHexIdAtStart;
-        modalQueue_.emplace_back([this, unit = probe.attackerIdx, from = probe.attackerHexIdAtStart, target]
-                                 (AppContext&) { startRangedShot(unit, target, from, /*counterFire=*/true); });
+    if (probe.dispatch == CombatDispatch::kRangedMutual) {
+        const bool first = !std::exchange(firedBeforeQuestion_, true);
+        const bool counter = probe.counterBatteryFired() && !std::exchange(counterFiredBeforeQuestion_, true);
+        queueRangedShots(probe, first, counter);
     }
     input_.voiceHeldAttack(probe);  // a melee or short-range order's voice, before its notices and box
     const auto& events = probe.leaderCasualties;

@@ -588,9 +588,31 @@ current player 0 shifts left with `4f2cd4`, player 1 right with `4f2cd8`
 hex `[004f9ed4]` (`491023`), which `490509` set to the attacker's `+0x8c`. It
 draws the burst there (`491178`), plays action 7 (`49118a`) and waits 300 ms
 (`4911c7`). The port queues this pair when `AttackResult::counterBatteryFired()`
-(#308). Like the first pair, it does not port the `0044a790` selects
-(`490f46`, `49109f`). The copy in `00496490` (`49694d`) runs only in network
-play (`g_NetPlayerCount >= 2`).
+(#308). The copy in `00496490` (`49694d`) runs only in network play
+(`g_NetPlayerCount >= 2`).
+
+**Ranged panels (#466).** Each center precedes a conditional
+`0044a790([005f4d60], unit, 0)`. The first argument redraws the previous
+enemy. The second becomes the new defending unit (`005f4d60`) because each
+site skips units on the playing side (`005f3164`). This leaves `005e1730`
+and the order selection alone. `004b79b0` still gates the panel paint.
+
+* At either muzzle (`4908dd..490960`, `490ec5..490f46`) take occupant 0 of
+  the firing hex, switching to occupant 1 only for a stack whose first
+  weapon has Range < 2. The final hex must be occupied. The first muzzle
+  is friendly and skips the select. The reply shows the enemy gun, even
+  when the second of two guns has the longer range.
+* At either burst (`490a65..490a99`, `49106b..49109f`) take occupant 0 of
+  the impact hex when occupied. The first shows the enemy on the final
+  (post-scatter) hex. The reply lands on the attacker's own hex and
+  leaves the gun showing.
+
+The port uses the display half of the selection funnel. CR 1 refreshes
+the defender slots before use (unit-panel-strip.md, “Ranged order”).
+Refreshing during playback could instead invalidate a held question.
+When combat commits before playback, the shell saves the original enemy
+inspection and occupant indices and restores the combat panel after the
+last pair.
 
 - `0044f3f0` loads MOUSE01.LBM into `005f3dc4`. `00454bb0` cuts the keyed
   muzzle sprites through `00455ce0` (`454c18..454ca8`), and `004b4950` binds

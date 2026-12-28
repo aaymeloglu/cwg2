@@ -829,7 +829,7 @@ private:
     // `unitIdx` is the attacker: both pairs play its voices ([0x5e1730]). `counterFire` is the counter-battery
     // pair (490f9b..4911c7): from the final hex to the attack-from hex, its muzzle mirrored.
     struct RangedShot {
-        int unitIdx, from, target;
+        int unitIdx, from, target, panelUnit;
         bool counterFire = false;
         bool impact = false;
         double elapsed = 0;
@@ -840,7 +840,8 @@ private:
     bool counterFiredBeforeQuestion_ = false;
     // The leader events of the held order already presented before its 0x67 questions.
     size_t leaderEventsPresented_ = 0;
-    void startRangedShot(int unitIdx, int from, int target, bool counterFire = false);
+    void queueRangedShots(const AttackResult& result, bool first, bool counter);
+    void startRangedShot(int unitIdx, int from, int target, int panelUnit, bool counterFire = false);
     void advanceRangedShot(AppContext& ctx, double dtSeconds);
     void drawRangedShot(IndexedFramebuffer& fb) const;
 
