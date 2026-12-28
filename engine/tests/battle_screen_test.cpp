@@ -6774,6 +6774,57 @@ TEST_CASE("#283: HUD End Turn and Undo cannot interfere with a computer opening 
     }
 }
 
+TEST_CASE("#458: the computer half hides the sprite until control returns", "[cursor458]") {
+    for (int computerSide : {0, 1}) DYNAMIC_SECTION("computer side " << computerSide) {
+        Harness h;
+        writeMinimalLbm(h.dir / "PICS" / "MOUSE02.LBM", 640, 480, /*fillIndex=*/37);
+        h.ctx.cursor = SpriteCursor::load(h.ctx.paths.picsDir());
+        ScreenManager screens([&](GamePhase phase) -> std::unique_ptr<Screen> {
+            if (phase != GamePhase::Battle) return nullptr;
+            BattleModel m = makeTestModel(1 - computerSide);
+            m.state.aiControlled[computerSide] = true;
+            return std::make_unique<BattleScreen>(std::move(m));
+        });
+        h.ctx.screens = &screens;
+        screens.requestPhase(GamePhase::Battle);
+        screens.applyPending(h.ctx);
+        auto& s = static_cast<BattleScreen&>(*screens.current());
+        IndexedFramebuffer fb;
+        auto checkSprite = [&](bool visible) {
+            CHECK(h.ctx.cursor->visible() == visible);
+            fb.clear(0);
+            h.ctx.cursor->draw(fb, 50, 200);
+            CHECK(fb.pixel(50, 200) == (visible ? 37 : 0));
+        };
+        if (computerSide == 1) {
+            screens.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+            screens.handleEvent(h.ctx, UiEvent::mouseMove(50, 200));
+            checkSprite(true);
+            s.devFinishEndTurn(h.ctx);
+        }
+        REQUIRE(s.model().state.currentSide == computerSide);
+        checkSprite(false);
+        drainAllModals(h, s);
+        screens.handleEvent(h.ctx, UiEvent::mouseMove(600, 300));  // the live Overview
+        checkSprite(false);
+        SECTION("human handover") {
+            s.devFinishEndTurn(h.ctx);
+            REQUIRE(s.model().state.currentSide == 1 - computerSide);
+            checkSprite(true);
+        }
+        SECTION("battle result") {
+            s.devOpenEndgameReport(h.ctx);
+            REQUIRE(s.overlayOpen());
+            checkSprite(true);
+        }
+        SECTION("leaving battle") {
+            screens.requestPhase(GamePhase::MainMenu);
+            screens.applyPending(h.ctx);
+            checkSprite(true);
+        }
+    }
+}
+
 // #405: 004bf710 disables the frame [005f417c] on every computer half, the opening one included
 // (00405080 -> 004bf710(0)), so neither the frame (its menu bar) nor any child window (the strip, the
 // map) takes a click. The human's half is a positive control.

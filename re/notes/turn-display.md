@@ -126,13 +126,24 @@ disabled. So the arrow keys still scroll the map while the computer plays.
 The port's scroll keys are not filtered by the frame gate and work on any
 half, whatever has focus, so nothing is missing.
 
-**The sprite cursor is hidden, not ported.** `004bf710` calls
-`input_HideSpriteCursor` (`0044f200`) for a computer half. While the frame
-is disabled, `004d2eb0`'s `WindowFromPoint` returns no window of the game's
-except the Overview, so it keeps the sprite hidden: the game draws no
-cursor of its own over the frame (which system cursor shows is not pinned). The port keeps drawing its sprite cursor, whose shape stops changing
-because no hover reaches the frame. Hiding it needs a visibility switch in
-`SpriteCursor` and an arrow in its place; it is left as a presentation item.
+**The computer half uses the system cursor (#458).** When the preceding
+half left the frame disabled, `004bf710` calls `input_ShowSpriteCursor`
+(`0044f1d0`, at `4bf8d0` or `4bfa3e`) before re-enabling it. Show sets the
+active flag and clears the system cursor with `SetCursor(NULL)`. This
+leaves a human half with the sprite. The end path also shows it if the
+frame is still disabled (`4bfbad`), though `004c0800` already enables it.
+
+For autoplay, `4bf9ec` or `4bfb5a` calls `input_HideSpriteCursor` (`0044f200`)
+before disabling the frame. Game types 0 and 10 on the second half
+disable it earlier (`4bf974` or `4bfae2`), skipping that direct hide.
+In both cases the idle tick (`004d2eb0`) hides the sprite over the disabled
+frame. `WindowFromPoint` skips disabled windows, so the outside-window
+path calls Hide at `4d30c6` or `4d3112`. The floating Overview's own
+WM_SETCURSOR also hides it (`004317e0`). Hide clears the active flag and
+restores the pixels under the sprite. It sets no system shape. The
+explicit arrow loads (`0x7f00` at `4d30df` and `4d312b`) are on the other
+branch, so the port uses SDL's default arrow as the replacement without
+assuming which cursor Windows supplies over the disabled frame.
 
 **Keyboard input is not settled.** The message loop passes the frame to
 `TranslateAcceleratorA`. Its documentation lists a disabled window only as

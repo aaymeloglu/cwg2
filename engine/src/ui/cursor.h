@@ -63,6 +63,8 @@ public:
     int frameCount() const { return static_cast<int>(frames_.size()); }
     void setShape(int index);  // clamps to [0, frameCount())
     int shape() const { return shape_; }
+    void setVisible(bool visible) { visible_ = visible; }
+    bool visible() const { return visible_; }
 
     // Composites the current shape into fb with index-0 transparency, its
     // top-left at (x,y) — matching input_DrawCursorSprite (0044ef60). Clips at
@@ -94,6 +96,7 @@ private:
 
     std::vector<IndexedImage> frames_;  // 32x32 each
     int shape_ = 0;
+    bool visible_ = true;
 };
 
 }  // namespace cwg2
