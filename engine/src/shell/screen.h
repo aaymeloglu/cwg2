@@ -98,6 +98,8 @@ struct AppContext {
     // its HD MP4 under ctx.paths.hdVideoDir() itself, so callers never touch a
     // filesystem path directly.
     std::function<void(const std::string& clipFilename)> playClip;
+    // Present the current frame without ticking the simulation or handling input. Empty in headless play.
+    std::function<void()> redraw;
     // Blocks for `seconds` of wall time while the music and SFX keep playing, drawing nothing. main() binds
     // it; tests and headless paths leave it null (guard every call). Human Rest (#311) and visible Dig In
     // orders on either seat (#326) pause here after selection.

@@ -150,10 +150,19 @@ Ported in `rules/river_works.cpp` (`buildPontoon`, `dismantlePontoon`,
   calls `0044a670` on the stale (deleted) index and, when it returns 0,
   `0044a630` on it (4bc616..4bc627), before `0044cda0`'s tail repeats the
   same test below. The port's one `closeUnitOrder` covers both, since the
-  done flag is idempotent. Every Engineer case then sleeps 300 ms
-  (`Sleep(0x12c)`, 4bc64d) before the select at 4bc660, on top of
-  `0044cda0`'s hold, with a redraw (4bc639..4bc665, reached by every
-  Engineer case past 4bc3e8). Not ported in this stage (#468).
+  done flag is idempotent.
+- **Works redraw and wait (#468).** Every operation past the editor gate
+  (4bc3e8) reaches 4bc639. Cases 1–4 jump there at 4bc5e4. Case 0 has
+  stored the second queue pick at 4bc604. `0047b610(-1)` at 4bc63b
+  invalidates the current player's panel (47b64b..47b687, Unit1 for
+  side 0, Unit2 for side 1). `00455050(1)` at 4bc645 sends the map
+  window message 0x501 (455050..455073), which redraws and presents
+  the map and updates the overview (45eb33..45eb3a, 45eff1..45f026).
+  The port presents one frame for both. `Sleep(300)` at 4bc64d..4bc652
+  always precedes `004175e0(-1, [5e1730])` at 4bc660. The second 300 ms
+  wait at 44ce55 depends on visibility, independently of Auto-Select.
+  Ordinary Dig In on either seat skips the works redraw and first wait.
+  This includes the computer's flag-zero Engineer command at 476f22.
 - **`0044cda0`'s tail** (44ce5d..44ceb4) re-reads the command's unit index.
   After the delete that index names the next roster record, of either side.
   When `0044a670` says it cannot act, its MP is set to 0 and its queue entry

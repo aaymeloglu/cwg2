@@ -4756,6 +4756,35 @@ TEST_CASE("#281 [RE 004bad20 4baed2..4baf22]: a class-2 Dig In asks no ladder (i
     CHECK(s.model().state.units[0].supply == 0);
 }
 
+TEST_CASE("#468: abatis redraws and pauses before Dig In's visible-unit wait, even with Auto-Select off",
+          "[engineer87]") {
+    Harness h(kWeaponText, kEngineerTypes);
+    addEngineerTiles(h);
+    Prefs prefs;
+    prefs.autoSelectNextUnit = false;
+    h.ctx.prefs = &prefs;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    pressEnter(s, h.ctx);
+    std::vector<double> holds;
+    int redraws = 0;
+    h.ctx.redraw = [&] {
+        ++redraws;
+        CHECK(holds.empty());
+        CHECK_FALSE(s.model().state.abatisBuiltHexes.empty());
+        CHECK(s.model().state.units[0].mp == 0);
+        CHECK(BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kDigin) == 1);
+    };
+    h.ctx.holdAudio = [&](double seconds) {
+        CHECK(redraws == 1);
+        CHECK_FALSE(BattleScreenTestApi::unitCycleForTest(s).isDone(0));
+        holds.push_back(seconds);
+    };
+    REQUIRE(pressHudButton(s, h.ctx, BattleHud::kDigInButtonIndex));
+    CHECK(holds == std::vector<double>{0.300, 0.300});
+    CHECK(BattleScreenTestApi::unitCycleForTest(s).isDone(0));
+}
+
 TEST_CASE("#87: an Engineer button can flash even when the command will refuse", "[engineer87]") {
     Harness h(kWeaponText, kEngineerTypes);
     addEngineerTiles(h);
@@ -4784,6 +4813,8 @@ TEST_CASE("#87: an Engineer button can flash even when the command will refuse",
     REQUIRE(s.hud().buttonBar1Art());
     REQUIRE(s.hud().buttonBar1Art()->digIn);
     const auto before = unit;
+    h.ctx.redraw = [] { FAIL("no works redraw on refusal"); };
+    h.ctx.holdAudio = [](double) { FAIL("no hold on refusal"); };
     mouseDownOn(s, h.ctx, BattleHud::kDigInButtonIndex);
     REQUIRE(BattleScreenTestApi::finishButtonPress(s, h.ctx));
     CHECK_FALSE(s.resupplyModalOpen());
@@ -4824,7 +4855,11 @@ TEST_CASE("#87: the computer checks the works site but digs in normally", "[engi
     auto& hex = rules_test::hexRef(model.set.map, unit.hexId);
     unit.supply = 3;
     SECTION("the works probe succeeds") {
-        REQUIRE(s.devIssueDigIn().ok);
+        std::vector<double> holds;
+        h.ctx.redraw = [] { FAIL("ordinary computer Dig In does no terrain work"); };
+        h.ctx.holdAudio = [&](double seconds) { holds.push_back(seconds); };
+        REQUIRE(s.devIssueDigIn(h.ctx).ok);
+        CHECK(holds == std::vector<double>{0.300});
         CHECK(unit.dugIn);
         CHECK(unit.mp == 0);
         CHECK(unit.supply == 8);
