@@ -613,14 +613,9 @@ players' pumps; S7-4 stays WATCH (neither `play()` changed).
 
 ## #470 (A1) deferred refactors (open; fold in at the next touch of the file)
 
-- A470-R1: `AttackResult::AttackerBreak` and `DefenderBreak` (`rules/combat.h`) carry the same unit, kind,
-  retreat hex, fled flag and rout-flight/notice watermarks. Give both one `SlotBreak` type.
-- A470-R2: `secondAttackerIdx` lives in both `AttackStepInputs` (`rules/attack_steps.h`) and `AttackResult`.
-  Keep one source: the result, with the steps reading it from there, or the inputs with the result copying it
-  once at the end.
-- A470-R3: `AttackStepInputs::secondAttackerCasualties` is an output accumulator inside the inputs struct
-  (written by `resolveCounterBattery`, read by the 00462190 ratio). Move it to the result or a local the
-  resolver returns.
+- A470-R1 paid in #472. Both roles use `SlotBreak`.
+- A470-R2 paid in #472. The steps own the second slot index during resolution and copy it to the result at the end.
+- A470-R3 paid in #472. `AttackResult` holds the second slot casualty count.
 - A470-R4: `CombatPresentationInput` (`rules/presentation.h`) keeps A0 as three loose fields
   (`attackerSide`, `attackerUnitType`, `attackerOutcome`) while A1 and each defender are a `SlotPresentation`.
   Fold A0 into a `SlotPresentation` too; `attackerUnitType` stays the leaderkilled clip's type (48f0d9).

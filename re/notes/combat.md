@@ -1413,14 +1413,21 @@ The bodies are pinned from `00462cf0`'s bytes in "Stage 15 T1 pins" Q9 (the #48 
 14 / 15, 1-40 → 17 / 16, 41-60 → the `0x67` question 18 / 19, chosen by the struck unit's side
 against `g_CurrentPlayer`. The earlier reading here (41-60 → 14, inferred from wording) was wrong.
 
-### "Leaders Killed N" footnote — single-count + label caveat (Pass-4 backlog)
-The result-modal footnote shows one COMBINED `AttackResult::leadersCasualty`
-count; oracle 33 / gameplay.md §2 show a per-side two-column "(0/1)" split.
-Closing it needs a per-side leader-casualty pair on `AttackResult` (today only
-the combined count exists). Also: the label reads "Leaders Killed" but
-`leadersCasualty` counts EVERY landed leader-wound roll (including 61-100-band
-wounds that neither replace nor kill) — a mild over-count vs the original's
-forced-band ("killed") semantics. Both pre-existing; flagged here, not fixed.
+### Leaders Killed in the after-combat report (#472)
+
+`00495ea0` clears 17 dwords starting at `6026a0` on CR 1 setup
+(`496142..496166`), including both kill counters. On health zero (`462c87..462c8c`)
+`00462b80` compares the struck unit's side to the current player
+(`462c8e`). It increments `6026d4` for that player (`462c96`) or
+`6026d8` for the other (`462c9e`), alongside the battle kill total for
+the same side. The replacement decision follows at `462ccc`. A wounded
+leader replaced with health remaining only contributes to the wound
+counters (#481).
+
+`0048fb20` tests the sum (`48fdea..48fdf6`) and prints the counts in
+the Attacker (`48ff53`) and Defender (`4900df`) columns. Friendly fire
+therefore counts against the attacking player too. The port takes the
+change in each side's battle kill total over this exchange.
 
 ### Result-modal OK button position (Pass-4 modal-chrome backlog)
 The port centers the OK button along the modal's bottom edge; oracle 33 seats it
@@ -1599,7 +1606,7 @@ already fully traced above**, without needing the exact builder address:
 | "Casualties" | CONFIRMED | `g_AttackerCasualties`/`g_DefenderCasualties` (set 1) — directly the killed+wounded+1 this attack added (CR 7/0xc are fully traced above). |
 | "Morale/VPs" | Historical lead | CR 0x1a/0x1b add weighted morale changes to `005f4e74`/`78`. The live wrappers skip these cases. See the Task 10 correction below and state.md on VictoryWeightP1 (#173). |
 | "Supply" | CONFIRMED (corrected Stage 43) | `[0x6026cc]` (Attacker column) / `[0x6026d0]` (Defender column), the supply captured this attack by capturer role (`0048fb20`, bytes `48fec5`/`49004b`). CR 1 zeroes both every attack (`496142..496166`); `00494750`'s supply arm adds to the cell its `counter` argument picks. The dumps show 0/0 for a1..a4 and 552/0 for a5 (`re/export/stage43-evidence/pins-supply.md` §3.2, §4). The earlier reading here, CR 0xd's `unit.supply -= 1`, is the attacker's ammo cost, which the row does not show. |
-| "Leaders Killed" | CONFIRMED | The `combat_CheckForAndReplaceLeader` dead/badly-wounded-band outcome (above) — nonzero exactly when that band's forced-replacement path fired this attack. |
+| "Leaders Killed" | CONFIRMED | Per-side deaths at health zero, as pinned above (#472). |
 
 ## Rear-attack question (Stage 6 Task 3, trigger ANSWERED in the fix round)
 

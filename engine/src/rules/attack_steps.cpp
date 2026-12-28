@@ -97,10 +97,7 @@ void tallyLeaderCasualty(AttackResult& result, const CasualtyResult& casualties,
         (victimIsAttacker ? result.attackerLeaderHit : result.defenderLeaderHit) = true;
     }
     if (casualties.leaderCasualty) result.leaderCasualties.push_back(*casualties.leaderCasualty);
-    if (casualties.leaderReplaced) {
-        result.leadersReplaced++;
-        (victimIsAttacker ? result.attackerLeaderReplaced : result.defenderLeaderReplaced) = true;
-    }
+    if (casualties.leaderReplaced) result.leadersReplaced++;
 }
 
 // Stage 9 ledger 11 fold: the repeated "terrain component, then -- if a severity is available -- the
@@ -134,7 +131,8 @@ void recordAttackerOutcome(AttackStepInputs& in, AttackResult& result, int unitI
     if (moved.kind == CombatOutcomeKind::kNone) return;
     const bool fled = moved.flight && moved.flight->record.exit == RoutExit::kFled;
     result.attackerBreaks.push_back(
-        {unitIdx, moved.kind, moved.retreatHexId, fled, result.routFlights.size(), result.routNotices.size()});
+        {.unitIdx = unitIdx, .kind = moved.kind, .retreatHexId = moved.retreatHexId, .fled = fled,
+         .routFlightsEnd = result.routFlights.size(), .routNoticesEnd = result.routNotices.size()});
 }
 
 bool recordDefenderOutcome(AttackStepInputs& in, AttackResult& result, int unitIdx,
@@ -150,7 +148,7 @@ bool recordDefenderOutcome(AttackStepInputs& in, AttackResult& result, int unitI
     if (!morale) result.defenderDestroyed = true;
     // A zero-men slot may be visited again in exchange 2 after it already died.
     const bool alreadyDestroyed = !morale && std::any_of(
-        result.defenderBreaks.begin(), result.defenderBreaks.end(), [unitIdx](const DefenderBreak& b) {
+        result.defenderBreaks.begin(), result.defenderBreaks.end(), [unitIdx](const SlotBreak& b) {
             return b.unitIdx == unitIdx && b.kind == CombatOutcomeKind::kSurrenderDestroy;
         });
     bool earlyDelete = false;

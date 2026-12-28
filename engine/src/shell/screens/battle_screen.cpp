@@ -1471,13 +1471,13 @@ CombatPresentationInput BattleScreen::buildCombatPresentationInput(AppContext& c
     // 00403650(slot, edi, 2) at 498b38, where edi is the hex 00475510 returned (498abf..498ac7) and 00497550
     // placed the unit on (498b19), i.e. that slot's retreatHexId. Driving A0 from its entry also gives
     // 0048dee0's seeded-2 attacker (00498990(0) at 48e549) the Rout clip when it flees, as 00497760 queues it.
-    const auto attackerSlotOutcome = [&](const AttackResult::AttackerBreak& b) {
+    const auto attackerSlotOutcome = [&](const SlotBreak& b) {
         CombatOutcome outcome{clipKind(b.kind, b.fled), input.defenderHexTerrain};
         if (b.kind == CombatOutcomeKind::kRetreat)
             outcome.retreatHexTerrain = terrainAt(model_.set.map, b.retreatHexId);
         return outcome;
     };
-    for (const AttackResult::AttackerBreak& b : result.attackerBreaks) {
+    for (const SlotBreak& b : result.attackerBreaks) {
         if (b.unitIdx == result.attackerIdx) {
             input.attackerOutcome = attackerSlotOutcome(b);
         } else if (b.unitIdx == result.secondAttackerIdx && b.unitIdx >= 0 && size_t(b.unitIdx) < units.size()) {
@@ -1785,38 +1785,6 @@ ModalTable BattleScreen::buildAttackResultModal(const AttackResult& result) {
     // columns line up under the proportional shell font -- superseding the old
     // wrapText-space-collapse deferral (combat.md item 13).
     //
-    // "Leaders Killed" row -- Wave 3 fix (owner bugs #5/#7, combat.md's
-    // "Leaders Killed N footnote... single-count + label caveat" backlog item,
-    // now closed) + Wave 7 fix (this row is a REAL 5th table row, not a joined
-    // footnote string -- gameplay.md §2: "the battle-result modal then carries
-    // an EXTRA ROW below a blank line", oracle capture 33 shows it absent with
-    // no leader event, oracle 55 shows it present as a right-aligned "(0/1)"
-    // Attacker/Defender pair, same as every other row). gameplay.md's own
-    // oracle capture (54/55: "Leader casualties in combat") pins this row's
-    // TRUE source: it shows the mortal-wound REPLACEMENT modal firing in
-    // lockstep with a nonzero, PER-SIDE "(0/1)" row -- the row counts
-    // REPLACEMENTS, not every landed wound roll.
-    // The prior code sourced this from `leadersCasualty` (combat.cpp: incremented
-    // for EVERY landed roll, including the 61-99 "no effect, no notice" band --
-    // combat.md's own leader-replacement section) as a single combined number.
-    // That is owner bug #5 exactly: a no-effect-band roll lands (no modal, by
-    // original design -- correct), yet the footnote still reported
-    // "Leaders Killed 1" with no way to tell which side, because it was counting
-    // ANY roll, not an actual kill/replacement, and had no per-side split. Owner
-    // bug #7 (the mortal-wound modal DID show, correctly) is the SAME code path
-    // working as designed for a real forced-replacement band -- no divergence to
-    // explain there, just the missing #5 case above.
-    // Fix: gate on `leadersReplaced` (only rolls that actually forced a
-    // replacement -- leader_replacement.cpp's `outcome.replaced`, set exactly when
-    // `leaderHealthBand() != kNoEffect`) and report the SAME per-side
-    // Attacker/Defender split as every other row, matching the oracle's "(0/1)"
-    // pair and the mortal-wound modal's own side-specific wording one-to-one.
-    // The band-appropriate STRING variant for the modal itself (entry 8 "Leader
-    // Has Died" for the dead band, entries 16/17 for badly-wounded, vs this
-    // fix's entries 14/15 always) stays the pre-existing, separately-tracked
-    // combat.md backlog item ("Leader-modal band→string mapping") -- its exact
-    // band cutoffs are inferred from string wording, not oracle-band-confirmed,
-    // so it is NOT invented here; not what either owner bug reported.
     // signedField (shell/combat_log.h): the MODAL-facing formatter -- bare
     // positives, signed negatives, matching the owner's oracle screenshot
     // exactly (Wave 3 fix; this row used to render "+22"/"+24" via a local
@@ -1829,10 +1797,10 @@ ModalTable BattleScreen::buildAttackResultModal(const AttackResult& result) {
                       {std::to_string(result.attackerCasualties), std::to_string(result.defenderCasualties)}});
     t.rows.push_back({"Morale/VPs", {signedField(result.attackerMoraleChange), signedField(result.defenderMoraleChange)}});
     t.rows.push_back({"Supply", {signedField(result.supplyCaptured[0]), signedField(result.supplyCaptured[1])}});
-    if (result.leadersReplaced > 0)
+    if (result.attackerLeadersKilled || result.defenderLeadersKilled)
         t.footnotes.push_back({"Leaders Killed",
-                               {std::to_string(result.attackerLeaderReplaced ? 1 : 0),
-                                std::to_string(result.defenderLeaderReplaced ? 1 : 0)}});
+                               {std::to_string(result.attackerLeadersKilled),
+                                std::to_string(result.defenderLeadersKilled)}});
     return t;
 }
 

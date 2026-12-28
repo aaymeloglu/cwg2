@@ -1524,7 +1524,7 @@ void resolveCounterBattery(AttackStepInputs& in, int attackerHex, const std::vec
                                              SeverityInputs{.victimSlotOutcome = attackerSlotOutcomes[j]},
                                              /*leaderArg=*/99999, /*leaderRearBonus=*/false, &slotCasualties);
             result.attackerCasualties += slotCasualties;
-            if (j == 1) in.secondAttackerCasualties += slotCasualties;
+            if (j == 1) result.secondAttackerCasualties += slotCasualties;
             tallyLeaderCasualty(result, shot.casualties, /*victimIsAttacker=*/true);
             // [esp+0x1c], cleared per gun (48ee79), set on any slot's leader hit (48f078 cmp 99999 -> 48f084),
             // gates the leaderkilled clip after its slot loop (48f0c3), which is A0's for either slot (48f0d9).
@@ -1995,7 +1995,9 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         const std::vector<int>& occupants = state.unitsAt(attackerHexAtStart);
         if (occupants.size() == 2) in.secondAttackerIdx = occupants[0] == attackerIdx ? occupants[1] : occupants[0];
     }
-    result.secondAttackerIdx = in.secondAttackerIdx;
+    // 496142..496166 clears the report counters. Each kill increments both the report and
+    // the battle tally (462c8e..462ca4), so their per-attack changes give the same counts.
+    const auto killedBefore = state.losses.leadersKilled;
     // CR 1 setup's stat9 refresh (#99), once per attack in all four wrappers (48ad05, 48c64f, 48dffe,
     // 48e841): 00495ea0 stores 00467860 into +0x7c for every defender slot (49618a / 49619f), then every
     // attacker slot, A0 then A1 (49620f / 496224), each just ahead of its own "before" term. No per-slot gate.
@@ -2080,13 +2082,13 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         const int attackerMen = aggregateMen(attackerIdx);
         std::vector<SlotOutcomeInput> attackerOutcomes{{attackerMen, aggregateAttackerOutcome}};
         std::vector<CasualtyRatioInput> attackerCasualtyRatios{
-            {attacker.origMen, attackerMen, result.attackerCasualties - in.secondAttackerCasualties}};
+            {attacker.origMen, attackerMen, result.attackerCasualties - result.secondAttackerCasualties}};
         // A1's slot (0x519e3c / 0x519e4c / 0x519e5c): 4621b0..4621f8, 46224a..4622a7, 46231d..46238c.
         if (in.secondAttackerIdx >= 0) {
             const int mateMen = aggregateMen(in.secondAttackerIdx);
             attackerOutcomes.push_back({mateMen, result.secondAttackerOutcomeKind});
             attackerCasualtyRatios.push_back(
-                {state.units[size_t(in.secondAttackerIdx)].origMen, mateMen, in.secondAttackerCasualties});
+                {state.units[size_t(in.secondAttackerIdx)].origMen, mateMen, result.secondAttackerCasualties});
         }
         std::vector<CasualtyRatioInput> defenderCasualtyRatios;
         defenderCasualtyRatios.reserve(defenderCasualtiesByIdx.size());
@@ -2187,6 +2189,10 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // removed is port bound 4 (evicted): the original would still draw and store it. The defender
     // (D0) is drawn at the next WM_PAINT, represented by the shell in finalizeAttack (#131).
     if (attacker.men > 0) refreshUnitMorale(state, attackerIdx, tables);
+    result.secondAttackerIdx = in.secondAttackerIdx;
+    const auto killed = [&](int side) { return state.losses.leadersKilled[size_t(side)] - killedBefore[size_t(side)]; };
+    result.attackerLeadersKilled = killed(state.currentSide);
+    result.defenderLeadersKilled = killed(1 - state.currentSide);
     if (isMeleeDispatch(result.dispatch)) result.attackerFinalHexId = attacker.hexId;
     result.ok = true;
     return result;

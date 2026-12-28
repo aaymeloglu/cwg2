@@ -121,9 +121,7 @@ public:
     // The combat-result modal BODY, as an aligned ModalTable (Pass-4 item 3 /
     // oracle 33): headers Attacker|Defender, rows Firepower / Casualties /
     // Morale-VPs / Supply, + a per-side "Leaders Killed A/D" footnote when a
-    // replacement actually landed (Wave 3 fix, owner bugs #5/#7 -- gated on
-    // `leadersReplaced`, not every landed wound roll; see buildAttackResultModal's
-    // own citation). The SINGLE SOURCE of the modal's quantities.
+    // leader died (0048fb20, 48fdea). The single source of the modal quantities.
     // presentAttackResult feeds this straight to NoticeBox::setTable for true
     // right-aligned columns.
     static ModalTable buildAttackResultModal(const AttackResult& result);

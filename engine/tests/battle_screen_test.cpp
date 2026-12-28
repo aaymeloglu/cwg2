@@ -2273,9 +2273,9 @@ TEST_CASE("Pass-4 item 3 / Wave 3 fix / Wave 7 fix: buildAttackResultModal is an
     result.defenderCasualties = 26;
     result.supplyCost = 2;
     result.supplyCaptured = {552, 41};
-    result.leadersCasualty = 1;
-    result.leadersReplaced = 1;
-    result.defenderLeaderReplaced = true;
+    result.leadersCasualty = 2;
+    result.leadersReplaced = 2;
+    result.defenderLeadersKilled = 2;
     result.attackerMoraleChange = 22;   // Stage 8 W1-B: the owner's oracle screenshot values
     result.defenderMoraleChange = 24;
 
@@ -2312,28 +2312,20 @@ TEST_CASE("Pass-4 item 3 / Wave 3 fix / Wave 7 fix: buildAttackResultModal is an
     CHECK(morale.cells[0] == "22");  // attacker source (Stage 8 W1-B: genuinely per-side now)
     CHECK(morale.cells[1] == "24");  // defender source
 
-    // The Leaders Killed row appears (below a blank line at render -- notice.h's
-    // ModalTable::footnotes, gameplay.md §2's "EXTRA ROW below a blank line")
-    // iff a REPLACEMENT actually landed (leadersReplaced), as a REAL Row --
-    // label + the SAME per-side Attacker/Defender cell pair as every other row
-    // (not a joined string) -- gameplay.md's oracle capture (33 absent / 55
-    // present) shows this row as a "(0/1)" pair alongside the mortal-wound
-    // modal, one nonzero side. defenderLeaderReplaced=true above -> Attacker
-    // cell "0", Defender cell "1".
+    // 0048fb20 adds a row below the four regular rows when either side lost a leader.
     REQUIRE(t.footnotes.size() == 1);
     CHECK(t.footnotes[0].label == "Leaders Killed");
     REQUIRE(t.footnotes[0].cells.size() == 2);
     CHECK(t.footnotes[0].cells[0] == "0");
-    CHECK(t.footnotes[0].cells[1] == "1");
+    CHECK(t.footnotes[0].cells[1] == "2");
 
-    // Attacker-side replacement flips which cell is nonzero.
-    AttackResult atkReplaced = result;
-    atkReplaced.defenderLeaderReplaced = false;
-    atkReplaced.attackerLeaderReplaced = true;
-    const ModalTable atkTable = BattleScreen::buildAttackResultModal(atkReplaced);
-    REQUIRE(atkTable.footnotes.size() == 1);
-    CHECK(atkTable.footnotes[0].cells[0] == "1");
-    CHECK(atkTable.footnotes[0].cells[1] == "0");
+    AttackResult stacked;
+    stacked.attackerLeadersKilled = 2;
+    stacked.defenderLeadersKilled = 1;
+    const ModalTable both = BattleScreen::buildAttackResultModal(stacked);
+    REQUIRE(both.footnotes.size() == 1);
+    CHECK(both.footnotes[0].cells[0] == "2");
+    CHECK(both.footnotes[0].cells[1] == "1");
 
     // formatAttackResultModal (the text mirror of the same table) carries the
     // row too: a blank line, then a "Leaders Killed" line with both cells
@@ -2349,34 +2341,19 @@ TEST_CASE("Pass-4 item 3 / Wave 3 fix / Wave 7 fix: buildAttackResultModal is an
     REQUIRE(leadersPos > blankPos);
     const std::string leadersLine = msg.substr(leadersPos, msg.find('\n', leadersPos) - leadersPos);
     REQUIRE(leadersLine.find('0') != std::string::npos);
-    REQUIRE(leadersLine.find('1') != std::string::npos);
-    CHECK(leadersLine.find('0') < leadersLine.find('1'));  // attacker "0" left of defender "1"
+    REQUIRE(leadersLine.find('2') != std::string::npos);
+    CHECK(leadersLine.find('0') < leadersLine.find('2'));  // attacker "0" left of defender "2"
 
     // No leader event -> no row at all, in either representation [RE oracle 33].
     AttackResult noLeaderEvent = result;
     noLeaderEvent.leadersCasualty = 0;
     noLeaderEvent.leadersReplaced = 0;
-    noLeaderEvent.defenderLeaderReplaced = false;
+    noLeaderEvent.defenderLeadersKilled = 0;
     CHECK(BattleScreen::formatAttackResultModal(noLeaderEvent).find("Leaders Killed") == std::string::npos);
 
-    // Wave 3 fix (owner bug #5): a roll that LANDED but hit the 61-99
-    // "no effect, no notice" band (combat.md's leader-replacement section) --
-    // leadersCasualty>0 but leadersReplaced==0 and no side flag set -- must NOT
-    // produce a footnote. The prior code sourced the footnote from
-    // leadersCasualty directly and showed a misleading "Leaders Killed 1" here
-    // with no way to tell which side and no accompanying modal; gating on
-    // leadersReplaced (and the per-side bools) fixes it.
-    AttackResult noEffectBand = result;
-    noEffectBand.leadersCasualty = 1;
-    noEffectBand.leadersReplaced = 0;
-    noEffectBand.defenderLeaderReplaced = false;
-    CHECK(BattleScreen::buildAttackResultModal(noEffectBand).footnotes.empty());
-
-    AttackResult noLeader = result;
-    noLeader.leadersCasualty = 0;
-    noLeader.leadersReplaced = 0;
-    noLeader.defenderLeaderReplaced = false;
-    CHECK(BattleScreen::buildAttackResultModal(noLeader).footnotes.empty());
+    // A forced replacement can leave the leader alive (health 1..40).
+    result.defenderLeadersKilled = 0;
+    CHECK(BattleScreen::buildAttackResultModal(result).footnotes.empty());
 }
 
 TEST_CASE("#48: 00462cf0's 0x78 notice picks its body by band and acting side; 41..60 queues none",
@@ -2809,8 +2786,8 @@ TEST_CASE("Combat notices respect the acting half and keep the report last", "[n
         r.defenderRetreated = true;
         r.defenderBreaks = {{1, CombatOutcomeKind::kRetreat, 1012}};
         r.attackerOutcomeKind = CombatOutcomeKind::kRetreat;
-        r.attackerBreaks = {{-1, CombatOutcomeKind::kRetreat, -1, false, 0, 2}};
-        r.defenderLeaderReplaced = true;
+        r.attackerBreaks = {{-1, CombatOutcomeKind::kRetreat, -1, false, false, 0, 0, 2}};
+        r.defenderLeadersKilled = 1;
         r.leaderCasualties = {LeaderCasualtyEvent{1, 1, 1, 0, false, false, true}};
         r.routNotices = {routNotice(kRoutFledId, kWarningTitleId, 2, 1),
                          routNotice(kRoutEarlyDeleteId, kNoticeTitleId, 3, 0)};
@@ -2900,7 +2877,7 @@ TEST_CASE("Stage 44: an attack's 00497760 notices show with their titles, in cal
     w.ok = true;
     w.defenderCasualties = 3;
     w.attackerOutcomeKind = CombatOutcomeKind::kRetreat;
-    w.attackerBreaks = {{-1, CombatOutcomeKind::kRetreat, -1, false, 0, 2}};
+    w.attackerBreaks = {{-1, CombatOutcomeKind::kRetreat, -1, false, false, 0, 0, 2}};
     w.routNotices = {routNotice(kRoutFledId, kWarningTitleId, 3, /*side=*/0),
                      routNotice(kRoutFledId, kWarningTitleId, 2, /*side=*/1)};
     s.presentAttackResult(h.ctx, w);
@@ -2938,7 +2915,7 @@ TEST_CASE("Stage 44: the withdrawal (29) follows the trapped notice (31/33): 004
 // #11 ruling B: a counterfired battery (A0, state 0) and its stack mate A1 (state 2). Each routing slot's
 // 00497760 is one flight from its own hex (101) to 104 and one notice, recorded as resolveAttack does: the
 // entry's routFlightsEnd / routNoticesEnd are the list sizes after that slot's call.
-AttackResult secondAttackerResult(std::vector<AttackResult::AttackerBreak> breaks) {
+AttackResult secondAttackerResult(std::vector<SlotBreak> breaks) {
     AttackResult r;
     r.ok = true;
     r.dispatch = CombatDispatch::kRangedMutual;
@@ -2997,17 +2974,17 @@ TEST_CASE("#11: each attacker slot's 00498990 presentation follows in slot order
     // Battery leaves, mate leaves: one string 29 per slot.
     CHECK(presented(secondAttackerResult({{0, K::kRetreat, 101}, {2, K::kRetreat, 101}})) == V{withdrew, withdrew});
     // Battery withdraws, mate routs: A0's 29 precedes A1's flight.
-    CHECK(presented(secondAttackerResult({{0, K::kRetreat, 101}, {2, K::kRout, 101, true}})) ==
+    CHECK(presented(secondAttackerResult({{0, K::kRetreat, 101}, {2, K::kRout, 101, false, true}})) ==
           V{withdrew, "walk 2", fled});
     // Battery routs, mate withdraws: A0's flight precedes A1's 29.
-    CHECK(presented(secondAttackerResult({{0, K::kRout, 101, true}, {2, K::kRetreat, 101}})) ==
+    CHECK(presented(secondAttackerResult({{0, K::kRout, 101, false, true}, {2, K::kRetreat, 101}})) ==
           V{"walk 0", fled, withdrew});
     // Battery and mate rout: each slot's flight and notice in turn.
-    CHECK(presented(secondAttackerResult({{0, K::kRout, 101, true}, {2, K::kRout, 101, true}})) ==
+    CHECK(presented(secondAttackerResult({{0, K::kRout, 101, false, true}, {2, K::kRout, 101, false, true}})) ==
           V{"walk 0", fled, "walk 2", fled});
     // Battery holds: A1's entry alone.
     CHECK(presented(secondAttackerResult({{2, K::kRetreat, 101}})) == V{withdrew});
-    CHECK(presented(secondAttackerResult({{2, K::kRout, 101, true}})) == V{"walk 2", fled});
+    CHECK(presented(secondAttackerResult({{2, K::kRout, 101, false, true}})) == V{"walk 2", fled});
 }
 
 TEST_CASE("#11: A1's clip uses its own unit type, its placement hex for a Retreat and e70 for a Rout taken "
@@ -3046,7 +3023,7 @@ TEST_CASE("#11: A1's clip uses its own unit type, its placement hex for a Retrea
 
     // Battery withdraws to the Woods hex, mate routs: its Rout clip only once its flight took the flight exit,
     // on e70.
-    r = secondAttackerResult({{0, K::kRetreat, 103}, {2, K::kRout, 101, false}});
+    r = secondAttackerResult({{0, K::kRetreat, 103}, {2, K::kRout, 101}});
     in = input(r);
     CHECK(in.attackerOutcome.kind == K::kRetreat);
     CHECK(in.attackerOutcome.retreatHexTerrain == VideoTerrain::kWoods);
@@ -3060,7 +3037,7 @@ TEST_CASE("#11: A1's clip uses its own unit type, its placement hex for a Retrea
     CHECK(in.secondAttackerOutcome->outcome.ownHexTerrain == VideoTerrain::kWoods);
 
     // Battery routs by flight, mate holds: no A1 clip.
-    in = input(secondAttackerResult({{0, K::kRout, 101, true}}));
+    in = input(secondAttackerResult({{0, K::kRout, 101, false, true}}));
     CHECK(in.attackerOutcome.kind == K::kRout);
     CHECK(in.attackerOutcome.ownHexTerrain == VideoTerrain::kWoods);
     CHECK_FALSE(in.secondAttackerOutcome);
@@ -3088,7 +3065,7 @@ TEST_CASE("#11: A0's clip follows its 00498990 entry: 0048dee0's seeded-2 attack
     r.dispatch = CombatDispatch::kShortNoReturn;
     r.attackerIdx = 0;
     r.defenderIdx = 1;
-    r.attackerBreaks = {{0, K::kRout, 101, true}};  // attackerOutcomeKind stays kNone (00498990(0) at 48e549)
+    r.attackerBreaks = {{0, K::kRout, 101, false, true}};  // attackerOutcomeKind stays kNone (00498990(0) at 48e549)
     r.routFlights = {{0, RoutExit::kFled, 101, 104, 104}};
     const auto input = [&] { return BattleScreenTestApi::combatPresentationInputForTest(s, h.ctx, r); };
     CHECK(input().attackerOutcome.kind == K::kRout);
@@ -3283,7 +3260,7 @@ TEST_CASE("Stage 44: a routed attacker's Rout clip takes the defender hex's terr
     r.attackerHexIdAtStart = 101;
     r.defenderHexIdAtStart = 102;
     r.attackerOutcomeKind = CombatOutcomeKind::kRout;
-    r.attackerBreaks = {{-1, CombatOutcomeKind::kRout, -1, true}};
+    r.attackerBreaks = {{-1, CombatOutcomeKind::kRout, -1, false, true}};
     r.defenderBreaks = {{1, CombatOutcomeKind::kRout}};
     const CombatPresentationInput rout = BattleScreenTestApi::combatPresentationInputForTest(s, h.ctx, r);
     CHECK(rout.attackerOutcome.ownHexTerrain == VideoTerrain::kWoods);
@@ -3494,7 +3471,7 @@ TEST_CASE("Stage 44: the Rout clip is queued only for a role whose rout took the
     CHECK(retreatFirst());
     CHECK(kinds(r).second == CombatOutcomeKind::kNone);
     // A flight whose stop hex is its own still queued the clip (497cdc precedes 00498000). Each slot reads its
-    // own entry's exit (AttackerBreak::fled), not any flight of the unit's.
+    // own entry's exit (SlotBreak::fled), not any flight of the unit's.
     r.routFlights = {RoutFlight{0, RoutExit::kFled, 101, 101, 101}};
     CHECK(kinds(r).first == CombatOutcomeKind::kNone);
     r.attackerBreaks.front().fled = true;
