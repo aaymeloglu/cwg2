@@ -2393,6 +2393,7 @@ void BattleScreen::onBoardExitModalDismissed(AppContext& ctx) {
         return;
     }
     finishBoardExit(ctx, yes);
+    if (const auto atk = input_.takeDeferredAttack()) dispatchAttackOutcome(ctx, atk);
 }
 
 void BattleScreen::presentAfterApproach(AppContext& ctx, const AttackResult& attack) {
@@ -2825,7 +2826,7 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
     // its pending question or attack. Ordinary moves remain interruptible.
     if (rangedShot_) return;
     if (moveAnim_ && (moveAnim_->fleeing || moveAnim_->followingAttack || input_.pendingBoardExit() ||
-                      input_.pendingLeaderQuestion()))
+                      input_.pendingLeaderQuestion() || (openModal_ == ModalKind::kNone && input_.hasDeferredAttack())))
         return;
     if (commanderHoldMs_ > 0) {
         commanderHeldInput_.push_back(e);
@@ -2919,7 +2920,7 @@ void BattleScreen::routeEvent(AppContext& ctx, const UiEvent& e) {
             if (confirmModal_->dismissed()) {
                 const bool yes = confirmModal_->confirmed();
                 closeModal();
-                input_.resolveWithdrawal(yes);
+                if (const auto atk = input_.resolveWithdrawal(yes)) dispatchAttackOutcome(ctx, atk);
             }
             return;
         case ModalKind::kBoardExit:
@@ -3319,6 +3320,8 @@ void BattleScreen::update(AppContext& ctx, double dtSeconds) {
                 presentAfterApproach(ctx, *attack);
             } else if (input_.pendingLeaderQuestion()) {
                 presentLeaderQuestion(ctx);
+            } else if (const auto atk = input_.takeDeferredAttack()) {
+                dispatchAttackOutcome(ctx, atk);
             }
         }
         return;

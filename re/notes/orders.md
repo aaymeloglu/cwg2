@@ -1264,13 +1264,15 @@ to it!")`, return 0, no No_sir. The port stashes it in `issueMoveOrder` like the
 NOTICE returns 0 to `004161e0`, which then reaches `416b7a`; the port holds that attack until the NOTICE is
 dismissed (`takeDeferredAttack`).
 
-**Not ported: the attack after the 0x74 question.** `45c183..45c1c7` asks 0x74 only with the feedback
-flag set and a path found; on Yes `004975e0` withdraws the unit, and either way `0045bd70` returns 0. The
-click then reaches `416b7a` like any failed move: a formation-0 unit with an `Indirect?` weapon and Form
-Change 0 (class 12 boats; with Form Change the attack ends at `00490430` code 10), or any formation-0 unit
-on an unspotted kind 2, goes on to `00416c10`, from the post-withdrawal hex after a Yes. The port's
-question is an asynchronous modal whose Yes starts a walk, so `handleMapLeftClick` returns once the
-question is pending and issues no attack.
+**The attack after the 0x74 question (#463).** `45c183..45c1cf` asks 0x74 only with the feedback
+flag set and a path found. Yes submits the withdrawal move (`004975e0`, `49771f..497747`) if possible.
+Either answer returns 0 to the click, so `416b7a` runs after the walk. For kind 2, `416b98..416baa`
+reads the clicked hex's first occupant again and goes to the attack if still unseen. Otherwise
+`416bac..416be3` admits only a non-friendly click with an indirect weapon. The attack (`416be6`)
+therefore uses the unit's new hex after a withdrawal. Formation 0 with Form Change ends silently
+at `00490430` code 10 for an indirect weapon. Class 12 boats with Form Change 0 can still fire.
+The port holds the click through the question, walk and any board-exit offer. It drops the order
+if the unit exits, so the next unit cannot inherit that click.
 
 ### 3a. Movement-range shading — MECHANISM RESOLVED (corrects the MASK*.LBM hypothesis)
 

@@ -173,10 +173,10 @@ public:
     // BattleScreen shows it and clears it.
     const char* pendingMoveNotice() const { return pendingMoveNotice_; }
     void clearMoveNotice() { pendingMoveNotice_ = nullptr; }
-    // handleMapLeftClick's 416b7a attack, held while that NOTICE shows; BattleScreen runs it once the
-    // NOTICE is dismissed. nullopt when none was held.
+    // 416b7a waits for the move NOTICE or the 0x74 answer, including the withdrawal walk on Yes.
+    bool hasDeferredAttack() const { return deferredAttack_.has_value(); }
     std::optional<AttackResult> takeDeferredAttack();
-    void resolveWithdrawal(bool yes);
+    std::optional<AttackResult> resolveWithdrawal(bool yes);
     struct PendingBoardExit {
         int unitIdx;
         int value;  // the live list8[side] the prompt shows
@@ -802,7 +802,11 @@ private:
     std::optional<PendingStackChoiceAttack> pendingStackChoiceAttack_;
     std::optional<int> pendingWithdrawal_;
     const char* pendingMoveNotice_ = nullptr;
-    std::optional<int> deferredAttackHex_;
+    struct DeferredAttack {
+        int unitIdx;
+        int hexId;
+    };
+    std::optional<DeferredAttack> deferredAttack_;
     void stashMoveNotice(const BattleUnit& unit, const char* body);
     std::optional<PendingBoardExit> pendingBoardExit_;
     std::optional<int> pendingAutoSkip_;
