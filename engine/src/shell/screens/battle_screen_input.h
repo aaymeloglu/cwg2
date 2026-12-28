@@ -378,6 +378,15 @@ public:
 
     void noteCombatSelection(int attackerIdx, int defenderIdx);
 
+    // 00490430 runs before combat can reorder the stack, move a defender or replace the inspection.
+    struct RangedPanels {
+        int before = -1;
+        int impact = -1;
+        int reply = -1;
+    };
+    RangedPanels rangedPanelsAt(int finalHex) const;
+    std::optional<RangedPanels> takeRangedPanels() { return std::exchange(rangedPanels_, std::nullopt); }
+
     // Paid human consent binds the complete route, Charge terms, and unit
     // values until the response. No is 00464a70's code 5 (No_sir, no gameplay
     // change); Yes must validate the accepted request before any movement or
@@ -684,6 +693,7 @@ public:
 
 private:
     BattleModel& model_;
+    std::optional<RangedPanels> rangedPanels_;
     UnitCycle& unitCycle_;
     UndoStack& undo_;
     BattleHud& hud_;

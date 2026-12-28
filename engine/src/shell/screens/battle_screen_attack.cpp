@@ -93,6 +93,17 @@ AttackResult BattleScreenInput::resolvePendingChargeAttack(bool yes) {
     return proceedWithPlan(pending.attackPlan, pending.choice, true, charge.rollsUsed);
 }
 
+BattleScreenInput::RangedPanels BattleScreenInput::rangedPanelsAt(int finalHex) const {
+    const auto& state = model_.state;
+    const auto& occupants = state.unitsAt(finalHex);
+    if (occupants.empty() || state.units[size_t(occupants.front())].side == state.currentSide) return {};
+    // 490a99 takes occupant 0. 490f46 skips it only for Range < 2, even if the second gun has more range.
+    const int first = occupants.front();
+    const int gun = occupants.size() > 1 && !attackUsesRangedLadder(state.units[size_t(first)], weapons_)
+                        ? occupants[1] : first;
+    return {hud_.lastSelected(1 - state.currentSide).value_or(-1), first, gun};
+}
+
 void BattleScreenInput::noteCombatSelection(int attackerIdx, int defenderIdx) {
     const BattleState& state = model_.state;
     const BattleUnit& attacker = state.units[size_t(attackerIdx)];
@@ -224,8 +235,11 @@ AttackResult BattleScreenInput::commitAttack(int unitIdx, int toHexId, AttackOpt
             return {};
         }
     }
+    const bool ranged = attackUsesRangedLadder(model_.state.units[size_t(unitIdx)], weapons_);
+    const auto panels = ranged ? rangedPanelsAt(opts.indirect ? opts.indirect->finalHexId : toHexId) : RangedPanels{};
     const AttackResult result = resolveAttack(model_.state, unitIdx, toHexId, liveRuleTables(), rng_, &undo_, opts);
     if (result.ok) {
+        if (ranged) rangedPanels_ = panels;
         noteCombatSelection(unitIdx, result.defenderIdx);
         // The wrappers' 00490290 and input_SelectUnitAndSync (0048aba0:407,760)
         // reset the attacker's panel after every executed attack.

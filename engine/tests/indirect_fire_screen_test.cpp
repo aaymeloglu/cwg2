@@ -125,11 +125,12 @@ TEST_CASE("No on the empty-hex modal returns silently but still consumed the dra
     CHECK_FALSE(s.turnModalOpen());
 }
 
-TEST_CASE("#308: Yes on the empty-hex modal resolves the shot", "[stage14][indirect-screen]") {
+TEST_CASE("#308: Yes on the empty-hex modal resolves the shot", "[stage14][indirect-screen][panels466]") {
     Harness h(kWeaponTextIndirect);
     installTrees(h);
     BattleScreen s(makeArtilleryModel(506, false));
     enterWithGunSelected(s, h);
+    BattleScreenTestApi::input(s).showSelection(1, 1);
     s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 8));
     REQUIRE(BattleScreenTestApi::indirectFireModalOpen(s));
     const int unionMen = s.model().state.units[1].men;
@@ -139,6 +140,7 @@ TEST_CASE("#308: Yes on the empty-hex modal resolves the shot", "[stage14][indir
     CHECK(s.model().state.units[1].men == unionMen);  // CanSee 100 with LOS: hit on the empty 508
     REQUIRE(s.shellAnimating());
     s.update(h.ctx, .300);
+    CHECK(s.hud().lastSelected(1) == 1);  // 490a65 skips an empty hex
     CHECK(s.camera()->scrollRow() == 8 - s.camera()->spanY() / 2);
     CHECK(BattleScreenTestApi::devUnitVoiceCount(s, SoundFxAction::kArtyShellImpact) == 1);
     s.update(h.ctx, .300);
@@ -352,7 +354,7 @@ TEST_CASE("A selected ENEMY indirect battery's empty-hex click stays a silent no
 }
 
 TEST_CASE("A shot scattered onto a FRIENDLY stack asks nothing and fires Just Artillery",
-          "[stage14][indirect-screen]") {
+          "[stage14][indirect-screen][panels466]") {
     // 00490430:138-140: the 0x69 question needs the final hex's owner side to
     // differ from the attacker's; else DAT_004f9ee8 stays 0 (Just Artillery).
     // Units 2 and 3 stacked at 509: Confederate (friendly) or Union (enemy, answered "Just Artillery").
@@ -363,10 +365,14 @@ TEST_CASE("A shot scattered onto a FRIENDLY stack asks nothing and fires Just Ar
                                  : makeArtilleryModel(506, true, {508, 509, 509});
         BattleScreen s(std::move(m), 42, 43);
         enterWithGunSelected(s, h);
+        BattleScreenTestApi::input(s).showSelection(1, 1);
         const int men = s.model().state.units[2].men + s.model().state.units[3].men;
         const int poolBefore = s.model().state.moralePool[0];
         const AttackResult r =
             BattleScreenTestApi::devFinishIndirectShot(s, h.ctx, 0, IndirectShot{508, false, 509, false, 2});
+        s.update(h.ctx, .300);
+        CHECK(s.hud().lastSelected(1) == (friendly ? 1 : 2));  // 490a8e skips a friendly impact
+        CHECK(s.hud().lastSelected(0) == 0);
         test::finishShell(s, h.ctx);
         if (friendly) {
             CHECK_FALSE(BattleScreenTestApi::stackChoiceModalOpen(s));
@@ -697,7 +703,7 @@ TEST_CASE("A human attack on a computer gun rolls 0x6b after a 0x6a No, with no 
     }
 }
 
-TEST_CASE("A human attack on a computer gun needs no withdrawal click", "[human11]") {
+TEST_CASE("A human attack on a computer gun needs no withdrawal click", "[human11][panels466]") {
     Harness h(kWeaponTextIndirect);
     auto m = makeArtilleryModel(505, false);
     m.state.aiControlled = {false, true};
@@ -711,9 +717,58 @@ TEST_CASE("A human attack on a computer gun needs no withdrawal click", "[human1
     REQUIRE(seed < 1000);
     BattleScreen s(std::move(m), seed);
     enterWithGunSelected(s, h);
+    REQUIRE_FALSE(s.hud().lastSelected(1));
     REQUIRE(s.devIssueAttack(h.ctx, 5, 9).ok);
     CHECK_FALSE(s.awaitingArtilleryQuestion());
     CHECK(s.model().state.units[1].supply == 6);
+    // #466: the committed withdrawal has already moved the gun. Its panel waits for the burst.
+    REQUIRE(s.model().state.unitsAt(509).empty());
+    REQUIRE(s.shellAnimating());
+    CHECK_FALSE(s.hud().lastSelected(1));
+    s.update(h.ctx, .300);
+    CHECK(s.hud().lastSelected(1) == 1);
+}
+
+TEST_CASE("#466: the enemy panel follows a scattered shot and the answering gun", "[panels466]") {
+    for (bool firstGun : {false, true}) {
+        CAPTURE(firstGun);
+        Harness h(kWeaponTextIndirect);
+        auto m = makeArtilleryModel(506, false, {508, 509, 509});
+        m.state.units[3].weaponIdx = m.state.units[0].weaponIdx;
+        if (firstGun) m.state.units[2].weaponIdx = m.state.units[0].weaponIdx;
+        for (auto& u : m.state.units) {
+            u.formation = 1;
+            u.stat7 = u.stat8 = u.stat9 = u.stat10 = u.stat11 = 95;
+        }
+        BattleScreen s(std::move(m), 3);
+        enterWithGunSelected(s, h);
+        BattleScreenTestApi::input(s).showSelection(1, 1);  // inspecting the aimed hex
+        const auto checkPanels = [&](int enemy) {
+            CHECK(s.hud().lastSelected(1) == enemy);
+            CHECK(s.hud().lastSelected(0) == 0);
+            CHECK(s.model().selectedUnit == 0);
+        };
+        BattleScreenTestApi::devFinishIndirectShot(s, h.ctx, 0, IndirectShot{508, false, 509, false, 2});
+        REQUIRE(s.shellAnimating());
+        checkPanels(1);  // 490960 skips the attacker's own gun
+        s.update(h.ctx, .300);
+        checkPanels(2);  // 490a99, first occupant at 509
+        s.update(h.ctx, .300);
+        REQUIRE(BattleScreenTestApi::stackChoiceModalOpen(s));
+        checkPanels(2);
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // both
+        REQUIRE(s.artilleryQuestionModalOpen());
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // stay
+        REQUIRE(s.artilleryQuestionModalOpen());
+        test::pressEnter(s, h.ctx);  // counterfire
+        REQUIRE(s.shellAnimating());
+        checkPanels(firstGun ? 2 : 3);  // 490f46
+        s.update(h.ctx, .300);
+        checkPanels(firstGun ? 2 : 3);  // 49109f skips the attacker's hex
+        s.update(h.ctx, .300);
+        CHECK_FALSE(s.shellAnimating());
+        checkPanels(2);  // the primary defender after combat
+    }
 }
 
 TEST_CASE("Withdrawal resumes the same scattered shot after the target question", "[human11]") {
