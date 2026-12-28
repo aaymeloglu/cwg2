@@ -45,10 +45,7 @@ struct AttackStepInputs {
     // The Firepower row's "after" sums when a wrapper has to take them before returning: the melee tails
     // sample ahead of their stat9 refresh (resolveMeleeAttack). Unset, resolveAttack samples on return.
     std::optional<FirepowerRowSums> firepowerAfter;
-    // A1 (0x519e3c, AttackResult::secondAttackerIdx), -1 without, and its own men-lost accumulator
-    // (0x519e5c): 00462190's casualty ratio is per slot. A0's is the rest of AttackResult::attackerCasualties.
-    int secondAttackerIdx = -1;
-    int secondAttackerCasualties = 0;
+    int secondAttackerIdx = -1;  // A1 (0x519e3c), copied to the result at the tail
 };
 
 // A unit's men as 00462190's record copies and 0048f7a0 hold them: `in.menBeforeRemoval`'s entry for a
@@ -90,8 +87,7 @@ int shotFirePower(AttackStepInputs& in, int shooterIdx, int victimIdx, const Fir
 CasualtyResult applyShotCasualties(AttackStepInputs& in, int shooterIdx, int victimIdx, double severity, int leaderArg,
                                    bool leaderRearBonus, int* casualtyAccumulator);
 
-// AttackResult's leader tallies for one shot; `victimIsAttacker` picks which side's replacement flag the
-// result modal reads (string_1 15 for the attacker's leader, 14 for the defender's: gameplay.md §2).
+// The victim's role picks the leader hit flag for the clip. The report counts deaths by side.
 void tallyLeaderCasualty(AttackResult& result, const CasualtyResult& casualties, bool victimIsAttacker);
 
 // The Stage 8 W3 per-attack decrement for one unit: terrain (00466870 health, then 00466730 org; kind 3
@@ -117,7 +113,7 @@ bool recordDefenderOutcome(AttackStepInputs& in, AttackResult& result, int unitI
                            const MoraleOutcomeResult* morale);
 
 // 00498990's result for one attacker slot (relocateBrokenAttacker), into the result: the supply it handed over
-// (counter 1, 6026d0), its 00497760 record, and an AttackResult::AttackerBreak when it broke. A0's outcome
+// (counter 1, 6026d0), its 00497760 record, and a SlotBreak when it broke. A0's outcome
 // fields are the caller's.
 void recordAttackerOutcome(AttackStepInputs& in, AttackResult& result, int unitIdx, const MoraleOutcomeResult& moved);
 

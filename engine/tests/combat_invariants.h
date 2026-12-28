@@ -151,7 +151,7 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
     // The attacker slots: A0, then A1 (#11 ruling B), with each slot's last 00498990 entry.
     std::vector<int> attackerSlots{attackerIdx};
     if (result.secondAttackerIdx >= 0) attackerSlots.push_back(result.secondAttackerIdx);
-    const auto slotEntry = [&](int unitIdx) -> const AttackResult::AttackerBreak* {
+    const auto slotEntry = [&](int unitIdx) -> const SlotBreak* {
         const auto& breaks = result.attackerBreaks;
         const auto it = std::find_if(breaks.rbegin(), breaks.rend(), [&](const auto& b) { return b.unitIdx == unitIdx; });
         return it == breaks.rend() ? nullptr : &*it;
@@ -262,7 +262,7 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
         int expected = b;
         if (std::find(attackerSlots.begin(), attackerSlots.end(), int(i)) != attackerSlots.end()) {
             if (int(i) == attackerIdx) expected -= result.supplyCost;
-            const AttackResult::AttackerBreak* entry = slotEntry(int(i));
+            const SlotBreak* entry = slotEntry(int(i));
             if (entry && entry->kind == CombatOutcomeKind::kRetreat) expected -= std::min(2, expected);
             if (entry && entry->kind == CombatOutcomeKind::kRout && after.units[i].outcomeCode != kOutcomeRemoved)
                 expected = 0;
@@ -421,7 +421,7 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
         result.attackerOutcomeKind == CombatOutcomeKind::kRetreat) {
         CHECK(result.dispatch != CombatDispatch::kShortNoReturn);
         CHECK(result.attackerRetreatHexId >= 0);
-        const AttackResult::AttackerBreak* entry = slotEntry(attackerIdx);
+        const SlotBreak* entry = slotEntry(attackerIdx);
         REQUIRE(entry);
         CHECK(entry->kind == result.attackerOutcomeKind);
         CHECK(entry->retreatHexId == result.attackerRetreatHexId);
@@ -433,18 +433,18 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
         CHECK(result.counterBatteryFired());
         CHECK(result.secondAttackerIdx != attackerIdx);
         CHECK(before.units[size_t(result.secondAttackerIdx)].hexId == result.attackerHexIdAtStart);
-        const AttackResult::AttackerBreak* entry = slotEntry(result.secondAttackerIdx);
+        const SlotBreak* entry = slotEntry(result.secondAttackerIdx);
         if (result.secondAttackerOutcomeKind == CombatOutcomeKind::kSurrenderDestroy) CHECK_FALSE(entry);
         else CHECK((entry ? entry->kind : CombatOutcomeKind::kNone) == result.secondAttackerOutcomeKind);
     } else {
         CHECK(result.secondAttackerOutcomeKind == CombatOutcomeKind::kNone);
     }
-    for (const AttackResult::AttackerBreak& b : result.attackerBreaks)
+    for (const SlotBreak& b : result.attackerBreaks)
         CHECK(std::find(attackerSlots.begin(), attackerSlots.end(), b.unitIdx) != attackerSlots.end());
     for (const int slot : attackerSlots) {
         const BattleUnit& unit = after.units[size_t(slot)];
         // [INV] a withdrawn slot is where 00498990 left it.
-        if (const AttackResult::AttackerBreak* entry = slotEntry(slot)) {
+        if (const SlotBreak* entry = slotEntry(slot)) {
             CHECK(entry->retreatHexId >= 0);
             if (entry->kind == CombatOutcomeKind::kRetreat) CHECK(entry->retreatHexId == unit.hexId);
             // [INV] a routed slot's 00497760 starts where 00498990 left it; a flight ends on its final hex, an

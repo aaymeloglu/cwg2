@@ -434,7 +434,8 @@ TEST_CASE("CombatLog's ATK line keeps its Stage 15 text, and short or ranged att
     r.attackerMoraleChange = 3;
     r.defenderMoraleChange = -2;
     r.supplyCost = 1;
-    r.defenderLeaderReplaced = true;
+    r.attackerLeadersKilled = 1;
+    r.defenderLeadersKilled = 2;
     r.defenderOutcomeKind = CombatOutcomeKind::kRetreat;
     r.decrementLog = {{1, DecrementSource::kTerrain, 3, 7, 2, 65, 85, 84}};
     for (const CombatDispatch dispatch : {CombatDispatch::kRangedMutual, CombatDispatch::kShortNoReturn}) {
@@ -443,7 +444,7 @@ TEST_CASE("CombatLog's ATK line keeps its Stage 15 text, and short or ranged att
         REQUIRE(lines.size() == 4);
         if (dispatch == CombatDispatch::kRangedMutual)
             CHECK(lines[1] == "ATK|t2h0|att=0(A) def=1(B)|kind=rangedMutual|cas=att:4/def:17|fp=att:-1/def:0|"
-                              "morale=att:+3/def:-2|supply=1|leaders=att:0/def:1|out=att:none/def:retreat|"
+                              "morale=att:+3/def:-2|supply=1|leaders=att:1/def:2|out=att:none/def:retreat|"
                               "stat9=att:70/def:55");
         CHECK(lines[2] == "DEC|t2h0|unit=1|src=terrain|kind=3|stat=7|n=2|p=65|85->84");
         CHECK(lines[3].starts_with("BRK|"));
@@ -462,7 +463,7 @@ TEST_CASE("CombatLog writes A1's own BRK line, after A0's and before the defende
     r.attackerRetreatHexId = 101;
     r.defenderOutcomeKind = CombatOutcomeKind::kRetreat;
     r.defenderRetreatHexId = 104;
-    r.attackerBreaks = {{0, CombatOutcomeKind::kRetreat, 101}, {2, CombatOutcomeKind::kRout, 103, true}};
+    r.attackerBreaks = {{0, CombatOutcomeKind::kRetreat, 101}, {2, CombatOutcomeKind::kRout, 103, false, true}};
     // Without A1 the extra entry is nobody's: A0's line stays the only attacker line.
     std::vector<std::string> lines = loggedLines(4, 1, r);
     REQUIRE(lines.size() == 4);
@@ -496,7 +497,7 @@ TEST_CASE("CombatLog writes A0's BRK line from its 00498990 entry: 0048dee0's se
     r.attackerIdx = 0;
     r.defenderIdx = 1;
     r.dispatch = CombatDispatch::kShortNoReturn;
-    r.attackerBreaks = {{0, CombatOutcomeKind::kRout, 101, true}};
+    r.attackerBreaks = {{0, CombatOutcomeKind::kRout, 101, false, true}};
     std::vector<std::string> lines = loggedLines(4, 1, r);
     REQUIRE(lines.size() == 3);
     CHECK(lines[1].find("|out=att:none/") != std::string::npos);

@@ -946,12 +946,10 @@ struct RetreatMove {
     bool operator==(const RetreatMove&) const = default;
 };
 
-// One defender's nonzero outcome, in the order the wrappers resolve the slots.
-// Only 00498be0's trapped branch announces a surrender or desertion. Losing the
-// last man to fire shares its clips but has no trapped notice.
-struct DefenderBreak {
-    int unitIdx;
-    CombatOutcomeKind kind;
+// One slot's break, in resolution order. Only trapped defenders get a surrender or desertion notice.
+struct SlotBreak {
+    int unitIdx = -1;
+    CombatOutcomeKind kind = CombatOutcomeKind::kNone;
     int retreatHexId = -1;
     bool trapped = false;
     bool fled = false;  // 497cdc in this resolution, independent of any other exchange
@@ -1006,16 +1004,11 @@ struct AttackResult {
     // with fleeing_unit 1 (44d785), which plays the Rout voice (45c3e0..45c3f3; #235) when its flee flood
     // has a path (#266) and re-centres on each stepped hex that is off screen (#260). Presentation.
     std::vector<RetreatMove> retreatMoves;
-    // count of leader-casualty rolls that landed at all, INCLUDING the 61-99
-    // "no effect, no notice" band (combat.md's leader-replacement section) --
-    // NOT a display source: the oracle's "Leaders Killed" row tracks REPLACEMENTS
-    // (leadersReplaced below), not every landed roll -- using this field for a
-    // UI count was owner bug #5 (Wave 3 fix, battle_screen.cpp's own citation).
-    int leadersCasualty = 0;
-    int leadersReplaced = 0;     // Commit C: count of those that also forced/triggered a replacement
-    // Which role's leader was replaced this attack: the "Leaders Killed" row and the combat log.
-    bool defenderLeaderReplaced = false;
-    bool attackerLeaderReplaced = false;
+    int leadersCasualty = 0;  // all hits, including the 61..99 no-effect band
+    int leadersReplaced = 0;  // includes wounded leaders who were replaced
+    // 0048fb20's Leaders Killed columns (6026d4/d8), current player first even on friendly fire.
+    int attackerLeadersKilled = 0;
+    int defenderLeadersKilled = 0;
     // Which role's leader the wound roll hit (00462b80 returned his index, not 99999; 00462a60
     // passes it on): the wrappers' leaderkilled clip flag (48af1c, 48f078 -> 48f084, read at
     // 48f0c3). Set for every band, including 61..99 and a 0x67 No.
@@ -1062,6 +1055,7 @@ struct AttackResult {
     // #470). -1 otherwise. It shares the duel, checks and resolves after A0, and counts in 00462190, 0048f7a0
     // and the Casualties row (attackerCasualties is the sum over both slots).
     int secondAttackerIdx = -1;
+    int secondAttackerCasualties = 0;  // 0x519e5c, A1's share of attackerCasualties for 00462190
     // A1's own post-combat outcome, as attackerOutcomeKind is A0's: kSurrenderDestroy when the duel's
     // casualties zeroed its men (it is then neither checked nor resolved, and queues no clip: no attacker
     // surrender or destroy clip site exists in the original, #474), otherwise its 00498990 kind (48f4bd), or
@@ -1094,20 +1088,12 @@ struct AttackResult {
     int defenderHexIdAtStart = -1;
     // Clips and trapped notices follow every break, including a secondary
     // defender in exchange 1 before the primary breaks in exchange 2.
-    std::vector<DefenderBreak> defenderBreaks;
+    std::vector<SlotBreak> defenderBreaks;
     // Each attacker slot 00498990 broke, in slot order (A0's 48b3c4 / 48cd46 / 48e549 / 48f4bd, then A1's
     // 48f4bd): its outcome after the call, the hex 00497550 left it on and the ends of its entries in
     // routFlights and routNotices, so the shell can present each slot's withdrawal (string 29, 498b53) or
     // flight (498bc6) in turn. attackerOutcomeKind / attackerRetreatHexId below stay A0's.
-    struct AttackerBreak {
-        int unitIdx = -1;
-        CombatOutcomeKind kind = CombatOutcomeKind::kNone;  // kRetreat (slot 1) or kRout (slot 2)
-        int retreatHexId = -1;
-        bool fled = false;  // 497cdc in this resolution
-        std::size_t routFlightsEnd = 0;
-        std::size_t routNoticesEnd = 0;
-    };
-    std::vector<AttackerBreak> attackerBreaks;
+    std::vector<SlotBreak> attackerBreaks;
     // The log and grind display the primary. Morale weighs each defender separately.
     CombatOutcomeKind defenderOutcomeKind = CombatOutcomeKind::kNone;
     int defenderRetreatHexId = -1;

@@ -174,6 +174,8 @@ TEST_CASE("#48: a forced band shows its 0x78 notice after the shot and before th
     REQUIRE(r.leaderCasualties.size() == 1);
     REQUIRE(r.leaderCasualties[0].health >= 1);
     REQUIRE(r.leaderCasualties[0].health <= 40);
+    CHECK(r.leadersReplaced == 1);
+    CHECK(r.defenderLeadersKilled == 0);
     CHECK_FALSE(s.awaitingLeaderQuestion());
     const auto seen = answerThrough(s, h, {});
     REQUIRE(seen.size() >= 2);
@@ -367,7 +369,7 @@ TEST_CASE("#48: the leaderkilled clip keys on the wound roll's hit: a 0x67 No an
         REQUIRE(s.awaitingLeaderQuestion());
         const AttackResult r = T::input(s).resolveLeaderQuestion(false);
         REQUIRE(r.ok);
-        CHECK_FALSE(r.defenderLeaderReplaced);
+        CHECK(r.leadersReplaced == 0);
         CHECK(r.defenderLeaderHit);
         CHECK_FALSE(r.attackerLeaderHit);
         const CombatPresentationInput in = T::combatPresentationInputForTest(s, h.ctx, r);
@@ -383,7 +385,7 @@ TEST_CASE("#48: the leaderkilled clip keys on the wound roll's hit: a 0x67 No an
         REQUIRE(r.leaderCasualties.empty());  // health still above 60
         REQUIRE(s.model().state.leaders[0].health > 60);
         CHECK(r.defenderLeaderHit);
-        CHECK_FALSE(r.defenderLeaderReplaced);
+        CHECK(r.leadersReplaced == 0);
         CHECK(T::combatPresentationInputForTest(s, h.ctx, r).defenderLeaderKilled);
     }
     SECTION("no hit, no clip") {

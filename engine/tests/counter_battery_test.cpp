@@ -1,6 +1,7 @@
 // The counter-battery question 0x6b and 0048e740's duel block (#11; combat.md "Counter-battery question
 // and duel").
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <utility>
 #include <vector>
@@ -343,13 +344,46 @@ TEST_CASE("The result lists each gun that fired, in slot order, for its own coun
             REQUIRE(r.ok);
             REQUIRE(r.counterBatteryShots.size() == 1);
             CHECK(r.counterBatteryShots[0].attackerLeaderKilled == hit);
-            CHECK(r.attackerLeaderReplaced == hit);
+            CHECK(r.leadersReplaced == int(hit));
+            CHECK(r.attackerLeadersKilled == int(hit));
         }
     }
     SECTION("no answer, no guns") {
         BattleModel model = duelModel(fx);
         CHECK(guns(attack(fx, model.state, /*counterBattery=*/false)).empty());
     }
+}
+
+TEST_CASE("#472: both leaders in a stack die in one volley", "[leaders472]") {
+    DuelFixture fx;
+    BattleModel model = duelModel(fx, {{2001, 1, kGunHex, 9001, 505, 500}});
+    BattleState& st = model.state;
+    const int acting = GENERATE(0, 1);
+    st.currentSide = acting;
+    st.units[0].side = acting;
+    st.units[1].side = st.units[2].side = 1 - acting;
+    st.scenarioLevel = 2;
+    st.losses.leadersKilled = {3, 4};  // earlier attacks do not enter this report
+    st.orgs.resize(2);
+    st.leaders.resize(2);
+    for (int i : {0, 1}) {
+        auto& org = st.orgs[size_t(i)];
+        org.side = 1 - acting;
+        org.level = 2;
+        org.commanderIdx = org.u18LeaderIdx = i;
+        st.units[size_t(i + 1)].orgIdx = st.units[size_t(i + 1)].leaderIdx = i;
+        st.leaders[size_t(i)].id = 701 + i;
+        st.leaders[size_t(i)].side = 1 - acting;
+        st.leaders[size_t(i)].health = 90;
+    }
+    struct FatalWounds : Rng {
+        int roll(int lo, int hi) override { return hi == 129 ? hi : lo; }
+    } rng;
+    const AttackResult r = attack(fx, st, AttackOptions{}, rng);
+    REQUIRE(r.ok);
+    REQUIRE(r.leadersReplaced == 2);
+    CHECK(r.attackerLeadersKilled == 0);
+    CHECK(r.defenderLeadersKilled == 2);
 }
 
 TEST_CASE("#48: a counterfiring gun's leaderkilled clip keys on the hit, not the replacement (48f078 -> 48f084)",
@@ -374,7 +408,7 @@ TEST_CASE("#48: a counterfiring gun's leaderkilled clip keys on the hit, not the
     REQUIRE(r.ok);
     REQUIRE(r.counterBatteryShots.size() == 1);
     REQUIRE(st.leaders[0].health == 90);
-    CHECK_FALSE(r.attackerLeaderReplaced);
+    CHECK(r.leadersReplaced == 0);
     CHECK(r.attackerLeaderHit);
     CHECK(r.counterBatteryShots[0].attackerLeaderKilled);
 }
@@ -862,7 +896,7 @@ TEST_CASE("attackerSlotOutcomes: A0 then A1, each from its last 00498990 entry u
     r.attackerIdx = 0;
     CHECK(attackerSlotOutcomes(r).empty());
     // 0048dee0's seeded-2 attacker: an entry, while attackerOutcomeKind stays kNone (48e549).
-    r.attackerBreaks = {{0, K::kRout, 101, true}};
+    r.attackerBreaks = {{0, K::kRout, 101, false, true}};
     REQUIRE(attackerSlotOutcomes(r).size() == 1);
     CHECK(attackerSlotOutcomes(r)[0].kind == K::kRout);
     CHECK(attackerSlotOutcomes(r)[0].retreatHexId == 101);

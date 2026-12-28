@@ -122,8 +122,8 @@ void CombatLog::logAttack(int turn, int half, const std::string& attackerLabel,
               "|morale=att:" + signedFieldDiagnostic(result.attackerMoraleChange) +
               "/def:" + signedFieldDiagnostic(result.defenderMoraleChange) +
               "|supply=" + std::to_string(result.supplyCost) +
-              "|leaders=att:" + (result.attackerLeaderReplaced ? "1" : "0") +
-              "/def:" + (result.defenderLeaderReplaced ? "1" : "0") +
+              "|leaders=att:" + std::to_string(result.attackerLeadersKilled) +
+              "/def:" + std::to_string(result.defenderLeadersKilled) +
               "|out=att:" + outcomeKindStr(result.attackerOutcomeKind) +
               "/def:" + outcomeKindStr(result.defenderOutcomeKind) +
               "|stat9=att:" + std::to_string(attackerStat9) +
