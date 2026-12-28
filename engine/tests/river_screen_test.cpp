@@ -104,11 +104,24 @@ TEST_CASE("A bridge deletes the Engineer and selects one unit past the next queu
           "record, able to act, is left alone [RE 004bc390 4bc5e6..4bc660, 0044a3e0, 0044cda0 44ce5d]",
           "[stage333][river]") {
     RiverHarness h(/*autoSelect=*/true);
-    std::vector<double> holds;
-    h.ctx.holdAudio = [&](double seconds) { holds.push_back(seconds); };
     BattleScreen s(riverModel());
     enterWithEngineer(s, h);
-    holds.clear();
+    std::vector<double> holds;
+    int redraws = 0;
+    h.ctx.redraw = [&] {
+        ++redraws;
+        CHECK(holds.empty());
+        CHECK(s.model().state.pontoonEdits == std::vector<int>{505});
+        CHECK(selected(s) == kB);  // second queue pick already stored (4bc604)
+        IndexedFramebuffer fb;
+        s.render(h.ctx, fb);
+    };
+    h.ctx.holdAudio = [&](double seconds) {
+        CHECK(redraws == 1);
+        if (holds.empty()) CHECK_FALSE(s.hud().lastSelected(0));
+        else CHECK(s.hud().lastSelected(0) == kB);
+        holds.push_back(seconds);
+    };
     const int engineerIdx = selected(s);
     REQUIRE(s.model().state.units[size_t(engineerIdx)].hexId == 505);
     REQUIRE(pressDigIn(s, h.ctx));
@@ -121,7 +134,7 @@ TEST_CASE("A bridge deletes the Engineer and selects one unit past the next queu
     CHECK_FALSE(BattleScreenTestApi::unitCycleForTest(s).isDone(kB));
     CHECK(st.units[kUnion].mp == 5);
     CHECK(s.undoEmpty());
-    CHECK(holds == std::vector<double>{0.300});  // 44ce55, once, after the new selection
+    CHECK(holds == std::vector<double>{0.300, 0.300});  // 4bc64d, then 44ce55
 }
 
 TEST_CASE("After a bridge the next roster record that cannot act loses its MP, and Auto-Select skips the new "
@@ -162,7 +175,13 @@ TEST_CASE("A bridge built by a side's last unit ends the battle [RE 0046c670 46c
     RiverHarness h(/*autoSelect=*/false);
     BattleScreen s(riverModel(/*withInfantry=*/false));
     enterWithEngineer(s, h);
+    std::vector<double> holds;
+    h.ctx.holdAudio = [&](double seconds) {
+        CHECK_FALSE(s.overlayOpen());
+        holds.push_back(seconds);
+    };
     REQUIRE(pressDigIn(s, h.ctx));
+    CHECK(holds == std::vector<double>{0.300});  // 4bc64d even without a new selection
     CHECK(s.model().state.units[kEngineer].outcomeCode == kOutcomeExited);
     CHECK(s.overlayOpen());  // the endgame report
 }
@@ -176,7 +195,10 @@ TEST_CASE("Taking a bridge down keeps the Engineer selected and runs its own ord
     river.list3 = {774, 1168, kNoOverlayId, kNoOverlayId};
     BattleScreen s(std::move(m));
     enterWithEngineer(s, h);
+    std::vector<double> holds;
+    h.ctx.holdAudio = [&](double seconds) { holds.push_back(seconds); };
     REQUIRE(pressDigIn(s, h.ctx));
+    CHECK(holds == std::vector<double>{0.300, 0.300});
     const BattleState& st = s.model().state;
     CHECK(st.units[kEngineer].outcomeCode == kOutcomeActive);
     CHECK(st.units[kEngineer].mp == 0);

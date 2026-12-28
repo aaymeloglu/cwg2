@@ -1143,7 +1143,7 @@ int main(int argc, char** argv) {
             if (ctx.music) ctx.music->resume();
         };
 
-        // Human Rest and visible Dig In pause for 300 ms after selecting the unit.
+        // Human Rest and visible Dig In pause after selection. Engineer works also pause before it.
         // Keep pumping audio in the main loop's order and leave input queued.
         ctx.holdAudio = [&music, &sfx](double seconds) {
             const Uint64 end = SDL_GetTicks64() + Uint64(std::max(0.0, seconds) * 1000.0);
@@ -1216,6 +1216,41 @@ int main(int argc, char** argv) {
         // renderer-remapped events (see the logical-size note at renderer
         // creation for why SDL_GetMouseState is not used for this).
         int mouseX = 0, mouseY = 0;
+
+        ctx.redraw = [&] {
+            screens.render(ctx, fb);
+
+            if (auto* screen = screens.current()) {
+                const std::string title = screen->windowTitle(ctx);
+                if (title != windowTitle) {
+                    SDL_SetWindowTitle(window.get(), title.c_str());
+                    windowTitle = title;
+                }
+            }
+
+            // Use SDL's default arrow over the disabled battle frame (#458).
+            const bool showArrow = !ctx.cursor || !ctx.cursor->visible();
+            if (showArrow != systemCursorVisible) {
+                SDL_ShowCursor(showArrow ? SDL_ENABLE : SDL_DISABLE);
+                systemCursorVisible = showArrow;
+            }
+            // Cursor drawn LAST, at the last remapped mouse position.
+            if (ctx.cursor) ctx.cursor->draw(fb, mouseX, mouseY);
+
+            ctx.palette.applyTo(fb);
+            fb.toRGBA(rgba);
+            SDL_UpdateTexture(texture.get(), nullptr, rgba.data(),
+                              IndexedFramebuffer::kWidth * 4);
+            // Clear to black FIRST: on a high-DPI drawable the render target can
+            // be a hair larger than the integer-scaled texture, leaving an
+            // uncovered margin. Without a set draw color that margin shows whatever
+            // the renderer last used; black makes it invisible against the game's
+            // black borders. The SMK path does the same (Task 16).
+            SDL_SetRenderDrawColor(renderer.get(), 0, 0, 0, 255);
+            SDL_RenderClear(renderer.get());
+            SDL_RenderCopy(renderer.get(), texture.get(), nullptr, nullptr);
+            SDL_RenderPresent(renderer.get());
+        };
 
         while (!ctx.quitRequested) {
             SDL_Event e;
@@ -1311,38 +1346,7 @@ int main(int argc, char** argv) {
             }
 
             screens.applyPending(ctx);
-            screens.render(ctx, fb);
-
-            if (auto* screen = screens.current()) {
-                const std::string title = screen->windowTitle(ctx);
-                if (title != windowTitle) {
-                    SDL_SetWindowTitle(window.get(), title.c_str());
-                    windowTitle = title;
-                }
-            }
-
-            // Use SDL's default arrow over the disabled battle frame (#458).
-            const bool showArrow = !ctx.cursor || !ctx.cursor->visible();
-            if (showArrow != systemCursorVisible) {
-                SDL_ShowCursor(showArrow ? SDL_ENABLE : SDL_DISABLE);
-                systemCursorVisible = showArrow;
-            }
-            // Cursor drawn LAST, at the last remapped mouse position.
-            if (ctx.cursor) ctx.cursor->draw(fb, mouseX, mouseY);
-
-            ctx.palette.applyTo(fb);
-            fb.toRGBA(rgba);
-            SDL_UpdateTexture(texture.get(), nullptr, rgba.data(),
-                              IndexedFramebuffer::kWidth * 4);
-            // Clear to black FIRST: on a high-DPI drawable the render target can
-            // be a hair larger than the integer-scaled texture, leaving an
-            // uncovered margin. Without a set draw color that margin shows whatever
-            // the renderer last used; black makes it invisible against the game's
-            // black borders. The SMK path does the same (Task 16).
-            SDL_SetRenderDrawColor(renderer.get(), 0, 0, 0, 255);
-            SDL_RenderClear(renderer.get());
-            SDL_RenderCopy(renderer.get(), texture.get(), nullptr, nullptr);
-            SDL_RenderPresent(renderer.get());
+            ctx.redraw();
 
             music.pump();
             sfx.pump();

@@ -46,6 +46,12 @@ namespace cwg2 {
 
 namespace {
 
+// 004bc390, 4bc639..4bc660. Show the changed terrain before the selection sync and visible-unit wait.
+void showEngineerWorks(AppContext& ctx) {
+    if (ctx.redraw) ctx.redraw();
+    if (ctx.holdAudio) ctx.holdAudio(0.300);
+}
+
 // 0043cce0 drains before exit and after setup, including phases the shell
 // hosts within BattleScreen. Use the same queue as ScreenManager (#305).
 class BattlePhaseChange {
@@ -2154,14 +2160,17 @@ DigInResult BattleScreen::issueDigInOrder(AppContext& ctx, SupplyTier tier) {
     // 004bc390 takes the next queued unit (0044a3e0, 4bc5e6) before it deletes a bridging Engineer.
     const std::optional<int> unitIdx = input_.ownSideSelection();
     std::optional<int> next;
+    std::function<void()> beforeReselect;
     if (unitIdx && !aiControlsCurrentSide() && unitClassOf(model_.state.units[size_t(*unitIdx)], unitTypes_) == 2) {
         const MapHex* hex = hexAt(model_.set.map, model_.state.units[size_t(*unitIdx)].hexId);
         if (hex && engineerWorkCase(*hex) == EngineerWork::kBuildPontoon) {
             unitCycle_.sync(model_, unitTypes_);
             next = unitCycle_.pick(*unitIdx, UnitCycle::Step::kNext);
+        } else {
+            beforeReselect = [&ctx] { showEngineerWorks(ctx); };
         }
     }
-    const DigInResult result = input_.issueDigIn(tier, ctx.holdAudio);
+    const DigInResult result = input_.issueDigIn(tier, ctx.holdAudio, beforeReselect);
     if (result.engineerConsumed) finishBridge(ctx, *unitIdx, next, result.sideEliminated);
     return result;
 }
@@ -2434,6 +2443,8 @@ void BattleScreen::finishBridge(AppContext& ctx, int engineer, std::optional<int
     // 0046c670's tail (46c810), DEVIATION #83 as in finishBoardExit: the bridge emptied the side.
     if (sideEliminated) {
         model_.selectedUnit.reset();
+        input_.recomputeMoveRange();
+        showEngineerWorks(ctx);
         openEndgameReport(ctx, BattleEndResult{true, BattleEndReason::kOwnEliminated, 1 - side},
                           battleTurnCount(ctx.paths, model_.set.info));
         return;
@@ -2444,13 +2455,15 @@ void BattleScreen::finishBridge(AppContext& ctx, int engineer, std::optional<int
     // (no longer queued), the port's pick starts at the head of the queue (deviations.md row 27).
     unitCycle_.sync(model_, unitTypes_);
     const std::optional<int> pick = unitCycle_.pick(next, UnitCycle::Step::kNext);
+    model_.selectedUnit = pick;  // 4bc604 writes the queue pick before the redraw
+    input_.recomputeMoveRange();
+    showEngineerWorks(ctx);
     if (pick) {
-        selectUnit(*pick);  // 4175e0 (4bc660, 44ce48); no centring
-        refreshUnitMorale(model_.state, *pick, input_.ruleTables());
-        if (ctx.holdAudio && model_.state.unitVisible(*pick)) ctx.holdAudio(0.300);  // 44ce55
-    } else {
-        model_.selectedUnit.reset();
-        input_.recomputeMoveRange();
+        input_.noteSelection(side, *pick);  // 4bc660
+        if (model_.state.unitVisible(*pick)) {
+            refreshUnitMorale(model_.state, *pick, input_.ruleTables());  // 44ce48
+            if (ctx.holdAudio) ctx.holdAudio(0.300);  // 44ce55
+        }
     }
     // 004bc390 (4bc616..4bc627) and then 0044cda0's tail (44ce5d..44ceb4) read the command's unit index
     // again. After the delete that slot holds the next roster record, of either side: when it cannot act,
